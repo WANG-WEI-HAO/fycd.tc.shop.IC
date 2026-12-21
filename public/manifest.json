@@ -1,0 +1,46 @@
+{
+  "name": "崇元福利社智慧核",
+  "short_name": "福利社智慧核",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "description": "崇元福利社智慧核 — 支援手機、平板與電腦的即時 POS 收銀、條碼相機掃描與企業級進銷存 CMS。",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "fullscreen",
+    "minimal-ui",
+    "browser"
+  ],
+  "orientation": "any",
+  "background_color": "#1a2a4b",
+  "theme_color": "#1a2a4b",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "POS 收銀台",
+      "short_name": "POS",
+      "url": "./#pos",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "後台 CMS 管理",
+      "short_name": "CMS",
+      "url": "./#admin",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

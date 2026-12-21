@@ -1,0 +1,10 @@
+{
+  "name": "fycd-tc-shop-ic",
+  "private": true,
+  "version": "1.4.0",
+  "description": "崇元福利社智慧核 — Firebase POS & CMS PWA",
+  "scripts": {
+    "deploy": "npx -y firebase-tools@latest deploy --only hosting --project fycd-tc-shop-ic --non-interactive",
+    "deploy:all": "npx -y firebase-tools@latest deploy --only auth,firestore:rules,hosting --project fycd-tc-shop-ic --non-interactive"
+  }
+}

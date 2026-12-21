@@ -1,0 +1,653 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// App: 崇元福利社智慧核 (FYCD TC Shop IC) Enterprise CMS/ERP & POS
+//
+// Collection: products/{productId}
+// Document ID: string (product ID / SKU / auto-ID)
+// Fields:
+//   - barcode: string (required, 0..100 chars) - product barcode
+//   - name: string (required, 1..200 chars) - product display name
+//   - category: string (required, 0..100 chars) - product category
+//   - supplier: string (optional, 0..150 chars) - default supplier name
+//   - cost: number (required, >= 0, <= 100000000) - unit cost
+//   - price: number (required, >= 0, <= 100000000) - unit selling price
+//   - stock: number (required, >= -1000000, <= 100000000) - inventory count
+//   - lowStock: number (optional, >= 0, <= 100000000) - low stock alert threshold
+//   - active: bool (optional) - whether product is active for sale
+//   - updatedAt: timestamp | ISO date string (optional) - last update time
+//   - updatedBy: string (optional, 1..128 chars) - actor identifier
+//
+// Collection: suppliers/{supplierId}
+// Document ID: string (auto-ID or supplier ID)
+// Fields:
+//   - name: string (required, 1..150 chars) - supplier name
+//   - contact: string (optional, 0..100 chars) - contact person
+//   - phone: string (optional, 0..50 chars) - contact phone number
+//   - note: string (optional, 0..500 chars) - optional remarks
+//   - createdAt: timestamp | ISO date string (optional, immutable) - creation time
+//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid on create, immutable) - creator UID
+//
+// Collection: batches/{batchId} (進貨單)
+// Document ID: string (auto-ID or batch ID)
+// Audit trail (create/read by admin/warehouse; payment status update by admin only; delete denied)
+// Fields:
+//   - productId: string (required, 1..128 chars) - referenced product ID
+//   - productName: string (required, 1..200 chars) - snapshot of product name
+//   - supplier: string (required, 0..200 chars) - supplier name
+//   - qty: number (required, > 0, <= 10000000) - quantity received
+//   - cost: number (required, >= 0, <= 100000000) - batch unit/total cost
+//   - note: string (optional, 0..1000 chars) - optional remarks
+//   - terminalId: string (optional, 0..50 chars) - terminal code (e.g. 'POS-1', 'BACKOFFICE')
+//   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'P-20261220-001')
+//   - payStatus: string (optional, enum: ['unpaid', 'paid']) - supplier payment status
+//   - paidAt: timestamp | ISO date string (optional) - supplier payment timestamp
+//   - paidBy: string (optional, 1..128 chars) - admin UID who marked batch paid/unpaid
+//   - createdAt: timestamp | ISO date string (optional) - creation time
+//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
+//
+// Collection: sales/{saleId} (銷貨單)
+// Document ID: string (auto-ID or sale ID)
+// POS sales ledger (create by POS roles/admin; admin-only credit settlement update on '記帳' sales; delete denied)
+// Fields:
+//   - payment: string (required, enum: ['現金', '轉帳', '記帳']) - payment method
+//   - total: number (required, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - sale total amount
+//   - profit: number (required, >= -100000000, <= 100000000) - net profit
+//   - received: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - cash received
+//   - change: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - change returned
+//   - terminalId: string (optional, 0..50 chars) - terminal code
+//   - cashierName: string (optional, 0..100 chars) - cashier display name
+//   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'S-20261220-001')
+//   - isVoid: bool (optional, default false) - true for admin-only void/return reversal sales
+//   - voidOf: string (optional, 0..128 chars) - original sale document ID or receipt reference
+//   - voidReason: string (optional, 0..300 chars) - reason for void/return reversal
+//   - creditCustomer: string (optional, 0..100 chars) - customer name for '記帳' credit sales
+//   - creditStatus: string (optional, enum: ['unpaid', 'paid']) - settlement status for '記帳' credit sales
+//   - creditPaidAt: timestamp | ISO date string (optional) - settlement timestamp
+//   - creditPaidBy: string (optional, 1..128 chars) - admin UID who settled credit sale
+//   - items: list (required, 1..200 entries, first element must be a map) - sold line items
+//   - createdAt: timestamp | ISO date string (optional) - sale timestamp
+//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - cashier UID
+//
+// Collection: inventory_adjustments/{adjId} (盤點與庫存異動流水帳)
+// Document ID: string (auto-ID or adjustment ID)
+// Immutable audit trail (create/read only; update/delete denied)
+// Fields:
+//   - productId: string (required, 1..128 chars) - referenced product ID
+//   - productName: string (required, 1..200 chars) - snapshot of product name
+//   - type: string (required, enum: ['盤點調整', '報廢耗損', '內部領用', '期初入帳', '進貨入庫', '銷售扣庫', '銷售退回'])
+//   - beforeStock: number (required, >= -1000000, <= 100000000) - stock before change
+//   - delta: number (required, >= -10000000, <= 10000000) - stock change delta
+//   - afterStock: number (required, >= -1000000, <= 100000000) - stock after change
+//   - unitCost: number (optional, >= 0, <= 100000000) - unit cost snapshot for adjustment valuation
+//   - amount: number (optional, >= -100000000, <= 100000000) - total cost/loss amount
+//   - reason: string (optional, 0..500 chars) - adjustment reason
+//   - operatorName: string (optional, 0..100 chars) - operator display name
+//   - terminalId: string (optional, 0..50 chars) - terminal code
+//   - refNo: string (optional, 0..60 chars) - referenced receipt/order number
+//   - createdAt: timestamp | ISO date string (optional) - adjustment timestamp
+//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
+//
+// Collection: users/{userId} (人員與帳號權限管理)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - displayName: string (required, 1..100 chars) - user display name
+//   - email: string (optional, 0..200 chars; empty or valid email format) - user email (owner/admin read only)
+//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']; self-create locked to 'staff')
+//   - status: string (required, enum: ['pending', 'approved', 'rejected']; self-create locked to 'pending')
+//   - terminalId: string (optional, 0..50 chars) - assigned terminal code (e.g. 'POS-1', 'POS-2', 'BACKOFFICE')
+//   - active: bool (required; self-create locked to false) - whether account is active
+//   - permissions: map (optional, max 30 keys) - module-level permission flags
+//   - createdAt: timestamp | ISO date string (optional, immutable) - account creation time
+//   - updatedAt: timestamp | ISO date string (optional) - last update time
+//
+// Collection: terminals/{terminalId} (POS 機台／收銀帳號設定檔)
+// Document ID: string (terminal ID or code, e.g. 'POS-1', 'POS-2')
+// Fields:
+//   - name: string (required, 1..100 chars) - terminal display name
+//   - code: string (required, 1..50 chars) - terminal code (e.g. 'POS-1', 'POS-2')
+//   - operatorName: string (optional, 0..100 chars) - default operator name
+//   - role: string (required, enum: ['admin', 'pos', 'warehouse', 'staff']) - terminal role
+//   - active: bool (required) - whether terminal is enabled
+//   - permissions: map (optional, max 30 keys) - terminal permission flags
+//   - note: string (optional, 0..300 chars) - optional remarks
+//   - updatedAt: timestamp | ISO date string (optional) - last update time
+//   - updatedBy: string (optional, 1..128 chars) - actor identifier
+//
+// Collection: counters/{counterId} (每日單號交易序號計數器)
+// Document ID: string (e.g. 'S_20261220', 'P_20261220')
+// Atomic sequential counter incremented via runTransaction (create at 1, update +1 only; delete denied)
+// Fields:
+//   - seq: int (required; == 1 on create, == resource.data.seq + 1 on update) - sequential counter value
+//   - updatedAt: timestamp | ISO date string (optional) - last increment timestamp
+//
+// Collection: held_orders/{holdId} (POS 保留訂單／暫存掛單)
+// Document ID: string (auto-ID or hold ID)
+// Shared across concurrent POS terminals (create/read/delete by POS roles; update denied)
+// Fields:
+//   - items: list (required, 1..200 entries, first element must be a map) - parked cart line items
+//   - note: string (optional, 0..200 chars) - optional hold note
+//   - payment: string (optional, enum: ['現金', '轉帳', '記帳']) - pre-selected payment method
+//   - total: number (required, >= 0, <= 100000000) - parked order total amount
+//   - itemCount: int (required, > 0, <= 100000) - total item quantity
+//   - terminalId: string (required, 0..50 chars) - terminal code that parked the order
+//   - operatorName: string (required, 0..100 chars) - operator display name
+//   - createdAt: timestamp | ISO date string (required) - park timestamp
+//   - createdBy: string (required, must equal request.auth.uid) - creator UID
+//
+// Collection: daily_closes/{dateId} (每日日結／關帳紀錄)
+// Document ID: date string (e.g. '2026-12-21')
+// Admin-only create/read/update; delete denied
+// Fields:
+//   - date: string (required, 1..20 chars) - business date
+//   - netRev: number (required, -100000000..100000000) - net revenue
+//   - netProfit: number (required, -100000000..100000000) - net profit
+//   - cashExpected: number (required, -100000000..100000000) - expected cash in drawer
+//   - openingCash: number (required, -100000000..100000000) - opening cash balance
+//   - actualCash: number (required, -100000000..100000000) - counted actual cash
+//   - cashDiff: number (required, -100000000..100000000) - cash over/short difference
+//   - transferTotal: number (required, -100000000..100000000) - total bank transfer sales
+//   - creditTotal: number (required, -100000000..100000000) - total credit ('記帳') sales
+//   - voidTotal: number (required, -100000000..100000000) - total void/return sales
+//   - normalCount: number (optional, -100000000..100000000) - normal sale count
+//   - voidCount: number (optional, -100000000..100000000) - void sale count
+//   - note: string (optional, 0..300 chars) - closing note
+//   - closedAt: timestamp | ISO date string (required) - close timestamp
+//   - closedBy: string (required, must equal request.auth.uid) - admin UID who closed the day
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function myUserExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isBootstrapAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.email in ['wayne0909133601@gmail.com', 'fycd.tc.shop@gmail.com'] &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isApproved() {
+      return isBootstrapAdmin() ||
+        (isAuthenticated() &&
+          myUserExists() &&
+          myUserDoc().status == 'approved' &&
+          myUserDoc().active == true);
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() ||
+        (isApproved() && myUserDoc().role == 'admin');
+    }
+
+    function userRole() {
+      return isBootstrapAdmin() ? 'admin' : myUserDoc().role;
+    }
+
+    function canPos() {
+      return isApproved() && userRole() in ['admin', 'pos', 'staff'];
+    }
+
+    function canManageStock() {
+      return isApproved() && userRole() in ['admin', 'warehouse'];
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNonNegativeNumber(data, field, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= 0 && data[field] <= maxVal);
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidOptionalNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        isValidNumberRange(data[field], minVal, maxVal);
+    }
+
+    function isValidOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 200 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data) ||
+        (data[field] is string && data[field].size() <= 200 &&
+          (data[field].size() == 0 || isValidEmail(data[field])));
+    }
+
+    // Validates ISO 8601 date string format only (not calendar validity).
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function isValidOptionalTimestampOrDateString(data, field) {
+      return !(field in data) ||
+        data[field] is timestamp ||
+        isValidDateString(data[field]);
+    }
+
+    function isValidCreatedBy(data) {
+      return !('createdBy' in data) ||
+        (data.createdBy is string && data.createdBy == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Domain Validators (called in both create and update)
+    // ===============================================================
+
+    function isValidProduct(data) {
+      let requiredFields = ['barcode', 'name', 'category', 'cost', 'price', 'stock'];
+      let allowedFields = [
+        'barcode', 'name', 'category', 'supplier', 'cost', 'price', 'stock',
+        'lowStock', 'active', 'updatedAt', 'updatedBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.barcode, 0, 100) &&
+        isValidString(data.name, 1, 200) &&
+        isValidString(data.category, 0, 100) &&
+        isValidOptionalString(data, 'supplier', 0, 150) &&
+        data.cost is number && data.cost >= 0 && data.cost <= 100000000 &&
+        data.price is number && data.price >= 0 && data.price <= 100000000 &&
+        data.stock is number && data.stock >= -1000000 && data.stock <= 100000000 &&
+        isValidOptionalNonNegativeNumber(data, 'lowStock', 100000000) &&
+        (!('active' in data) || data.active is bool) &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
+        isValidOptionalString(data, 'updatedBy', 1, 128);
+    }
+
+    function isValidSupplier(data) {
+      let requiredFields = ['name'];
+      let allowedFields = ['name', 'contact', 'phone', 'note', 'createdAt', 'createdBy'];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.name, 1, 150) &&
+        isValidOptionalString(data, 'contact', 0, 100) &&
+        isValidOptionalString(data, 'phone', 0, 50) &&
+        isValidOptionalString(data, 'note', 0, 500) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidBatch(data) {
+      let requiredFields = ['productId', 'productName', 'supplier', 'qty', 'cost'];
+      let allowedFields = [
+        'productId', 'productName', 'supplier', 'qty', 'cost',
+        'note', 'terminalId', 'receiptNo', 'payStatus', 'paidAt',
+        'paidBy', 'createdAt', 'createdBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.productId, 1, 128) &&
+        isValidString(data.productName, 1, 200) &&
+        isValidString(data.supplier, 0, 200) &&
+        data.qty is number && data.qty > 0 && data.qty <= 10000000 &&
+        data.cost is number && data.cost >= 0 && data.cost <= 100000000 &&
+        isValidOptionalString(data, 'note', 0, 1000) &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        isValidOptionalString(data, 'receiptNo', 0, 60) &&
+        (!('payStatus' in data) || (data.payStatus is string && data.payStatus in ['unpaid', 'paid'])) &&
+        isValidOptionalTimestampOrDateString(data, 'paidAt') &&
+        isValidOptionalString(data, 'paidBy', 1, 128) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidSale(data) {
+      let requiredFields = ['payment', 'total', 'profit', 'items'];
+      let allowedFields = [
+        'payment', 'total', 'profit', 'received', 'change',
+        'terminalId', 'cashierName', 'receiptNo', 'isVoid', 'voidOf',
+        'voidReason', 'creditCustomer', 'creditStatus', 'creditPaidAt',
+        'creditPaidBy', 'items', 'createdAt', 'createdBy'
+      ];
+      let isVoidSale = data.get('isVoid', false) == true;
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.payment is string && data.payment in ['現金', '轉帳', '記帳'] &&
+        (!('isVoid' in data) || data.isVoid is bool) &&
+        data.total is number &&
+          data.total >= (isVoidSale ? -100000000 : 0) &&
+          data.total <= 100000000 &&
+        data.profit is number && data.profit >= -100000000 && data.profit <= 100000000 &&
+        isValidOptionalNumberRange(data, 'received', isVoidSale ? -100000000 : 0, 100000000) &&
+        isValidOptionalNumberRange(data, 'change', isVoidSale ? -100000000 : 0, 100000000) &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        isValidOptionalString(data, 'cashierName', 0, 100) &&
+        isValidOptionalString(data, 'receiptNo', 0, 60) &&
+        isValidOptionalString(data, 'voidOf', 0, 128) &&
+        isValidOptionalString(data, 'voidReason', 0, 300) &&
+        isValidOptionalString(data, 'creditCustomer', 0, 100) &&
+        (!('creditStatus' in data) || (data.creditStatus is string && data.creditStatus in ['unpaid', 'paid'])) &&
+        isValidOptionalTimestampOrDateString(data, 'creditPaidAt') &&
+        isValidOptionalString(data, 'creditPaidBy', 1, 128) &&
+        data.items is list && data.items.size() > 0 && data.items.size() <= 200 &&
+        data.items[0] is map &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidInventoryAdjustment(data) {
+      let requiredFields = ['productId', 'productName', 'type', 'beforeStock', 'delta', 'afterStock'];
+      let allowedFields = [
+        'productId', 'productName', 'type', 'beforeStock', 'delta', 'afterStock',
+        'unitCost', 'amount', 'reason', 'operatorName', 'terminalId', 'refNo',
+        'createdAt', 'createdBy'
+      ];
+      let validTypes = ['盤點調整', '報廢耗損', '內部領用', '期初入帳', '進貨入庫', '銷售扣庫', '銷售退回'];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.productId, 1, 128) &&
+        isValidString(data.productName, 1, 200) &&
+        data.type is string && data.type in validTypes &&
+        data.beforeStock is number && data.beforeStock >= -1000000 && data.beforeStock <= 100000000 &&
+        data.delta is number && data.delta >= -10000000 && data.delta <= 10000000 &&
+        data.afterStock is number && data.afterStock >= -1000000 && data.afterStock <= 100000000 &&
+        isValidOptionalNonNegativeNumber(data, 'unitCost', 100000000) &&
+        isValidOptionalNumberRange(data, 'amount', -100000000, 100000000) &&
+        isValidOptionalString(data, 'reason', 0, 500) &&
+        isValidOptionalString(data, 'operatorName', 0, 100) &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        isValidOptionalString(data, 'refNo', 0, 60) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidUser(data) {
+      let requiredFields = ['displayName', 'role', 'status', 'active'];
+      let allowedFields = [
+        'displayName', 'email', 'role', 'status', 'terminalId',
+        'active', 'permissions', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.displayName, 1, 100) &&
+        isValidOptionalEmail(data, 'email') &&
+        data.role is string && data.role in ['admin', 'staff', 'pos', 'warehouse'] &&
+        data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        data.active is bool &&
+        isValidOptionalMap(data, 'permissions', 30) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt');
+    }
+
+    function isValidTerminal(data) {
+      let requiredFields = ['name', 'code', 'role', 'active'];
+      let allowedFields = [
+        'name', 'code', 'operatorName', 'role', 'active',
+        'permissions', 'note', 'updatedAt', 'updatedBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.code, 1, 50) &&
+        isValidOptionalString(data, 'operatorName', 0, 100) &&
+        data.role is string && data.role in ['admin', 'pos', 'warehouse', 'staff'] &&
+        data.active is bool &&
+        isValidOptionalMap(data, 'permissions', 30) &&
+        isValidOptionalString(data, 'note', 0, 300) &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
+        isValidOptionalString(data, 'updatedBy', 1, 128);
+    }
+
+    function isValidCounter(data) {
+      return hasRequiredFields(['seq']) &&
+        hasOnlyAllowedFields(['seq', 'updatedAt']) &&
+        data.seq is int &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt');
+    }
+
+    function isValidHeldOrder(data) {
+      let requiredFields = ['items', 'total', 'itemCount', 'terminalId', 'operatorName', 'createdAt', 'createdBy'];
+      let allowedFields = ['items', 'note', 'payment', 'total', 'itemCount', 'terminalId', 'operatorName', 'createdAt', 'createdBy'];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.items is list && data.items.size() > 0 && data.items.size() <= 200 &&
+        data.items[0] is map &&
+        isValidOptionalString(data, 'note', 0, 200) &&
+        (!('payment' in data) || (data.payment is string && data.payment in ['現金', '轉帳', '記帳'])) &&
+        data.total is number && data.total >= 0 && data.total <= 100000000 &&
+        data.itemCount is int && data.itemCount > 0 && data.itemCount <= 100000 &&
+        isValidString(data.terminalId, 0, 50) &&
+        isValidString(data.operatorName, 0, 100) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        data.createdBy is string && data.createdBy == request.auth.uid;
+    }
+
+    function isValidDailyClose(data) {
+      let requiredFields = [
+        'date', 'netRev', 'netProfit', 'cashExpected', 'openingCash',
+        'actualCash', 'cashDiff', 'transferTotal', 'creditTotal', 'voidTotal',
+        'closedAt', 'closedBy'
+      ];
+      let allowedFields = [
+        'date', 'netRev', 'netProfit', 'cashExpected', 'openingCash',
+        'actualCash', 'cashDiff', 'transferTotal', 'creditTotal', 'voidTotal',
+        'normalCount', 'voidCount', 'note', 'closedAt', 'closedBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.date, 1, 20) &&
+        isValidNumberRange(data.netRev, -100000000, 100000000) &&
+        isValidNumberRange(data.netProfit, -100000000, 100000000) &&
+        isValidNumberRange(data.cashExpected, -100000000, 100000000) &&
+        isValidNumberRange(data.openingCash, -100000000, 100000000) &&
+        isValidNumberRange(data.actualCash, -100000000, 100000000) &&
+        isValidNumberRange(data.cashDiff, -100000000, 100000000) &&
+        isValidNumberRange(data.transferTotal, -100000000, 100000000) &&
+        isValidNumberRange(data.creditTotal, -100000000, 100000000) &&
+        isValidNumberRange(data.voidTotal, -100000000, 100000000) &&
+        isValidOptionalNumberRange(data, 'normalCount', -100000000, 100000000) &&
+        isValidOptionalNumberRange(data, 'voidCount', -100000000, 100000000) &&
+        isValidOptionalString(data, 'note', 0, 300) &&
+        (data.closedAt is timestamp || isValidDateString(data.closedAt)) &&
+        data.closedBy is string && data.closedBy == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Products catalog:
+    // - read: all approved roles (POS/warehouse/admin/staff).
+    // - create: admin/warehouse only.
+    // - update: admin/warehouse can update all valid fields; pos/staff can ONLY decrement stock during checkout.
+    // - delete: admin only.
+    match /products/{productId} {
+      allow read: if isApproved();
+      allow create: if canManageStock() && isValidProduct(request.resource.data);
+      allow update: if isValidProduct(request.resource.data) && (
+        canManageStock() ||
+        (canPos() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy']) &&
+          request.resource.data.stock < resource.data.stock)
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Suppliers directory: admin/warehouse manage with immutable creation metadata; delete admin only.
+    match /suppliers/{supplierId} {
+      allow read: if canManageStock();
+      allow create: if canManageStock() &&
+        isValidSupplier(request.resource.data) &&
+        isValidCreatedBy(request.resource.data);
+      allow update: if canManageStock() &&
+        isValidSupplier(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAdmin();
+    }
+
+    // Stock-in batches: audit trail (admin/warehouse read and create; admin-only payment status update; delete denied).
+    match /batches/{batchId} {
+      allow read: if canManageStock();
+      allow create: if canManageStock() &&
+        isValidBatch(request.resource.data) &&
+        isValidCreatedBy(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidBatch(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&
+        request.resource.data.payStatus in ['unpaid', 'paid'] &&
+        isValidOptionalTimestampOrDateString(request.resource.data, 'paidAt') &&
+        isValidOptionalString(request.resource.data, 'paidBy', 1, 128);
+      allow delete: if false;
+    }
+
+    // POS sales ledger: admin read only; POS roles create normal sales, admin only for void/reversal sales
+    // and marking '記帳' credit sales as paid; delete denied.
+    match /sales/{saleId} {
+      allow read: if isAdmin();
+      allow create: if isValidSale(request.resource.data) &&
+        isValidCreatedBy(request.resource.data) && (
+          (request.resource.data.get('isVoid', false) == false && canPos()) ||
+          (request.resource.data.get('isVoid', false) == true && isAdmin())
+        );
+      allow update: if isAdmin() &&
+        isValidSale(request.resource.data) &&
+        resource.data.payment == '記帳' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditStatus', 'creditPaidAt', 'creditPaidBy']) &&
+        request.resource.data.creditStatus == 'paid' &&
+        isValidOptionalTimestampOrDateString(request.resource.data, 'creditPaidAt') &&
+        isValidOptionalString(request.resource.data, 'creditPaidBy', 1, 128);
+      allow delete: if false;
+    }
+
+    // Inventory adjustments & movement ledger: immutable audit trail.
+    // - read: admin/warehouse only.
+    // - create: admin/warehouse for any valid type; pos/staff only for '銷售扣庫' with negative delta.
+    match /inventory_adjustments/{adjId} {
+      allow read: if canManageStock();
+      allow create: if isValidInventoryAdjustment(request.resource.data) &&
+        isValidCreatedBy(request.resource.data) && (
+          canManageStock() ||
+          (canPos() &&
+            request.resource.data.type == '銷售扣庫' &&
+            request.resource.data.delta < 0)
+        );
+      allow update, delete: if false;
+    }
+
+    // User profiles & RBAC (Admin Approval enforced):
+    // - Read: only the document owner or an approved active admin.
+    // - Self-create: owner may only create with role == 'staff', status == 'pending', and active == false.
+    // - Admin: approved active admin (users/{uid}.role == 'admin') has full create/update/delete.
+    // - Self-update (non-admin): only displayName and updatedAt may change; role/status/active/permissions/createdAt immutable.
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() &&
+        isValidUser(request.resource.data) &&
+        (
+          (isOwner(userId) &&
+            request.resource.data.role == 'staff' &&
+            request.resource.data.status == 'pending' &&
+            request.resource.data.active == false) ||
+          isAdmin()
+        );
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data) &&
+        (
+          (isOwner(userId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isAdmin() && areImmutableFieldsUnchanged(['createdAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // POS terminals / cashier profiles: approved users can read; only admins can create/update/delete.
+    match /terminals/{terminalId} {
+      allow read: if isApproved();
+      allow create: if isAdmin() && isValidTerminal(request.resource.data);
+      allow update: if isAdmin() && isValidTerminal(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Daily sequential receipt counters (e.g. 'S_20261220', 'P_20261220'):
+    // Approved users may read, initialize at 1, or increment by exactly +1 inside runTransaction.
+    match /counters/{counterId} {
+      allow read: if isApproved();
+      allow create: if isApproved() &&
+        isValidCounter(request.resource.data) &&
+        request.resource.data.seq == 1;
+      allow update: if isApproved() &&
+        isValidCounter(request.resource.data) &&
+        request.resource.data.seq == resource.data.seq + 1;
+      allow delete: if false;
+    }
+
+    // POS held/parked orders (shared across concurrent POS terminals):
+    // - read/create/delete: approved POS roles (admin, pos, staff).
+    // - update: denied (held orders are parked then recalled/deleted, never mutated).
+    match /held_orders/{holdId} {
+      allow read: if canPos();
+      allow create: if canPos() && isValidHeldOrder(request.resource.data);
+      allow update: if false;
+      allow delete: if canPos();
+    }
+
+    // Daily close / end-of-day settlement records (admin-only read/create/update; delete denied).
+    match /daily_closes/{dateId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidDailyClose(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
