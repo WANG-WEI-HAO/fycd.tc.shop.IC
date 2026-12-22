@@ -1,5 +1,5 @@
 // 全域常數與角色／設定（崇元福利社智慧核）
-export const APP_VERSION = '1.6.4';
+export const APP_VERSION = '1.6.5';
 
 export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCb6Fb0bOPXVUFFaZ9zG5uGbRrVycMvhd8",
@@ -31,10 +31,10 @@ export const PERM_LABEL = {
 };
 
 export const ROLE_ACCESS = {
-  admin: { pages: ['pos', 'admin'], adminTabs: ['overview', 'products', 'purchases', 'sales', 'adjustments', 'terminals', 'users'] },
-  warehouse: { pages: ['pos', 'admin'], adminTabs: ['products', 'purchases', 'adjustments'] },
-  pos: { pages: ['pos'], adminTabs: [] },
-  staff: { pages: ['pos'], adminTabs: [] }
+  admin:     { pos: true,  admin: true,  tabs: ['overview', 'products', 'purchases', 'sales', 'inventory', 'staff'] },
+  warehouse: { pos: false, admin: true,  tabs: ['products', 'purchases', 'inventory'] },
+  pos:       { pos: true,  admin: false, tabs: [] },
+  staff:     { pos: true,  admin: false, tabs: [] }
 };
 
 export const DEMO_PRODUCTS = [
