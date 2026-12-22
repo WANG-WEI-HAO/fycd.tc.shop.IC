@@ -1,5 +1,5 @@
 // 共用工具函式：DOM、格式化、會計計算、CSV、圖片壓縮、音效與通知
-import { db, doc } from './firebase.js?v=1.6.6';
+import { db, doc } from './firebase.js?v=1.6.7';
 
 export const $ = id => document.getElementById(id);
 
@@ -20,27 +20,30 @@ export function fmtMoney(n) {
 
 export function getTaipeiDateISO(isoStr) {
   const d = isoStr ? new Date(isoStr) : new Date();
-  const tw = new Date(d.getTime() + 8 * 3600 * 1000);
-  return tw.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(d); // YYYY-MM-DD
 }
 
 export async function allocateSeqTx(tx, prefix, nowIso) {
-  const ymd = getTaipeiDateISO(nowIso).replace(/-/g, '');
-  const ref = doc(db, 'counters', `${prefix}_${ymd}`);
-  const snap = await tx.get(ref);
-  const next = (snap.exists() ? Number(snap.data().seq || 0) : 0) + 1;
-  tx.set(ref, { seq: next, updatedAt: nowIso }, { merge: true });
-  return `${prefix}-${ymd}-${String(next).padStart(3, '0')}`;
+  const dateKey = getTaipeiDateISO(nowIso).replace(/-/g, '');
+  const cRef = doc(db, 'counters', `${prefix}_${dateKey}`);
+  const cSnap = await tx.get(cRef);
+  const next = cSnap.exists() ? (Number(cSnap.data().seq || 0) + 1) : 1;
+  return {
+    cRef,
+    next,
+    receiptNo: `${prefix}${dateKey}-${String(next).padStart(3, '0')}`
+  };
 }
 
 export function calcWeightedAvgCost(oldStock, oldCost, inQty, inCost) {
-  const oS = Math.max(0, Number(oldStock || 0));
-  const oC = Math.max(0, Number(oldCost || 0));
-  const iQ = Math.max(0, Number(inQty || 0));
-  const iC = Math.max(0, Number(inCost || 0));
-  if (oS + iQ <= 0) return Math.round(iC);
-  if (oS <= 0) return Math.round(iC);
-  return Math.round(((oS * oC + iQ * iC) / (oS + iQ)) * 100) / 100;
+  const s = Number(oldStock || 0);
+  const oc = Number(oldCost || 0);
+  const q = Number(inQty || 0);
+  const ic = Number(inCost || 0);
+  if (s <= 0 || q <= 0) return Math.round(ic * 100) / 100;
+  return Math.round(((s * oc + q * ic) / (s + q)) * 100) / 100;
 }
 
 export function debounce(fn, wait = 120) {
@@ -148,9 +151,9 @@ export function compressImageToBase64(file, maxSide = 1280) {
 }
 
 export function extractFirstJson(text) {
-  const cleaned = String(text || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+  const cleaned = String(text || '').replace(/```json|```/gi, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
+  if (start === -1 || end === -1) throw new Error('AI 回傳格式無法解析');
+  return JSON.parse(cleaned.slice(start, end + 1));
 }
