@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.6.7';
+} from './config.js?v=1.6.8';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.6.7';
+} from './firebase.js?v=1.6.8';
 import {
   $,
   fmtTime,
@@ -53,8 +53,8 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.6.7';
-import { initPWA } from './pwa.js?v=1.6.7';
+} from './utils.js?v=1.6.8';
+import { initPWA } from './pwa.js?v=1.6.8';
 
 let currentUser = null;
 let products = [];
@@ -1836,14 +1836,28 @@ function bindQuickSuggest(inputEl, listEl, onPick, afterInput) {
     listEl.classList.remove('hidden');
     setOpenState(true);
     listEl.querySelectorAll('[data-sidx]').forEach(li => {
-      const pick = ev => {
+      let startX = 0, startY = 0, moved = false;
+      li.addEventListener('touchstart', ev => {
+        const t = ev.touches?.[0];
+        if (!t) return;
+        startX = t.clientX;
+        startY = t.clientY;
+        moved = false;
+      }, { passive: true });
+      li.addEventListener('touchmove', ev => {
+        const t = ev.touches?.[0];
+        if (!t) return;
+        if (Math.abs(t.clientX - startX) > 8 || Math.abs(t.clientY - startY) > 8) {
+          moved = true;
+        }
+      }, { passive: true });
+      li.addEventListener('click', ev => {
+        if (moved) { moved = false; return; }
         ev.preventDefault();
         ev.stopPropagation();
         const chosen = currentMatches[Number(li.dataset.sidx)];
         if (chosen) { onPick(chosen); hide(); }
-      };
-      li.addEventListener('pointerdown', pick);
-      li.addEventListener('click', pick);
+      });
     });
   }
 
