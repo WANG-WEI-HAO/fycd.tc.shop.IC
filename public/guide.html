@@ -335,15 +335,19 @@
       th, td { padding: 7px 8px; }
       .diagram-box svg { min-width: 480px; }
     }
-    /* 自定義毛玻璃細滾動條 */
-    * { scrollbar-width: thin; scrollbar-color: rgba(114, 239, 221, 0.42) rgba(10, 21, 37, 0.25); }
-    ::-webkit-scrollbar { width: 7px; height: 7px; }
-    ::-webkit-scrollbar-track { background: rgba(10, 21, 37, 0.22); border-radius: 999px; }
-    ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(114, 239, 221, 0.58), rgba(56, 189, 248, 0.48)); border-radius: 999px; }
-    ::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, rgba(114, 239, 221, 0.85), rgba(56, 189, 248, 0.78)); }
-    .guide-card, .guide-card * { scrollbar-color: rgba(0, 119, 182, 0.38) rgba(226, 232, 240, 0.45); }
-    .guide-card ::-webkit-scrollbar-track { background: rgba(226, 232, 240, 0.45); }
-    .guide-card ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(0, 180, 216, 0.55), rgba(0, 119, 182, 0.52)); }
+    /* 自定義毛玻璃細滾動條（全透明軌道＋無上下箭頭鍵） */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(114, 239, 221, 0.6), rgba(56, 189, 248, 0.5)); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, rgba(114, 239, 221, 0.88), rgba(56, 189, 248, 0.8)); }
+    .guide-card ::-webkit-scrollbar-track { background: transparent; }
+    .guide-card ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(0, 180, 216, 0.52), rgba(0, 119, 182, 0.48)); }
+    @supports not selector(::-webkit-scrollbar) {
+      * { scrollbar-width: thin; scrollbar-color: rgba(114, 239, 221, 0.48) transparent; }
+      .guide-card, .guide-card * { scrollbar-color: rgba(0, 119, 182, 0.42) transparent; }
+    }
     @media print {
       body { background: #fff !important; color: #000 !important; }
       .bg-grid, .topbar, .toc, .mobile-pills, .search-box { display: none !important; }
@@ -362,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.6.9</span>
+        <span class="ver-pill">v1.6.10</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -687,7 +691,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.9</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.10</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -704,6 +708,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.6.10</span><span class="changelog-date">2026-12-22</span></div>
+          <p><strong>滾動條軌道全透明＋移除上下箭頭鍵</strong>：移除深淺色滾動條底軌背景（<span class="code">transparent</span>）與上下左右箭頭按鈕（<span class="code">::-webkit-scrollbar-button</span>），並將滑塊微調為更俐落的 <span class="code">6px</span> 圓角細條。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.6.9</span><span class="changelog-date">2026-12-22</span></div>
