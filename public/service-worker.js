@@ -1,17 +1,17 @@
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.6.3';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   './',
   './index.html',
   './guide.html',
   './manifest.json',
-  './css/app.css?v=1.6.2',
-  './js/app.js?v=1.6.2',
+  './css/app.css?v=1.6.3',
+  './js/app.js?v=1.6.3',
   './js/config.js',
   './js/firebase.js',
   './js/utils.js',
   './js/pwa.js',
-  './js/numpad.js?v=1.6.2',
+  './js/numpad.js?v=1.6.3',
   './icons/icon-192.png?v=3',
   './icons/icon-512.png?v=3'
 ];
@@ -48,24 +48,32 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  const isNavigate = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
   const isAppShell =
-    req.mode === 'navigate' ||
-    url.pathname.endsWith('.html') ||
+    isNavigate ||
     url.pathname.endsWith('.json') ||
     url.pathname.endsWith('.css') ||
-    url.pathname.endsWith('.js') ||
-    url.pathname === '/';
+    url.pathname.endsWith('.js');
 
   if (isAppShell) {
-    // Network-first so updates land immediately, with offline fallback
+    // Network-first so updates land immediately, with safe offline fallback
     event.respondWith(
       fetch(req)
         .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
+          }
           return res;
         })
-        .catch(() => caches.match(req).then(m => m || caches.match('./index.html')))
+        .catch(() =>
+          caches.match(req).then(m => {
+            if (m) return m;
+            // Only fall back to index.html for navigation requests (never for JS/CSS!)
+            if (isNavigate) return caches.match('./index.html');
+            return new Response('Offline', { status: 503, statusText: 'Offline' });
+          })
+        )
     );
     return;
   }
@@ -75,8 +83,10 @@ self.addEventListener('fetch', event => {
     caches.match(req).then(cached =>
       cached ||
       fetch(req).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
+        }
         return res;
       })
     )

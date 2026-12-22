@@ -2,6 +2,8 @@
 import { APP_VERSION } from './config.js';
 import { $, compareSemVer } from './utils.js';
 
+const AUTO_RELOAD_GUARD_KEY = 'fycd_auto_reload_guard_v1';
+
 export function initPWA({ isCartEmpty }) {
   // PWA 安裝提示
   let deferredInstallPrompt = null;
@@ -42,17 +44,39 @@ export function initPWA({ isCartEmpty }) {
   const pageLoadedAt = Date.now();
   let swRefreshing = false;
 
-  const doReloadForUpdate = () => {
+  const clearCachesAndReload = async () => {
     if (swRefreshing) return;
     swRefreshing = true;
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+      }
+    } catch {}
     window.location.reload();
+  };
+
+  const canAutoReloadFor = key => {
+    try {
+      const prev = sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
+      if (prev === key) return false;
+      sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, key);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handleUpdateDetected = newVersion => {
     if (swRefreshing) return;
+    const guardKey = newVersion || `sw-${APP_VERSION}`;
     const isJustOpened = (Date.now() - pageLoadedAt) < 10000;
-    if (isJustOpened && isCartEmpty()) {
-      doReloadForUpdate();
+    if (isJustOpened && isCartEmpty() && canAutoReloadFor(guardKey)) {
+      clearCachesAndReload();
       return;
     }
     const banner = $('pwa-update-banner');
@@ -60,7 +84,7 @@ export function initPWA({ isCartEmpty }) {
     banner.textContent = newVersion
       ? `發現新版本 v${newVersion}，點擊立即更新`
       : '發現新版本，點擊立即更新';
-    banner.onclick = doReloadForUpdate;
+    banner.onclick = clearCachesAndReload;
     banner.classList.remove('hidden');
   };
 
@@ -71,6 +95,8 @@ export function initPWA({ isCartEmpty }) {
       const data = await res.json();
       if (data?.version && compareSemVer(data.version, APP_VERSION) > 0) {
         handleUpdateDetected(data.version);
+      } else {
+        try { sessionStorage.removeItem(AUTO_RELOAD_GUARD_KEY); } catch {}
       }
     } catch {}
   };
