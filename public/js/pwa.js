@@ -1,10 +1,8 @@
-// PWA 安裝提示、Service Worker 註冊與版本自動更新偵測
+// PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
 import { APP_VERSION } from './config.js';
 import { $, compareSemVer } from './utils.js';
 
-const AUTO_RELOAD_GUARD_KEY = 'fycd_auto_reload_guard_v1';
-
-export function initPWA({ isCartEmpty }) {
+export function initPWA() {
   // PWA 安裝提示
   let deferredInstallPrompt = null;
   const installBtn = $('pwa-install-btn');
@@ -41,7 +39,6 @@ export function initPWA({ isCartEmpty }) {
     el.textContent = `v${APP_VERSION}`;
   });
 
-  const pageLoadedAt = Date.now();
   let swRefreshing = false;
 
   const clearCachesAndReload = async () => {
@@ -60,25 +57,8 @@ export function initPWA({ isCartEmpty }) {
     window.location.reload();
   };
 
-  const canAutoReloadFor = key => {
-    try {
-      const prev = sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
-      if (prev === key) return false;
-      sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, key);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const handleUpdateDetected = newVersion => {
+  const showUpdateBanner = newVersion => {
     if (swRefreshing) return;
-    const guardKey = newVersion || `sw-${APP_VERSION}`;
-    const isJustOpened = (Date.now() - pageLoadedAt) < 10000;
-    if (isJustOpened && isCartEmpty() && canAutoReloadFor(guardKey)) {
-      clearCachesAndReload();
-      return;
-    }
     const banner = $('pwa-update-banner');
     if (!banner) return;
     banner.textContent = newVersion
@@ -94,14 +74,13 @@ export function initPWA({ isCartEmpty }) {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.version && compareSemVer(data.version, APP_VERSION) > 0) {
-        handleUpdateDetected(data.version);
-      } else {
-        try { sessionStorage.removeItem(AUTO_RELOAD_GUARD_KEY); } catch {}
+        showUpdateBanner(data.version);
       }
     } catch {}
   };
 
-  checkRemoteVersion();
+  // 延後 2 秒再檢查遠端版本，避免影響啟動畫面速度
+  setTimeout(checkRemoteVersion, 2000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) checkRemoteVersion();
   });
@@ -111,9 +90,9 @@ export function initPWA({ isCartEmpty }) {
     const hadSWController = Boolean(navigator.serviceWorker.controller);
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      // 首次安裝 SW 不重整
+      // 首次安裝 SW 不顯示提示；更新時改由使用者點擊更新橫幅，絕不自動重整
       if (!hadSWController || swRefreshing) return;
-      handleUpdateDetected('');
+      showUpdateBanner('');
     });
 
     navigator.serviceWorker.register('service-worker.js').then(reg => {
