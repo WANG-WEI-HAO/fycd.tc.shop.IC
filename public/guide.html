@@ -20,13 +20,15 @@
       --muted: #475569;
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
       background: linear-gradient(135deg, var(--bg-1), var(--bg-2));
       color: var(--ink);
       min-height: 100vh;
+      max-width: 100%;
+      overflow-x: clip;
     }
     .bg-grid {
       position: fixed;
@@ -42,11 +44,14 @@
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(12, 23, 43, 0.86);
+      background: rgba(12, 23, 43, 0.9);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border-glow);
-      padding: 10px 16px;
+      padding: 10px 14px;
+      padding-top: calc(10px + env(safe-area-inset-top));
+      padding-left: calc(14px + env(safe-area-inset-left));
+      padding-right: calc(14px + env(safe-area-inset-right));
     }
     .topbar-inner {
       max-width: 1180px;
@@ -54,19 +59,21 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: nowrap;
+      min-width: 0;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       color: #fff;
       text-decoration: none;
       min-width: 0;
+      flex: 1 1 auto;
     }
-    .brand img { width: 32px; height: 32px; flex-shrink: 0; }
-    .brand-title { font-weight: 700; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand img { width: 30px; height: 30px; flex-shrink: 0; }
+    .brand-title { font-weight: 700; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .ver-pill {
       font-size: 0.72rem;
       font-weight: 700;
@@ -76,8 +83,9 @@
       padding: 2px 8px;
       border-radius: 999px;
       white-space: nowrap;
+      flex-shrink: 0;
     }
-    .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -103,11 +111,15 @@
       z-index: 1;
       max-width: 1180px;
       margin: 0 auto;
-      padding: 20px 16px 64px;
+      padding: 20px 16px calc(64px + env(safe-area-inset-bottom));
+      padding-left: calc(16px + env(safe-area-inset-left));
+      padding-right: calc(16px + env(safe-area-inset-right));
       display: grid;
-      grid-template-columns: 240px 1fr;
+      grid-template-columns: 240px minmax(0, 1fr);
       gap: 20px;
     }
+    .layout > main,
+    .layout > aside { min-width: 0; }
     .toc {
       position: sticky;
       top: 72px;
@@ -138,9 +150,9 @@
       border-radius: 12px;
       border: 1px solid var(--border-glow);
       background: rgba(255, 255, 255, 0.96);
-      font-size: 0.94rem;
+      font-size: 16px;
       color: var(--ink);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     }
     .search-box:focus { outline: 2px solid var(--cyan); border-color: var(--cyan); }
@@ -155,7 +167,7 @@
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
     }
-    .hero h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    .hero h1 { margin: 0 0 8px; font-size: 1.5rem; line-height: 1.3; }
     .hero p { margin: 0; color: #cbd5e1; line-height: 1.6; font-size: 0.94rem; }
 
     .guide-card {
@@ -166,12 +178,15 @@
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
       border: 1px solid rgba(255, 255, 255, 0.7);
       scroll-margin-top: 78px;
+      min-width: 0;
+      max-width: 100%;
     }
     .guide-card.hidden { display: none; }
     .card-head {
       display: flex;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px 10px;
       margin-bottom: 12px;
       padding-bottom: 10px;
       border-bottom: 1px solid #e2e8f0;
@@ -189,7 +204,7 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    .card-head h2 { margin: 0; font-size: 1.18rem; color: #0f172a; }
+    .card-head h2 { margin: 0; font-size: 1.16rem; color: #0f172a; line-height: 1.3; min-width: 0; flex: 1 1 auto; }
     .tag {
       margin-left: auto;
       font-size: 0.72rem;
@@ -199,18 +214,21 @@
       background: #e0f2fe;
       color: #0369a1;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .tag.admin { background: #fef3c7; color: #92400e; }
     .tag.stock { background: #dcfce7; color: #166534; }
-    .guide-card p { margin: 8px 0; line-height: 1.65; color: #334155; font-size: 0.93rem; }
-    .guide-card ul, .guide-card ol { margin: 8px 0 12px; padding-left: 20px; color: #334155; line-height: 1.7; font-size: 0.92rem; }
+    .guide-card p { margin: 8px 0; line-height: 1.65; color: #334155; font-size: 0.93rem; overflow-wrap: break-word; }
+    .guide-card ul, .guide-card ol { margin: 8px 0 12px; padding-left: 20px; color: #334155; line-height: 1.7; font-size: 0.92rem; overflow-wrap: break-word; }
     .diagram-box {
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 12px;
       padding: 12px;
       margin: 12px 0;
+      max-width: 100%;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .diagram-box svg { display: block; width: 100%; height: auto; max-width: 720px; margin: 0 auto; }
     .tip {
@@ -222,6 +240,7 @@
       color: #0c4a6e;
       margin-top: 10px;
       line-height: 1.55;
+      overflow-wrap: break-word;
     }
     .warn {
       background: #fffbeb;
@@ -232,9 +251,16 @@
       color: #78350f;
       margin-top: 10px;
       line-height: 1.55;
+      overflow-wrap: break-word;
     }
-    .tbl-wrap { overflow-x: auto; margin: 10px 0; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 460px; }
+    .tbl-wrap {
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin: 10px 0;
+      border-radius: 8px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 440px; }
     th, td { padding: 9px 10px; border: 1px solid #e2e8f0; text-align: left; }
     th { background: #f1f5f9; color: #0f172a; font-weight: 700; }
     .ok { color: #15803d; font-weight: 700; }
@@ -246,6 +272,8 @@
       padding: 1px 6px;
       border-radius: 5px;
       color: #0f172a;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .changelog-item {
       border-left: 3px solid #0284c7;
@@ -257,30 +285,55 @@
     .mobile-pills {
       display: none;
       gap: 6px;
+      max-width: 100%;
       overflow-x: auto;
-      padding-bottom: 10px;
+      padding: 2px 0 10px;
       margin-bottom: 10px;
       -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
     }
+    .mobile-pills::-webkit-scrollbar { display: none; }
     .mobile-pills a {
       flex-shrink: 0;
-      padding: 6px 12px;
+      padding: 7px 12px;
       border-radius: 999px;
       background: rgba(255,255,255,0.14);
       color: #e2e8f0;
       text-decoration: none;
-      font-size: 0.8rem;
+      font-size: 0.82rem;
+      font-weight: 600;
       border: 1px solid rgba(114, 239, 221, 0.25);
     }
 
     @media (max-width: 860px) {
-      .layout { grid-template-columns: 1fr; padding-top: 14px; }
+      .layout {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 12px 12px calc(48px + env(safe-area-inset-bottom));
+        padding-left: calc(12px + env(safe-area-inset-left));
+        padding-right: calc(12px + env(safe-area-inset-right));
+        gap: 12px;
+      }
       .toc { display: none; }
       .mobile-pills { display: flex; }
-      .guide-card { padding: 16px; }
-      .hero { padding: 18px; }
-      .hero h1 { font-size: 1.25rem; }
+      .guide-card { padding: 16px 14px; border-radius: 14px; scroll-margin-top: 66px; }
+      .hero { padding: 16px; border-radius: 14px; }
+      .hero h1 { font-size: 1.22rem; }
+      .hero p { font-size: 0.89rem; }
       .btn-print-label { display: none; }
+      .card-head h2 { font-size: 1.06rem; }
+      .diagram-box { padding: 8px; }
+    }
+    @media (max-width: 520px) {
+      .topbar { padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); }
+      .brand img { width: 26px; height: 26px; }
+      .brand-title { font-size: 0.88rem; }
+      .ver-pill { font-size: 0.68rem; padding: 1px 6px; }
+      .btn { font-size: 0.78rem; padding: 6px 9px; }
+      .guide-card { padding: 14px 12px; }
+      .guide-card p, .guide-card ul, .guide-card ol { font-size: 0.89rem; }
+      table { font-size: 0.8rem; min-width: 390px; }
+      th, td { padding: 7px 8px; }
+      .diagram-box svg { min-width: 480px; }
     }
     @media print {
       body { background: #fff !important; color: #000 !important; }
@@ -300,7 +353,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.6.5</span>
+        <span class="ver-pill">v1.6.6</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -625,7 +678,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.5</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.6</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -642,6 +695,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.6.6</span><span class="changelog-date">2026-12-22</span></div>
+          <p><strong>操作說明書全面 RWD 最佳化</strong>：修正手機版 CSS Grid 橫向溢出（<span class="code">minmax(0, 1fr)</span> + <span class="code">min-width: 0</span>）、支援劉海安全區域（<span class="code">safe-area-inset</span>）、優化窄螢幕頂部導覽列與標題換行、表格與流程圖支援卡片內滑動，並將搜尋框字體設為 <span class="code">16px</span> 避免 iOS 自動放大。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.6.5</span><span class="changelog-date">2026-12-22</span></div>
