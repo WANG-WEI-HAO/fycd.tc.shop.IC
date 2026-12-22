@@ -300,7 +300,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.6.0</span>
+        <span class="ver-pill">v1.6.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -625,7 +625,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li><strong>剛開啟 App</strong>（10 秒內且購物車為空）：偵測到新版本會<strong>直接自動重整</strong>。</li>
@@ -643,6 +643,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.6.1</span><span class="changelog-date">2026-12-22</span></div>
+          <p><strong>前端模組化重構</strong>：將單一 <span class="code">index.html</span> 拆分為 <span class="code">css/app.css</span> 與 <span class="code">js/config.js</span>、<span class="code">firebase.js</span>、<span class="code">utils.js</span>、<span class="code">pwa.js</span>、<span class="code">numpad.js</span>、<span class="code">app.js</span> 原生 ES Modules，並同步升級 Service Worker 支援模組快取更新。同時<strong>修正條碼／品名即時快速選單被下方卡片遮擋</strong>的問題。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.6.0</span><span class="changelog-date">2026-12-22</span></div>

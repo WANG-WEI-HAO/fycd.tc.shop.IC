@@ -1,10 +1,17 @@
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   './',
   './index.html',
   './guide.html',
   './manifest.json',
+  './css/app.css?v=1.6.1',
+  './js/app.js?v=1.6.1',
+  './js/config.js',
+  './js/firebase.js',
+  './js/utils.js',
+  './js/pwa.js',
+  './js/numpad.js?v=1.6.1',
   './icons/icon-192.png?v=3',
   './icons/icon-512.png?v=3'
 ];
@@ -41,13 +48,15 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  const isHtmlOrJson =
+  const isAppShell =
     req.mode === 'navigate' ||
     url.pathname.endsWith('.html') ||
     url.pathname.endsWith('.json') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.js') ||
     url.pathname === '/';
 
-  if (isHtmlOrJson) {
+  if (isAppShell) {
     // Network-first so updates land immediately, with offline fallback
     event.respondWith(
       fetch(req)

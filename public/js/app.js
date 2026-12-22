@@ -1,0 +1,2844 @@
+// 崇元福利社智慧核 — 主應用程式入口（POS / 掃碼 / 權限 / CMS / ERP / AI）
+import {
+  APP_VERSION,
+  PRODUCTS_CACHE_KEY,
+  BOOTSTRAP_ADMIN_EMAILS,
+  ROLE_LABEL,
+  PERM_LABEL,
+  ROLE_ACCESS,
+  DEMO_PRODUCTS,
+  DEMO_TERMINALS
+} from './config.js';
+import {
+  app,
+  auth,
+  db,
+  getAIInstance,
+  onAuthStateChanged,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInAnonymously,
+  signOut,
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  writeBatch,
+  runTransaction,
+  increment,
+  query,
+  orderBy,
+  getGenerativeModel
+} from './firebase.js';
+import {
+  $,
+  fmtTime,
+  fmtMoney,
+  getTaipeiDateISO,
+  allocateSeqTx,
+  calcWeightedAvgCost,
+  debounce,
+  downloadCSV,
+  showToast,
+  showMsg,
+  showDbWarning,
+  playScanBeep,
+  compressImageToBase64,
+  extractFirstJson
+} from './utils.js';
+import { initPWA } from './pwa.js';
+
+let currentUser = null;
+let products = [];
+let suppliers = [];
+let batches = [];
+let sales = [];
+let heldOrders = [];
+let dailyCloses = new Map();
+let cmsPageSize = 50;
+let bindBarcodeTargetId = null;
+let purchaseDraft = [];
+let lastReceiptData = null;
+let adjustments = [];
+let terminals = [];
+let usersList = [];
+let cart = [];
+let payment = '現金';
+let expandedSale = null;
+let adminTab = 'overview';
+let activeTerminalCode = localStorage.getItem('fycd_active_terminal') || 'POS-1';
+let unsubscribers = [];
+
+function getActiveTerminalObj() {
+  return terminals.find(t => t.code === activeTerminalCode) || { code: activeTerminalCode || 'POS-1', name: activeTerminalCode || 'POS-1', operatorName: '' };
+}
+
+function getOperatorName() {
+  return currentUserProfile?.displayName || currentUser?.displayName || currentUser?.email?.split('@')[0] || '系統人員';
+}
+
+function clearListeners(resetRole = false) {
+  unsubscribers.forEach(u => { try { u(); } catch {} });
+  unsubscribers = [];
+  if (resetRole) subscribedRole = null;
+}
+
+let autoSeedAttempted = false;
+let importingCatalog = false;
+
+async function importOriginalCatalog(silent = false) {
+  if (!currentUser || importingCatalog) return;
+  importingCatalog = true;
+  try {
+    if (!silent) $('seed-demo-btn').textContent = '匯入中…';
+    showMsg('success', '正在從原始「崇元福利社資料庫」匯入 389 項商品與 42 家供應商…');
+    const res = await fetch('seed-data.json');
+    if (!res.ok) throw new Error('無法讀取 seed-data.json');
+    const seed = await res.json();
+    const now = new Date().toISOString();
+
+    // 1. Products (max 500 ops per batch -> 389 fits in 1 batch)
+    const pList = seed.products || [];
+    for (let i = 0; i < pList.length; i += 350) {
+      const b = writeBatch(db);
+      pList.slice(i, i + 350).forEach(item => {
+        const { docId, ...data } = item;
+        b.set(doc(db, 'products', docId), { ...data, updatedAt: now, updatedBy: currentUser.uid }, { merge: true });
+      });
+      await b.commit();
+    }
+
+    // 2. Suppliers
+    const sList = seed.suppliers || [];
+    if (sList.length) {
+      const sb = writeBatch(db);
+      sList.forEach(item => {
+        const { docId, ...data } = item;
+        sb.set(doc(db, 'suppliers', docId), { ...data, createdAt: now, createdBy: currentUser.uid }, { merge: true });
+      });
+      await sb.commit();
+    }
+
+    // 3. Default Terminals (ADMIN / POS-1 / POS-2 / WH-1) if empty
+    if (terminals.length === 0) {
+      const tb = writeBatch(db);
+      DEMO_TERMINALS.forEach(item => {
+        tb.set(doc(db, 'terminals', item.code), { ...item, updatedAt: now, updatedBy: currentUser.uid }, { merge: true });
+      });
+      await tb.commit();
+    }
+
+    showMsg('success', `✓ 已完成匯入原始商品 ${pList.length} 項與供應商 ${sList.length} 家！`);
+    if (!silent) showToast('success', `已匯入 ${pList.length} 項商品、${sList.length} 家供應商`);
+  } catch (err) {
+    console.error('Import failed:', err);
+    showMsg('error', '匯入原始商品失敗：' + (err?.message || err));
+    if (!silent) showToast('error', '匯入失敗：' + (err?.message || err));
+  } finally {
+    importingCatalog = false;
+    if ($('seed-demo-btn')) $('seed-demo-btn').textContent = '匯入資料庫';
+  }
+}
+
+// 記憶體快取索引（O(1) 查詢，避免每次掃描/結帳線性搜尋 389 筆商品）
+const productById = new Map();
+const productByBarcode = new Map();
+let productsVersion = 0;
+let lastRenderedSelectVer = -1;
+let lastRenderedSelectFilter = null;
+let adminDirty = false;
+let adminRafId = 0;
+
+function rebuildProductIndexes() {
+  productById.clear();
+  productByBarcode.clear();
+  for (let i = 0; i < products.length; i++) {
+    const p = products[i];
+    productById.set(p.id, p);
+    if (p.barcode) productByBarcode.set(String(p.barcode).trim().toLowerCase(), p);
+  }
+  productsVersion += 1;
+}
+
+function scheduleAdminRender() {
+  const pageAdmin = $('page-admin');
+  if (!pageAdmin || pageAdmin.classList.contains('hidden')) {
+    adminDirty = true;
+    return;
+  }
+  if (adminRafId) return;
+  adminRafId = requestAnimationFrame(() => {
+    adminRafId = 0;
+    adminDirty = false;
+    renderAdmin();
+  });
+}
+
+function loadProductsWarmCache() {
+  try {
+    const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length) {
+      products = parsed;
+      rebuildProductIndexes();
+      renderPOS();
+    }
+  } catch {}
+}
+
+function saveProductsWarmCache() {
+  try {
+    localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+  } catch {}
+}
+
+let subscribedRole = null;
+function subscribeData(forceRole) {
+  const role = forceRole || currentUserProfile?.role || 'staff';
+  if (subscribedRole === role && unsubscribers.length > 0) return;
+  subscribedRole = role;
+  clearListeners();
+  $('db-warning').classList.add('hidden');
+
+  if (!products.length) loadProductsWarmCache();
+
+  const canStock = role === 'admin' || role === 'warehouse';
+  const isAdm = role === 'admin';
+
+  unsubscribers.push(onSnapshot(collection(db, 'products'), snap => {
+    products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    products.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
+    rebuildProductIndexes();
+    saveProductsWarmCache();
+    if (snap.empty && !autoSeedAttempted && currentUser && isAdm) {
+      autoSeedAttempted = true;
+      importOriginalCatalog(true);
+    }
+    renderPOS();
+    scheduleAdminRender();
+  }, showDbWarning));
+
+  unsubscribers.push(onSnapshot(collection(db, 'terminals'), snap => {
+    terminals = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    terminals.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+    syncTerminalSelectors();
+    scheduleAdminRender();
+  }, () => {}));
+
+  const canPosRole = role === 'admin' || role === 'pos' || role === 'staff';
+  if (canPosRole) {
+    unsubscribers.push(onSnapshot(query(collection(db, 'held_orders'), orderBy('createdAt', 'desc')), snap => {
+      heldOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderHeldOrders();
+    }, () => {}));
+  }
+
+  if (canStock) {
+    unsubscribers.push(onSnapshot(collection(db, 'suppliers'), snap => {
+      suppliers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      suppliers.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
+      scheduleAdminRender();
+    }, () => {}));
+
+    unsubscribers.push(onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
+      batches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      scheduleAdminRender();
+    }, () => {}));
+
+    unsubscribers.push(onSnapshot(query(collection(db, 'inventory_adjustments'), orderBy('createdAt', 'desc')), snap => {
+      adjustments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      scheduleAdminRender();
+    }, () => {}));
+  }
+
+  if (isAdm) {
+    unsubscribers.push(onSnapshot(query(collection(db, 'sales'), orderBy('createdAt', 'desc')), snap => {
+      sales = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      scheduleAdminRender();
+    }, () => {}));
+
+    unsubscribers.push(onSnapshot(collection(db, 'users'), snap => {
+      usersList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      scheduleAdminRender();
+    }, () => {}));
+
+    unsubscribers.push(onSnapshot(collection(db, 'daily_closes'), snap => {
+      dailyCloses = new Map();
+      snap.docs.forEach(d => dailyCloses.set(d.id, d.data()));
+      scheduleAdminRender();
+    }, () => {}));
+  }
+}
+
+function syncTerminalSelectors() {
+  const activeList = terminals.filter(t => t.active !== false);
+  const navSel = $('active-terminal-select');
+  const source = activeList.length ? activeList : [{ code: 'POS-1', name: '一號收銀台' }, { code: 'POS-2', name: '二號收銀台' }];
+  navSel.innerHTML = source.map(t => `<option value="${t.code}">${t.code}（${t.name}）</option>`).join('');
+  if ($('mobile-terminal-select')) $('mobile-terminal-select').innerHTML = navSel.innerHTML;
+  if (source.some(t => t.code === activeTerminalCode)) navSel.value = activeTerminalCode;
+  else {
+    activeTerminalCode = source[0].code;
+    navSel.value = activeTerminalCode;
+  }
+  if ($('mobile-terminal-select')) $('mobile-terminal-select').value = activeTerminalCode;
+  const cur = getActiveTerminalObj();
+  $('pos-terminal-label').textContent = `${cur.code}${cur.name && cur.name !== cur.code ? ' · ' + cur.name : ''}`;
+  $('cart-terminal-badge').textContent = cur.code;
+
+  const filterSel = $('sales-terminal-filter');
+  const prevF = filterSel.value;
+  const allCodes = Array.from(new Set([...source.map(t => t.code), ...sales.map(s => s.terminalId).filter(Boolean)]));
+  filterSel.innerHTML = `<option value="">全部機台</option>` + allCodes.map(c => `<option value="${c}">${c}</option>`).join('');
+  if (prevF) filterSel.value = prevF;
+}
+
+function isBootstrapAdminUser(user) {
+  return !!(user && user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified === true);
+}
+
+let unsubMyProfile = null;
+let currentUserProfile = null;
+
+function clearMyProfileListener() {
+  if (unsubMyProfile) { try { unsubMyProfile(); } catch {} unsubMyProfile = null; }
+}
+
+async function ensureUserProfile(user) {
+  if (!user || user.isAnonymous || !user.email) return;
+  const bootstrap = isBootstrapAdminUser(user);
+  try {
+    const ref = doc(db, 'users', user.uid);
+    const snap = await getDoc(ref);
+    const bestName = (user.displayName || user.email.split('@')[0] || '使用者').slice(0, 100);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        displayName: bestName,
+        email: user.email,
+        role: bootstrap ? 'admin' : 'staff',
+        status: bootstrap ? 'approved' : 'pending',
+        terminalId: bootstrap ? 'ADMIN' : 'POS-1',
+        active: bootstrap,
+        createdAt: new Date().toISOString()
+      });
+    } else if (bootstrap) {
+      const data = snap.data();
+      if (data.role !== 'admin' || data.status !== 'approved' || data.active !== true) {
+        await updateDoc(ref, {
+          displayName: data.displayName || bestName,
+          role: 'admin',
+          status: 'approved',
+          active: true,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+  } catch (e) { console.warn('Profile sync skipped:', e); }
+}
+
+function showPendingScreen(user, profile) {
+  clearListeners();
+  document.body.classList.remove('pos-mode');
+  $('app-container').classList.add('hidden');
+  $('login-view').classList.add('hidden');
+  $('pending-view').classList.remove('hidden');
+  $('pending-email').textContent = user.email || '(匿名帳號)';
+  $('pending-uid').textContent = user.uid;
+
+  const status = profile?.status || 'pending';
+  const badge = $('pending-status-badge');
+  if (status === 'rejected' || (status === 'approved' && profile?.active === false)) {
+    $('pending-icon').textContent = '🚫';
+    $('pending-title').textContent = '帳號已停用或未核准';
+    $('pending-desc').textContent = '此帳號目前無法進入系統，如有疑問請聯繫福利社管理員。';
+    badge.className = 'badge badge-danger';
+    badge.textContent = status === 'rejected' ? '未核准' : '已停用';
+  } else {
+    $('pending-icon').textContent = '⏳';
+    $('pending-title').textContent = '等待管理員核准';
+    $('pending-desc').textContent = '您的帳號已建立成功，目前正等待管理員審核開通權限。核准後畫面將自動進入系統。';
+    badge.className = 'badge badge-warning';
+    badge.textContent = '待審核';
+  }
+}
+
+const bootStartedAt = Date.now();
+let splashDismissed = false;
+function dismissBootLoader() {
+  if (splashDismissed) return;
+  splashDismissed = true;
+  const elapsed = Date.now() - bootStartedAt;
+  const wait = Math.max(0, 1100 - elapsed);
+  setTimeout(() => {
+    const el = $('boot-loader');
+    if (!el) return;
+    el.classList.add('splash-out');
+    setTimeout(() => el.classList.add('hidden'), 480);
+  }, wait);
+}
+
+getRedirectResult(auth).catch(err => {
+  if (err && err.code) {
+    const box = $('auth-error');
+    if (box) {
+      box.textContent = 'Google 登入失敗：' + (err.message || err.code);
+      box.classList.remove('hidden');
+    }
+  }
+});
+
+onAuthStateChanged(auth, async user => {
+  dismissBootLoader();
+  clearMyProfileListener();
+  currentUser = user;
+  currentUserProfile = null;
+
+  if (!user) {
+    clearListeners(true);
+    try { localStorage.removeItem(PRODUCTS_CACHE_KEY); } catch {}
+    products = [];
+    rebuildProductIndexes();
+    document.body.classList.remove('pos-mode');
+    $('app-container').classList.add('hidden');
+    $('pending-view').classList.add('hidden');
+    $('login-view').classList.remove('hidden');
+    return;
+  }
+
+  if (user.isAnonymous) {
+    showPendingScreen(user, { status: 'rejected', active: false });
+    return;
+  }
+
+  const bootstrap = isBootstrapAdminUser(user);
+  await ensureUserProfile(user);
+
+  // 即時監聽自己的帳號審核狀態
+  unsubMyProfile = onSnapshot(doc(db, 'users', user.uid), snap => {
+    const rawProfile = snap.exists() ? snap.data() : { status: 'pending', active: false };
+    const profile = bootstrap
+      ? { ...rawProfile, role: 'admin', status: 'approved', active: true }
+      : rawProfile;
+    currentUserProfile = profile;
+    const isAllowed = bootstrap || (profile.status === 'approved' && profile.active === true);
+
+    if (!isAllowed) {
+      showPendingScreen(user, profile);
+      return;
+    }
+
+    const wasHidden = $('app-container').classList.contains('hidden');
+    $('login-view').classList.add('hidden');
+    $('pending-view').classList.add('hidden');
+    $('app-container').classList.remove('hidden');
+    const labelName = profile.displayName || user.displayName || user.email?.split('@')[0] || '使用者';
+    const roleTag = (ROLE_LABEL[profile.role]?.text || '一般人員');
+    $('display-name').textContent = `${labelName} (${roleTag})`;
+    if ($('mobile-display-name')) $('mobile-display-name').textContent = `${labelName} (${roleTag})`;
+    if (profile.terminalId && !localStorage.getItem('fycd_active_terminal')) {
+      activeTerminalCode = profile.terminalId;
+    }
+    applyRoleUI(profile.role || 'staff');
+    if (wasHidden || subscribedRole !== (profile.role || 'staff')) {
+      syncTerminalSelectors();
+      subscribeData(profile.role || 'staff');
+    }
+  }, err => {
+    console.warn('My profile listener error:', err);
+    if (bootstrap) {
+      currentUserProfile = { displayName: user.displayName || user.email.split('@')[0], email: user.email, role: 'admin', status: 'approved', active: true, terminalId: 'ADMIN' };
+      $('login-view').classList.add('hidden');
+      $('pending-view').classList.add('hidden');
+      $('app-container').classList.remove('hidden');
+      applyRoleUI('admin');
+      syncTerminalSelectors();
+      subscribeData();
+    } else {
+      showPendingScreen(user, { status: 'pending', active: false });
+    }
+  });
+});
+
+// Auth
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+if ($('google-login-btn')) {
+  $('google-login-btn').addEventListener('click', async () => {
+    const errBox = $('auth-error');
+    errBox.classList.add('hidden');
+    const btn = $('google-login-btn');
+    btn.disabled = true;
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+        try { await signInWithRedirect(auth, googleProvider); return; } catch (rErr) { err = rErr; }
+      }
+      if (err && err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request') {
+        errBox.textContent = err.code === 'auth/operation-not-allowed'
+          ? '尚未在 Firebase Console 啟用 Google 登入，請先開啟 Authentication → Sign-in method → Google。'
+          : 'Google 登入失敗：' + (err.message || err.code);
+        errBox.classList.remove('hidden');
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+if ($('pending-logout-btn')) $('pending-logout-btn').addEventListener('click', () => signOut(auth));
+$('logout-btn').addEventListener('click', () => signOut(auth));
+
+// Terminal selector
+$('active-terminal-select').addEventListener('change', e => {
+  activeTerminalCode = e.target.value;
+  localStorage.setItem('fycd_active_terminal', activeTerminalCode);
+  const cur = getActiveTerminalObj();
+  $('pos-terminal-label').textContent = `${cur.code}${cur.name && cur.name !== cur.code ? ' · ' + cur.name : ''}`;
+  $('cart-terminal-badge').textContent = cur.code;
+});
+
+// Hamburger menu toggle
+function closeMobileMenu() {
+  const drawer = $('mobile-menu-drawer');
+  const btn = $('hamburger-btn');
+  if (drawer) drawer.classList.add('hidden');
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.textContent = '☰'; }
+}
+if ($('hamburger-btn')) {
+  $('hamburger-btn').addEventListener('click', () => {
+    const drawer = $('mobile-menu-drawer');
+    const isHidden = drawer.classList.toggle('hidden');
+    $('hamburger-btn').setAttribute('aria-expanded', String(!isHidden));
+    $('hamburger-btn').textContent = isHidden ? '☰' : '✕';
+  });
+}
+if ($('mobile-terminal-select')) {
+  $('mobile-terminal-select').addEventListener('change', e => {
+    $('active-terminal-select').value = e.target.value;
+    $('active-terminal-select').dispatchEvent(new Event('change'));
+    closeMobileMenu();
+  });
+}
+if ($('mobile-logout-btn')) $('mobile-logout-btn').addEventListener('click', () => signOut(auth));
+
+// 角色權限分流（與 firestore.rules 同步）
+function getRoleAccess(role) {
+  return ROLE_ACCESS[role || currentUserProfile?.role || 'staff'] || ROLE_ACCESS.staff;
+}
+function switchToPage(page) {
+  const access = getRoleAccess();
+  if (page === 'admin' && !access.admin) page = 'pos';
+  if (page === 'pos' && !access.pos) page = 'admin';
+  $('page-pos').classList.toggle('hidden', page !== 'pos');
+  $('page-admin').classList.toggle('hidden', page !== 'admin');
+  document.body.classList.toggle('pos-mode', page === 'pos');
+  $('nav-pos').classList.toggle('active', page === 'pos');
+  $('nav-admin').classList.toggle('active', page === 'admin');
+  document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+    const isAct = btn.dataset.page === page;
+    btn.classList.toggle('btn-primary', isAct);
+    btn.classList.toggle('btn-outline-light', !isAct);
+  });
+  closeMobileMenu();
+  if (page === 'admin') {
+    if (!access.tabs.includes(adminTab)) adminTab = access.tabs[0] || 'products';
+    renderAdmin();
+  }
+}
+function applyRoleUI(role) {
+  const access = getRoleAccess(role);
+  if ($('nav-pos')) $('nav-pos').classList.toggle('hidden', !access.pos);
+  if ($('nav-admin')) $('nav-admin').classList.toggle('hidden', !access.admin);
+  document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+    const allowed = btn.dataset.page === 'pos' ? access.pos : access.admin;
+    btn.classList.toggle('hidden', !allowed);
+  });
+  document.querySelectorAll('.admin-tab').forEach(tabEl => {
+    const li = tabEl.closest('.nav-item');
+    const allowed = access.tabs.includes(tabEl.dataset.tab);
+    if (li) li.classList.toggle('hidden', !allowed);
+  });
+  if (access.admin && !access.tabs.includes(adminTab)) {
+    adminTab = access.tabs[0] || 'products';
+  }
+  const curOnAdmin = !$('page-admin').classList.contains('hidden');
+  if (curOnAdmin && !access.admin) switchToPage('pos');
+  else if (!curOnAdmin && !access.pos && access.admin) switchToPage('admin');
+  else if (curOnAdmin) renderAdmin();
+  document.body.classList.toggle('pos-mode', !$('page-pos').classList.contains('hidden'));
+}
+
+// Page navigation
+document.querySelectorAll('[data-page]').forEach(a => {
+  a.addEventListener('click', () => switchToPage(a.dataset.page));
+});
+
+// ---------------- POS ----------------
+function updateStockBadge() {
+  const sel = $('product-select');
+  const badge = $('product-stock-display');
+  const p = productById.get(sel.value);
+  if (!p) { badge.textContent = ''; return; }
+  const low = Number(p.lowStock ?? 5);
+  badge.textContent = `庫存: ${p.stock}`;
+  badge.className = 'stock-badge tabular-nums ' + (p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : '');
+}
+
+function renderPOS() {
+  const filter = $('product-filter').value.trim().toLowerCase();
+  const sel = $('product-select');
+  if (lastRenderedSelectVer !== productsVersion || lastRenderedSelectFilter !== filter) {
+    const prev = sel.value;
+    const list = filter
+      ? products.filter(p => (p.name || '').toLowerCase().includes(filter) || (p.barcode || '').toLowerCase().includes(filter))
+      : products;
+    sel.innerHTML = list.length
+      ? list.map(p => `<option value="${p.id}">${p.name} — NT$${p.price}</option>`).join('')
+      : `<option value="">（尚無商品，請至後台 CMS 新增或匯入資料庫）</option>`;
+    if (prev && productById.has(prev) && (!filter || list.some(p => p.id === prev))) sel.value = prev;
+    lastRenderedSelectVer = productsVersion;
+    lastRenderedSelectFilter = filter;
+  }
+  updateStockBadge();
+
+  document.querySelectorAll('.pay-opt').forEach(b => {
+    b.className = 'btn pay-opt ' + (b.dataset.pay === payment ? 'btn-primary' : 'btn-outline-secondary');
+  });
+
+  const ul = $('cart-items');
+  let total = 0;
+  if (!cart.length) {
+    ul.innerHTML = `<li class="list-group-item text-center text-muted py-5">購物車是空的</li>`;
+  } else {
+    ul.innerHTML = cart.map((item, idx) => {
+      const p = productById.get(item.id);
+      if (!p) return '';
+      const sub = Number(p.price) * item.qty;
+      total += sub;
+      return `
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <div style="min-width:0;flex:1;" class="mr-2">
+            <div class="font-weight-bold text-truncate">${p.name}</div>
+            <div class="small text-muted tabular-nums">NT$ ${p.price} × ${item.qty} = <strong>NT$ ${sub}</strong></div>
+          </div>
+          <div class="d-flex align-items-center" style="gap:4px;">
+            <button data-dec="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">−</button>
+            <span class="px-1 small tabular-nums">${item.qty}</span>
+            <button data-inc="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">+</button>
+            <button data-rm="${idx}" type="button" class="btn btn-link btn-sm text-danger p-0 ml-1">移除</button>
+          </div>
+        </li>`;
+    }).join('');
+    ul.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => {
+      const i = Number(b.dataset.dec);
+      if (cart[i].qty > 1) cart[i].qty -= 1; else cart.splice(i, 1);
+      renderPOS();
+    });
+    ul.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => {
+      cart[Number(b.dataset.inc)].qty += 1;
+      renderPOS();
+    });
+    ul.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
+      cart.splice(Number(b.dataset.rm), 1);
+      renderPOS();
+    });
+  }
+  const countQty = cart.reduce((s, x) => s + x.qty, 0);
+  const totalStr = total.toLocaleString('zh-TW');
+  window._currentCartTotal = total;
+  $('cart-count').textContent = `${countQty} 項`;
+  $('total-amount').textContent = totalStr;
+  $('checkout-btn').disabled = cart.length === 0;
+  if ($('hold-order-btn')) $('hold-order-btn').disabled = cart.length === 0;
+  if ($('cart-summary-total')) $('cart-summary-total').textContent = totalStr;
+  if ($('cash-calc-box')) $('cash-calc-box').classList.toggle('hidden', payment !== '現金');
+  if ($('credit-box')) $('credit-box').classList.toggle('hidden', payment !== '記帳');
+  if (typeof updateCashCalc === 'function') updateCashCalc();
+
+  // 同步更新相機掃描視窗內的即時購物車
+  if ($('scanner-cart-count')) $('scanner-cart-count').textContent = countQty;
+  if ($('scanner-cart-total')) $('scanner-cart-total').textContent = totalStr;
+  if ($('scanner-checkout-btn')) $('scanner-checkout-btn').disabled = cart.length === 0;
+  const sUl = $('scanner-cart-items');
+  if (sUl) {
+    if (!cart.length) {
+      sUl.innerHTML = `<li class="list-group-item text-center text-muted small py-3">尚未掃描商品</li>`;
+    } else {
+      sUl.innerHTML = cart.map((item, idx) => {
+        const p = productById.get(item.id);
+        if (!p) return '';
+        const sub = Number(p.price) * item.qty;
+        return `
+          <li class="list-group-item py-2 px-2 d-flex justify-content-between align-items-center" style="gap:6px;">
+            <div style="min-width:0;flex:1;">
+              <div class="small font-weight-bold text-truncate">${p.name}</div>
+              <div class="text-muted tabular-nums" style="font-size:0.74rem;">NT$${p.price} × ${item.qty} = <strong>NT$${sub}</strong></div>
+            </div>
+            <div class="d-flex align-items-center flex-shrink-0" style="gap:3px;">
+              <button data-sdec="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="min-height:26px;">−</button>
+              <span class="px-1 small tabular-nums">${item.qty}</span>
+              <button data-sinc="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="min-height:26px;">+</button>
+              <button data-srm="${idx}" type="button" class="btn btn-link btn-sm text-danger p-0 ml-1" style="font-size:0.75rem;">刪</button>
+            </div>
+          </li>`;
+      }).join('');
+      sUl.querySelectorAll('[data-sdec]').forEach(b => b.onclick = () => {
+        const i = Number(b.dataset.sdec);
+        if (cart[i].qty > 1) cart[i].qty -= 1; else cart.splice(i, 1);
+        renderPOS();
+      });
+      sUl.querySelectorAll('[data-sinc]').forEach(b => b.onclick = () => {
+        cart[Number(b.dataset.sinc)].qty += 1;
+        renderPOS();
+      });
+      sUl.querySelectorAll('[data-srm]').forEach(b => b.onclick = () => {
+        cart.splice(Number(b.dataset.srm), 1);
+        renderPOS();
+      });
+    }
+  }
+}
+
+function addToCart(pid, qty = 1) {
+  const p = productById.get(pid);
+  if (!p) return showMsg('error', '找不到商品資料');
+  const existing = cart.find(c => c.id === pid);
+  if (existing) existing.qty += qty;
+  else cart.push({ id: pid, qty });
+  renderPOS();
+  showMsg('success', `已加入：${p.name} × ${qty}`);
+}
+
+function updateCashCalc() {
+  const box = $('cash-change-display');
+  const inp = $('cash-received');
+  if (!box || !inp) return;
+  const total = Number(window._currentCartTotal || 0);
+  const raw = inp.value.trim();
+  if (!raw) {
+    box.textContent = 'NT$ 0';
+    box.className = 'text-success';
+    return;
+  }
+  const recv = Number(raw);
+  const diff = recv - total;
+  if (!Number.isFinite(recv) || diff < 0) {
+    box.textContent = `尚缺 NT$ ${Math.abs(diff).toLocaleString('zh-TW')}`;
+    box.className = 'text-danger';
+  } else {
+    box.textContent = `NT$ ${diff.toLocaleString('zh-TW')}`;
+    box.className = 'text-success';
+  }
+}
+
+function showReceiptModal(rcpt) {
+  lastReceiptData = rcpt;
+  const modal = $('receipt-modal');
+  if (!modal) return;
+  $('rcpt-no').textContent = rcpt.receiptNo || rcpt.id?.slice(0, 8) || '—';
+  $('rcpt-meta').textContent = `${fmtTime(rcpt.createdAt)} · ${rcpt.terminalId} · ${rcpt.cashierName}`;
+  $('rcpt-items').innerHTML = (rcpt.items || []).map(i => `
+    <div class="d-flex justify-content-between py-1 border-bottom">
+      <span>${i.name} × ${i.qty}</span>
+      <span class="tabular-nums font-weight-bold">NT$ ${(Number(i.price) * Number(i.qty)).toLocaleString('zh-TW')}</span>
+    </div>`).join('');
+  $('rcpt-pay').textContent = rcpt.payment;
+  $('rcpt-total').textContent = `NT$ ${Number(rcpt.total).toLocaleString('zh-TW')}`;
+  const isCash = rcpt.payment === '現金';
+  $('rcpt-recv-row').classList.toggle('hidden', !isCash);
+  $('rcpt-change-row').classList.toggle('hidden', !isCash);
+  $('rcpt-recv').textContent = `NT$ ${Number(rcpt.received).toLocaleString('zh-TW')}`;
+  $('rcpt-change').textContent = `NT$ ${Number(rcpt.change).toLocaleString('zh-TW')}`;
+  modal.classList.remove('hidden');
+  setTimeout(() => $('receipt-ok-btn')?.focus(), 40);
+}
+
+async function checkout() {
+  if (!cart.length || !currentUser) return;
+  const btn = $('checkout-btn');
+  btn.disabled = true;
+  try {
+    const now = new Date().toISOString();
+    const cashierName = getOperatorName();
+    const terminalId = activeTerminalCode || 'POS-1';
+    const creditCustomer = (payment === '記帳') ? ($('credit-customer')?.value.trim() || '') : '';
+    const rawCashInput = (payment === '現金' && $('cash-received')?.value.trim()) ? Number($('cash-received').value) : null;
+    if (rawCashInput !== null && !Number.isFinite(rawCashInput)) {
+      showMsg('error', '實收金額格式錯誤');
+      return;
+    }
+    const cartSnapshot = cart.map(ci => ({ id: ci.id, qty: ci.qty }));
+
+    const result = await runTransaction(db, async tx => {
+      // 1. 先讀取所有商品與當日序號（Firestore 交易規定：所有讀取必須在寫入前）
+      const seqInfo = await allocateSeqTx(tx, 'S', now);
+      const prodSnaps = [];
+      for (const ci of cartSnapshot) {
+        const pRef = doc(db, 'products', ci.id);
+        const pSnap = await tx.get(pRef);
+        if (!pSnap.exists()) throw new Error('購物車內有商品已被刪除，請重新確認');
+        prodSnaps.push({ ref: pRef, snap: pSnap, qty: ci.qty });
+      }
+
+      let total = 0, profit = 0;
+      const items = [];
+      for (const entry of prodSnaps) {
+        const pd = entry.snap.data();
+        const price = Number(pd.price || 0);
+        const cost = Number(pd.cost || 0);
+        total += price * entry.qty;
+        profit += (price - cost) * entry.qty;
+        items.push({ productId: entry.ref.id, name: pd.name, qty: entry.qty, price, cost });
+      }
+
+      let received = total;
+      let change = 0;
+      if (payment === '現金' && rawCashInput !== null) {
+        if (rawCashInput < total) {
+          throw new Error(`實收金額不足（應收 NT$ ${total.toLocaleString('zh-TW')}）`);
+        }
+        received = rawCashInput;
+        change = received - total;
+      }
+
+      // 2. 原子寫入：序號 + 扣庫 + 異動流水 + 銷售單
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      for (const entry of prodSnaps) {
+        const pd = entry.snap.data();
+        const beforeStock = Number(pd.stock || 0);
+        const afterStock = beforeStock - entry.qty;
+        tx.update(entry.ref, {
+          stock: afterStock,
+          updatedAt: now,
+          updatedBy: currentUser.uid
+        });
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId: entry.ref.id,
+          productName: pd.name,
+          type: '銷售扣庫',
+          beforeStock,
+          delta: -entry.qty,
+          afterStock,
+          reason: `${terminalId} 結帳扣庫`,
+          refNo: seqInfo.receiptNo,
+          operatorName: cashierName,
+          terminalId,
+          createdAt: now,
+          createdBy: currentUser.uid
+        });
+      }
+
+      const saleRef = doc(collection(db, 'sales'));
+      const saleData = {
+        receiptNo: seqInfo.receiptNo,
+        isVoid: false,
+        payment,
+        ...(payment === '記帳' ? { creditCustomer, creditStatus: 'unpaid' } : {}),
+        total,
+        profit,
+        received,
+        change,
+        terminalId,
+        cashierName,
+        items,
+        createdAt: now,
+        createdBy: currentUser.uid
+      };
+      tx.set(saleRef, saleData);
+      return { id: saleRef.id, ...saleData };
+    });
+
+    cart = [];
+    if ($('cash-received')) $('cash-received').value = '';
+    if ($('credit-customer')) $('credit-customer').value = '';
+    renderPOS();
+    showReceiptModal(result);
+    const chgText = (result.payment === '現金' && result.change > 0) ? `，應找 NT$ ${result.change.toLocaleString('zh-TW')}` : '';
+    showMsg('success', `結帳成功！單號 ${result.receiptNo}${chgText}`);
+  } catch (err) {
+    showMsg('error', '結帳失敗：' + (err.message || err));
+  } finally {
+    btn.disabled = cart.length === 0;
+  }
+}
+
+// ---------------- CSV Helper ----------------
+// ---------------- CMS / ERP ----------------
+async function voidSale(saleId) {
+  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  const orig = sales.find(s => s.id === saleId);
+  if (!orig || orig.isVoid) return;
+  if (sales.some(s => s.isVoid && s.voidOf === saleId)) {
+    return showToast('error', '此單據已沖銷過，不可重複沖銷');
+  }
+  const noLabel = orig.receiptNo || orig.id.slice(0, 8);
+  const reason = prompt(`確定要作廢／退貨沖銷單據「${noLabel}」（NT$ ${Number(orig.total).toLocaleString('zh-TW')}）嗎？\n請輸入沖銷原因：`, '退貨 / 結帳更正');
+  if (reason === null) return;
+  const now = new Date().toISOString();
+  const operatorName = getOperatorName();
+  try {
+    const res = await runTransaction(db, async tx => {
+      const seqInfo = await allocateSeqTx(tx, 'R', now);
+      const itemSnaps = [];
+      for (const it of (orig.items || [])) {
+        if (!it.productId) continue;
+        const pRef = doc(db, 'products', it.productId);
+        const pSnap = await tx.get(pRef);
+        if (pSnap.exists()) itemSnaps.push({ ref: pRef, snap: pSnap, qty: Number(it.qty || 0), name: it.name });
+      }
+
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      for (const entry of itemSnaps) {
+        const pd = entry.snap.data();
+        const beforeStock = Number(pd.stock || 0);
+        const afterStock = beforeStock + entry.qty;
+        tx.update(entry.ref, {
+          stock: afterStock, updatedAt: now, updatedBy: currentUser.uid
+        });
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId: entry.ref.id,
+          productName: entry.name || pd.name,
+          type: '銷售退回',
+          beforeStock,
+          delta: entry.qty,
+          afterStock,
+          reason: `沖銷原單 ${noLabel}：${reason || '退貨沖銷'}`,
+          refNo: seqInfo.receiptNo,
+          operatorName,
+          terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+          createdAt: now,
+          createdBy: currentUser.uid
+        });
+      }
+
+      const revRef = doc(collection(db, 'sales'));
+      tx.set(revRef, {
+        receiptNo: seqInfo.receiptNo,
+        isVoid: true,
+        voidOf: saleId,
+        voidReason: reason || '退貨沖銷',
+        payment: orig.payment,
+        total: -Math.abs(Number(orig.total || 0)),
+        profit: -Number(orig.profit || 0),
+        received: -Math.abs(Number(orig.received ?? orig.total ?? 0)),
+        change: -Math.abs(Number(orig.change || 0)),
+        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+        cashierName: operatorName,
+        items: orig.items || [],
+        createdAt: now,
+        createdBy: currentUser.uid
+      });
+      return seqInfo.receiptNo;
+    });
+    showToast('success', `已建立沖銷單 ${res}，庫存已自動回補`);
+  } catch (err) {
+    showToast('error', '沖銷失敗：' + (err?.message || err));
+  }
+}
+
+async function partialReturnSale(saleId, itemIdx, maxQty) {
+  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  const orig = sales.find(s => s.id === saleId);
+  if (!orig || orig.isVoid) return;
+  const item = (orig.items || [])[itemIdx];
+  if (!item) return;
+  const raw = prompt(`部分退貨「${item.name}」（原購 ${maxQty} 件）\n請輸入退貨數量（1～${maxQty}）：`, '1');
+  if (raw === null) return;
+  const rQty = Math.floor(Number(raw));
+  if (!Number.isFinite(rQty) || rQty < 1 || rQty > maxQty) {
+    return showToast('error', `請輸入 1 到 ${maxQty} 之間的整數`);
+  }
+  const now = new Date().toISOString();
+  const operatorName = getOperatorName();
+  const noLabel = orig.receiptNo || orig.id.slice(0, 8);
+  const retTotal = Number(item.price || 0) * rQty;
+  const retProfit = (Number(item.price || 0) - Number(item.cost || 0)) * rQty;
+  try {
+    const resNo = await runTransaction(db, async tx => {
+      const seqInfo = await allocateSeqTx(tx, 'R', now);
+      const pRef = doc(db, 'products', item.productId);
+      const pSnap = await tx.get(pRef);
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      if (pSnap.exists()) {
+        const pd = pSnap.data();
+        const beforeStock = Number(pd.stock || 0);
+        const afterStock = beforeStock + rQty;
+        tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId: pRef.id,
+          productName: item.name || pd.name,
+          type: '銷售退回',
+          beforeStock,
+          delta: rQty,
+          afterStock,
+          reason: `部分退貨（原單 ${noLabel}）`,
+          refNo: seqInfo.receiptNo,
+          operatorName,
+          terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+          createdAt: now,
+          createdBy: currentUser.uid
+        });
+      }
+      tx.set(doc(collection(db, 'sales')), {
+        receiptNo: seqInfo.receiptNo,
+        isVoid: true,
+        voidOf: saleId,
+        voidReason: `部分退貨：${item.name} × ${rQty}`,
+        payment: orig.payment,
+        total: -Math.abs(retTotal),
+        profit: -retProfit,
+        received: -Math.abs(retTotal),
+        change: 0,
+        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+        cashierName: operatorName,
+        items: [{ productId: item.productId, name: item.name, qty: rQty, price: Number(item.price || 0), cost: Number(item.cost || 0) }],
+        createdAt: now,
+        createdBy: currentUser.uid
+      });
+      return seqInfo.receiptNo;
+    });
+    showToast('success', `部分退貨完成（單號 ${resNo}），已回補 ${item.name} +${rQty}`);
+  } catch (err) {
+    showToast('error', '部分退貨失敗：' + (err?.message || err));
+  }
+}
+
+function renderMonthlyAndARAP() {
+  const mEl = $('monthly-date');
+  const topEl = $('monthly-top-list');
+  const kpiEl = $('monthly-kpi-inline');
+  if (mEl && topEl) {
+    if (!mEl.value) mEl.value = getTaipeiDateISO().slice(0, 7);
+    const ym = mEl.value;
+    const mSales = sales.filter(o => o.createdAt && getTaipeiDateISO(o.createdAt).startsWith(ym));
+    const rev = mSales.reduce((s, o) => s + Number(o.total || 0), 0);
+    const prof = mSales.reduce((s, o) => s + Number(o.profit || 0), 0);
+    const cnt = mSales.filter(o => !o.isVoid).length;
+    const margin = rev ? Math.round((prof / rev) * 100) : 0;
+    if (kpiEl) kpiEl.textContent = `淨營業額 ${fmtMoney(rev)} · 毛利 ${fmtMoney(prof)}（${margin}%）· ${cnt} 筆`;
+    const itemMap = new Map();
+    mSales.forEach(o => {
+      const sign = o.isVoid ? -1 : 1;
+      (o.items || []).forEach(it => {
+        const key = it.name || it.productId || '未命名';
+        const cur = itemMap.get(key) || { name: key, qty: 0, rev: 0 };
+        cur.qty += sign * Number(it.qty || 0);
+        cur.rev += sign * Number(it.qty || 0) * Number(it.price || 0);
+        itemMap.set(key, cur);
+      });
+    });
+    const top = Array.from(itemMap.values()).filter(x => x.qty > 0).sort((a, b) => b.rev - a.rev).slice(0, 10);
+    const maxRev = top[0]?.rev || 1;
+    topEl.innerHTML = top.length ? top.map((it, idx) => `
+      <div>
+        <div class="d-flex justify-content-between small mb-1">
+          <span class="font-weight-bold">${idx + 1}. ${it.name}</span>
+          <span class="tabular-nums text-muted">${it.qty} 件 · <strong class="text-dark">${fmtMoney(it.rev)}</strong></span>
+        </div>
+        <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${Math.max(4, Math.round((it.rev / maxRev) * 100))}%;"></div></div>
+      </div>`).join('') : '<div class="small text-muted text-center py-2">本月尚無銷售資料</div>';
+  }
+
+  const arBody = $('ar-summary-tbody');
+  if (arBody) {
+    const arMap = new Map();
+    sales.filter(o => !o.isVoid && o.payment === '記帳' && o.creditStatus !== 'paid').forEach(o => {
+      const k = (o.creditCustomer || '未填寫對象').trim();
+      const cur = arMap.get(k) || { name: k, count: 0, sum: 0 };
+      cur.count += 1;
+      cur.sum += Number(o.total || 0);
+      arMap.set(k, cur);
+    });
+    const arRows = Array.from(arMap.values()).sort((a, b) => b.sum - a.sum);
+    arBody.innerHTML = arRows.length ? arRows.map(r => `
+      <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-danger">${fmtMoney(r.sum)}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="text-center text-muted small py-2">無未收記帳</td></tr>';
+  }
+
+  const apBody = $('ap-summary-tbody');
+  if (apBody) {
+    const apMap = new Map();
+    batches.filter(b => b.payStatus !== 'paid').forEach(b => {
+      const k = (b.supplier || '未填寫供應商').trim();
+      const cur = apMap.get(k) || { name: k, count: 0, sum: 0 };
+      cur.count += 1;
+      cur.sum += Number(b.qty || 0) * Number(b.cost || 0);
+      apMap.set(k, cur);
+    });
+    const apRows = Array.from(apMap.values()).sort((a, b) => b.sum - a.sum);
+    apBody.innerHTML = apRows.length ? apRows.map(r => `
+      <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-warning">${fmtMoney(r.sum)}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="text-center text-muted small py-2">無未付貨款</td></tr>';
+  }
+}
+
+function getDailyCloseStats(dateStr) {
+  const target = dateStr || getTaipeiDateISO();
+  const daySales = sales.filter(o => o.createdAt && getTaipeiDateISO(o.createdAt) === target);
+  const normalCount = daySales.filter(o => !o.isVoid).length;
+  const voidCount = daySales.filter(o => o.isVoid).length;
+  const netRev = daySales.reduce((s, o) => s + Number(o.total || 0), 0);
+  const netProfit = daySales.reduce((s, o) => s + Number(o.profit || 0), 0);
+  const voidAmt = daySales.filter(o => o.isVoid).reduce((s, o) => s + Number(o.total || 0), 0);
+  const cash = daySales.filter(o => o.payment === '現金').reduce((s, o) => s + Number(o.total || 0), 0);
+  const transfer = daySales.filter(o => o.payment === '轉帳').reduce((s, o) => s + Number(o.total || 0), 0);
+  const credit = daySales.filter(o => o.payment === '記帳').reduce((s, o) => s + Number(o.total || 0), 0);
+  return { target, daySales, normalCount, voidCount, netRev, netProfit, voidAmt, cash, transfer, credit };
+}
+
+function renderDailyClose() {
+  const dateEl = $('daily-close-date');
+  const grid = $('daily-close-grid');
+  if (!dateEl || !grid) return;
+  if (!dateEl.value) dateEl.value = getTaipeiDateISO();
+  const st = getDailyCloseStats(dateEl.value);
+  const cells = [
+    { label: '當日淨營業額', val: fmtMoney(st.netRev), sub: `成交 ${st.normalCount} 筆`, cls: 'text-dark' },
+    { label: '當日現金應收', val: fmtMoney(st.cash), sub: '現金淨額', cls: 'text-primary' },
+    { label: '轉帳 / 記帳', val: `${fmtMoney(st.transfer)} / ${fmtMoney(st.credit)}`, sub: '非現金核對', cls: 'text-info' },
+    { label: '退貨沖銷', val: fmtMoney(st.voidAmt), sub: `${st.voidCount} 筆沖銷單`, cls: st.voidCount ? 'text-danger' : 'text-muted' }
+  ];
+  grid.innerHTML = cells.map(c => `
+    <div class="col-6 col-lg-3 mb-2 mb-lg-0">
+      <div class="bg-white border rounded py-2 px-2 h-100">
+        <div class="small text-muted">${c.label}</div>
+        <div class="font-weight-bold tabular-nums ${c.cls}" style="font-size:0.95rem;">${c.val}</div>
+        <div class="text-muted" style="font-size:0.72rem;">${c.sub}</div>
+      </div>
+    </div>`).join('');
+  const closed = dailyCloses.get(st.target);
+  const badge = $('dc-status-badge');
+  if (badge) {
+    badge.classList.toggle('hidden', !closed);
+    if (closed) badge.textContent = `已關帳（差額 ${closed.cashDiff >= 0 ? '+' : ''}${closed.cashDiff}）`;
+  }
+  if (closed && $('dc-opening') && !$('dc-actual').dataset.touched) {
+    $('dc-opening').value = closed.openingCash ?? 0;
+    $('dc-actual').value = closed.actualCash ?? '';
+  }
+  updateDailyCloseDiff();
+}
+
+function updateDailyCloseDiff() {
+  const dateStr = $('daily-close-date')?.value || getTaipeiDateISO();
+  const st = getDailyCloseStats(dateStr);
+  const opening = Number($('dc-opening')?.value || 0);
+  const rawAct = $('dc-actual')?.value?.trim();
+  const diffEl = $('dc-diff');
+  if (!diffEl) return;
+  if (!rawAct) {
+    diffEl.textContent = `應有 NT$ ${(opening + st.cash).toLocaleString('zh-TW')}`;
+    diffEl.className = 'font-weight-bold tabular-nums text-muted';
+    return;
+  }
+  const actual = Number(rawAct);
+  const diff = actual - (opening + st.cash);
+  diffEl.textContent = diff === 0 ? 'NT$ 0（相符）' : `${diff > 0 ? '盤盈 +' : '盤虧 '}${diff.toLocaleString('zh-TW')}`;
+  diffEl.className = 'font-weight-bold tabular-nums ' + (diff === 0 ? 'text-success' : diff > 0 ? 'text-primary' : 'text-danger');
+}
+
+function renderAdmin() {
+  document.querySelectorAll('.admin-tab').forEach(a => a.classList.toggle('active', a.dataset.tab === adminTab));
+  ['overview', 'products', 'purchases', 'sales', 'inventory', 'staff'].forEach(t => {
+    $('admin-' + t).classList.toggle('hidden', t !== adminTab);
+  });
+
+  // Supplier datalist
+  const supNames = Array.from(new Set([...suppliers.map(s => s.name), ...products.map(p => p.supplier).filter(Boolean)]));
+  $('supplier-datalist').innerHTML = supNames.map(n => `<option value="${n}"></option>`).join('');
+
+  // 1. Overview
+  renderDailyClose();
+  renderMonthlyAndARAP();
+  const totalRev = sales.reduce((s, o) => s + Number(o.total || 0), 0);
+  const totalProfit = sales.reduce((s, o) => s + Number(o.profit || 0), 0);
+  const invValue = products.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)) * Number(p.cost || 0), 0);
+  const lowList = products.filter(p => Number(p.stock || 0) <= Number(p.lowStock ?? 5));
+  const marginPct = totalRev ? Math.round((totalProfit / totalRev) * 100) : 0;
+
+  const kpis = [
+    { label: '累計營業額', value: fmtMoney(totalRev), sub: `${sales.length} 筆銷售單`, cls: '' },
+    { label: '預估毛利', value: fmtMoney(totalProfit), sub: `平均毛利率 ${marginPct}%`, cls: 'text-success' },
+    { label: '庫存成本市值', value: fmtMoney(invValue), sub: `共 ${products.length} 項商品`, cls: 'text-primary' },
+    { label: '低庫存警戒', value: `${lowList.length} 項`, sub: lowList.length ? '建議儘速進貨補齊' : '庫存水位健康', cls: lowList.length ? 'text-warning' : 'text-success' }
+  ];
+  $('kpi-grid').innerHTML = kpis.map(k => `
+    <div class="col-6 col-lg-3 mb-2">
+      <div class="kpi-card">
+        <div class="kpi-label">${k.label}</div>
+        <div class="kpi-value tabular-nums ${k.cls}">${k.value}</div>
+        <div class="kpi-sub">${k.sub}</div>
+      </div>
+    </div>`).join('');
+
+  // Per-terminal stats
+  const termStats = {};
+  terminals.forEach(t => { termStats[t.code] = { code: t.code, name: t.name, count: 0, rev: 0, profit: 0 }; });
+  sales.forEach(s => {
+    const c = s.terminalId || 'POS-1';
+    if (!termStats[c]) termStats[c] = { code: c, name: c, count: 0, rev: 0, profit: 0 };
+    termStats[c].count += 1;
+    termStats[c].rev += Number(s.total || 0);
+    termStats[c].profit += Number(s.profit || 0);
+  });
+  const statRows = Object.values(termStats).sort((a, b) => b.rev - a.rev);
+  $('overview-terminals-tbody').innerHTML = statRows.length ? statRows.map(r => `
+    <tr>
+      <td><span class="badge badge-dark">${r.code}</span></td>
+      <td>${r.name}</td>
+      <td class="text-right tabular-nums">${r.count}</td>
+      <td class="text-right font-weight-bold tabular-nums">${fmtMoney(r.rev)}</td>
+      <td class="text-right text-success tabular-nums">${fmtMoney(r.profit)}</td>
+      <td class="text-right tabular-nums">${totalRev ? Math.round((r.rev / totalRev) * 100) : 0}%</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="text-center text-muted py-3">尚無資料</td></tr>`;
+
+  $('overview-lowstock-tbody').innerHTML = lowList.length ? lowList.map(p => `
+    <tr>
+      <td class="font-weight-bold">${p.name}</td>
+      <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : 'stock-low'}">${p.stock}</td>
+      <td class="text-right tabular-nums text-muted">${p.lowStock ?? 5}</td>
+    </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有商品庫存充足</td></tr>`;
+
+  // 2. Products
+  const q = $('cms-search').value.trim().toLowerCase();
+  const cat = $('cms-cat-filter').value;
+  const qf = window._cmsQuickFilter || 'all';
+  const plist = products.filter(p => {
+    if (cat && p.category !== cat) return false;
+    if (qf === 'no-barcode' && p.barcode && !/^CY-/i.test(p.barcode) && !/^AI-/i.test(p.barcode)) return false;
+    if (qf === 'low-stock' && !(Number(p.stock || 0) <= Number(p.lowStock ?? 5))) return false;
+    if (qf === 'zero-stock' && !(Number(p.stock || 0) <= 0)) return false;
+    if (!q) return true;
+    return (p.name || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.supplier || '').toLowerCase().includes(q);
+  });
+  const shownList = plist.slice(0, cmsPageSize);
+  $('cms-tbody').innerHTML = shownList.length ? shownList.map(p => {
+    const m = Number(p.price) > 0 ? Math.round(((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100) : 0;
+    const low = Number(p.lowStock ?? 5);
+    const needBc = !p.barcode || /^CY-/i.test(p.barcode) || /^AI-/i.test(p.barcode);
+    return `
+      <tr>
+        <td class="small tabular-nums ${needBc ? 'text-warning' : 'text-muted'}">${p.barcode || '未綁定'}</td>
+        <td class="font-weight-bold">${p.name}</td>
+        <td class="small">${p.category}</td>
+        <td class="small text-muted">${p.supplier || '—'}</td>
+        <td class="text-right tabular-nums">NT${p.cost}</td>
+        <td class="text-right tabular-nums font-weight-bold">NT${p.price}</td>
+        <td class="text-right tabular-nums text-muted">${m}%</td>
+        <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${p.stock}</td>
+        <td class="text-right text-nowrap">
+          ${needBc ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
+          <button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>
+          ${currentUserProfile?.role === 'admin' ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
+        </td>
+      </tr>`;
+  }).join('') : `<tr><td colspan="9" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
+  const pagEl = $('cms-pagination');
+  if (pagEl) {
+    pagEl.innerHTML = `<span>顯示 ${shownList.length} / ${plist.length} 項商品</span>`
+      + (plist.length > shownList.length
+        ? `<button id="cms-load-more-btn" type="button" class="btn btn-outline-primary btn-sm py-0 px-3">載入更多 (+50)</button>`
+        : '');
+    const lm = $('cms-load-more-btn');
+    if (lm) lm.onclick = () => { cmsPageSize += 50; renderAdmin(); };
+  }
+  $('cms-tbody').querySelectorAll('[data-bindbc]').forEach(b => b.onclick = () => {
+    bindBarcodeTargetId = b.dataset.bindbc;
+    scannerMode = 'bind';
+    if ($('scanner-live-cart')) $('scanner-live-cart').classList.add('hidden');
+    if ($('scanner-checkout-btn')) $('scanner-checkout-btn').classList.add('hidden');
+    $('scanner-last-result').classList.add('hidden');
+    $('scanner-modal').classList.remove('hidden');
+    startCameraScanner();
+  });
+  $('cms-tbody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProductModal(b.dataset.edit));
+  $('cms-tbody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('確定刪除此商品嗎？')) return;
+    await deleteDoc(doc(db, 'products', b.dataset.del));
+  });
+
+  // 3. Purchases & Suppliers
+  const bp = $('batch-product');
+  const prevBP = bp.value;
+  bp.innerHTML = products.map(p => `<option value="${p.id}">${p.name}（現存 ${p.stock}）</option>`).join('');
+  if (prevBP && products.some(p => p.id === prevBP)) bp.value = prevBP;
+  const curBP = products.find(p => p.id === bp.value);
+  if (curBP && !$('batch-cost').value) $('batch-cost').value = curBP.cost;
+
+  $('batches-tbody').innerHTML = batches.length ? batches.map(b => `
+    <tr>
+      <td class="small text-muted tabular-nums">${fmtTime(b.createdAt)}</td>
+      <td class="font-weight-bold">${b.productName}</td>
+      <td>${b.supplier}</td>
+      <td class="text-right text-success font-weight-bold tabular-nums">+${b.qty}</td>
+      <td class="text-right tabular-nums">NT$${b.cost}</td>
+      <td class="text-right font-weight-bold tabular-nums">${fmtMoney(Number(b.qty) * Number(b.cost))}</td>
+      <td class="small text-muted">${b.note || '—'}</td>
+      <td class="small text-nowrap">${b.payStatus === 'paid'
+        ? '<span class="badge badge-success">已付</span>'
+        : (currentUserProfile?.role === 'admin'
+          ? `<button type="button" data-paybatch="${b.id}" class="btn btn-outline-warning btn-sm py-0 px-2">未付→標記</button>`
+          : '<span class="badge badge-warning">未付</span>')}</td>
+    </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無進貨紀錄</td></tr>`;
+  $('batches-tbody').querySelectorAll('[data-paybatch]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await updateDoc(doc(db, 'batches', btn.dataset.paybatch), {
+          payStatus: 'paid', paidAt: new Date().toISOString(), paidBy: currentUser.uid
+        });
+        showToast('success', '已標記廠商貨款為已付款');
+      } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); }
+    };
+  });
+
+  $('suppliers-tbody').innerHTML = suppliers.length ? suppliers.map(s => `
+    <tr>
+      <td>
+        <div class="font-weight-bold small">${s.name}</div>
+        <div class="text-muted" style="font-size:0.75rem;">${[s.contact, s.phone].filter(Boolean).join(' · ') || '—'}</div>
+      </td>
+      <td class="text-right">${currentUserProfile?.role === 'admin' ? `<button data-delsup="${s.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}</td>
+    </tr>`).join('') : `<tr><td colspan="2" class="text-center text-muted py-3 small">尚未建立供應商</td></tr>`;
+  $('suppliers-tbody').querySelectorAll('[data-delsup]').forEach(b => b.onclick = async () => {
+    if (!confirm('確定刪除此供應商？')) return;
+    await deleteDoc(doc(db, 'suppliers', b.dataset.delsup));
+  });
+
+  // 4. Sales
+  const voidedSet = new Set(sales.filter(s => s.isVoid && s.voidOf).map(s => s.voidOf));
+  const termF = $('sales-terminal-filter').value;
+  const payF = $('sales-pay-filter').value;
+  const slist = sales.filter(o => {
+    if (termF && (o.terminalId || 'POS-1') !== termF) return false;
+    if (payF === '記帳-未收') return !o.isVoid && o.payment === '記帳' && o.creditStatus !== 'paid';
+    return !payF || o.payment === payF;
+  });
+  $('sales-tbody').innerHTML = slist.length ? slist.map(o => {
+    const open = expandedSale === o.id;
+    const isVoid = Boolean(o.isVoid);
+    const alreadyVoided = !isVoid && voidedSet.has(o.id);
+    const noLabel = o.receiptNo || o.id.slice(0, 8);
+    const badgeHtml = isVoid
+      ? ' <span class="badge badge-danger ml-1">沖銷紅字</span>'
+      : alreadyVoided
+        ? ' <span class="badge badge-secondary ml-1">已沖銷</span>'
+        : '';
+    return `
+      <tr data-sale="${o.id}" style="cursor:pointer;${isVoid ? 'background:#fff1f2;' : ''}">
+        <td class="small font-weight-bold tabular-nums">${noLabel}${badgeHtml}</td>
+        <td class="small text-muted tabular-nums">${fmtTime(o.createdAt)}</td>
+        <td><span class="badge badge-info">${o.terminalId || 'POS-1'}</span></td>
+        <td class="small">${o.cashierName || '—'}</td>
+        <td class="small">${o.payment}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${o.creditCustomer}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : ' <span class="badge badge-warning">未收</span>') : ''}</td>
+        <td class="text-right font-weight-bold tabular-nums ${isVoid ? 'text-danger' : ''}">${fmtMoney(o.total)}</td>
+        <td class="text-right tabular-nums ${isVoid ? 'text-danger' : 'text-success'}">${fmtMoney(o.profit)}</td>
+        <td class="text-right small text-primary">${open ? '收合 ▲' : '查看 ▼'}</td>
+      </tr>
+      ${open ? `<tr class="bg-light"><td colspan="8" class="px-4 py-2 small">
+        ${(o.items || []).map((i, idx) => `<div class="d-flex justify-content-between align-items-center py-1" style="gap:8px;">
+          <span>${i.name} × ${i.qty}（單價 NT${i.price}）</span>
+          <span class="d-flex align-items-center" style="gap:8px;">
+            <span class="tabular-nums">NT${Number(i.price) * i.qty}</span>
+            ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin' && i.productId)
+              ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${i.qty}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項</button>` : ''}
+          </span>
+        </div>`).join('')}
+        ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${o.voidReason}</div>` : ''}
+        ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin') ? `
+          <div class="text-right mt-2 pt-2 border-top d-flex justify-content-end" style="gap:8px;">
+            ${(o.payment === '記帳' && o.creditStatus !== 'paid') ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
+            <button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>
+          </div>` : ''}
+      </td></tr>` : ''}`;
+  }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">沒有符合條件的銷售紀錄</td></tr>`;
+  $('sales-tbody').querySelectorAll('[data-sale]').forEach(tr => tr.onclick = () => {
+    expandedSale = expandedSale === tr.dataset.sale ? null : tr.dataset.sale;
+    renderAdmin();
+  });
+  $('sales-tbody').querySelectorAll('[data-settle-credit]').forEach(btn => {
+    btn.onclick = async e => {
+      e.stopPropagation();
+      try {
+        await updateDoc(doc(db, 'sales', btn.dataset.settleCredit), {
+          creditStatus: 'paid', creditPaidAt: new Date().toISOString(), creditPaidBy: currentUser.uid
+        });
+        showToast('success', '記帳已核銷為已收款');
+      } catch (err) { showToast('error', '核銷失敗：' + (err?.message || err)); }
+    };
+  });
+  $('sales-tbody').querySelectorAll('[data-part-ret]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      partialReturnSale(btn.dataset.partRet, Number(btn.dataset.partIdx), Number(btn.dataset.partQty));
+    };
+  });
+  $('sales-tbody').querySelectorAll('[data-void-sale]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      voidSale(btn.dataset.voidSale);
+    };
+  });
+
+  // 5. Inventory & Adjustments
+  const ap = $('adj-product');
+  const prevAP = ap.value;
+  ap.innerHTML = products.map(p => `<option value="${p.id}">${p.name}（系統現存 ${p.stock}）</option>`).join('');
+  if (prevAP && products.some(p => p.id === prevAP)) ap.value = prevAP;
+  updateAdjPreview();
+
+  const typeCls = {
+    '盤點調整': 'badge-warning',
+    '報廢耗損': 'badge-danger',
+    '內部領用': 'badge-secondary',
+    '期初入帳': 'badge-primary',
+    '進貨入庫': 'badge-success',
+    '銷售扣庫': 'badge-info'
+  };
+  const lossSum = adjustments.reduce((s, a) => {
+    if (!['盤點調整', '報廢耗損', '內部領用'].includes(a.type) || Number(a.delta || 0) >= 0) return s;
+    const amt = (typeof a.amount === 'number') ? Math.abs(a.amount) : (Math.abs(Number(a.delta || 0)) * Number(productById.get(a.productId)?.cost || 0));
+    return s + amt;
+  }, 0);
+  if ($('adj-loss-total')) $('adj-loss-total').textContent = fmtMoney(Math.round(lossSum));
+  $('adjustments-tbody').innerHTML = adjustments.length ? adjustments.map(a => `
+    <tr>
+      <td class="small text-muted tabular-nums">${fmtTime(a.createdAt)}</td>
+      <td><span class="badge ${typeCls[a.type] || 'badge-secondary'}">${a.type}</span></td>
+      <td class="font-weight-bold">${a.productName}</td>
+      <td class="text-right tabular-nums text-muted">${a.beforeStock}</td>
+      <td class="text-right tabular-nums font-weight-bold ${a.delta >= 0 ? 'text-success' : 'text-danger'}">${a.delta >= 0 ? '+' : ''}${a.delta}</td>
+      <td class="text-right tabular-nums font-weight-bold">${a.afterStock}</td>
+      <td class="small">${a.terminalId || '—'} / ${a.operatorName || '—'}</td>
+      <td class="small text-muted">${a.reason || '—'}</td>
+    </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無庫存異動紀錄</td></tr>`;
+
+  // 6. Staff / Terminals
+  $('terminals-tbody').innerHTML = terminals.length ? terminals.map(t => {
+    const r = ROLE_LABEL[t.role] || ROLE_LABEL.staff;
+    const isActive = t.active !== false;
+    const perms = Object.entries(t.permissions || {}).filter(([, v]) => v).map(([k]) => `<span class="perm-chip">${PERM_LABEL[k] || k}</span>`).join('');
+    return `
+      <div class="terminal-card ${isActive ? '' : 'is-inactive'}">
+        <div class="terminal-card-top">
+          <span class="terminal-code-badge">${t.code}</span>
+          <span class="badge ${isActive ? 'badge-success' : 'badge-secondary'} badge-pill px-2 py-1">${isActive ? '啟用中' : '已停用'}</span>
+        </div>
+        <div>
+          <div class="terminal-name">${t.name}</div>
+          <div class="terminal-meta mt-1">
+            <span>指派：<strong>${t.operatorName || '未指派'}</strong></span>
+            <span class="badge ${r.cls} px-2 py-1">${r.text}</span>
+          </div>
+        </div>
+        <div class="terminal-perms">
+          ${perms || '<span class="small text-muted">尚未設定權限項目</span>'}
+        </div>
+        <div class="terminal-card-actions">
+          <button data-editterm="${t.id}" type="button" class="btn btn-outline-secondary btn-sm">編輯</button>
+          <button data-delterm="${t.id}" type="button" class="btn btn-outline-danger btn-sm">刪除</button>
+        </div>
+      </div>`;
+  }).join('') : `<div class="staff-empty-state">尚未設定機台與崗位，請點右上方「匯入預設機台」或「+ 新增機台 / 崗位」。</div>`;
+  $('terminals-tbody').querySelectorAll('[data-editterm]').forEach(b => b.onclick = () => openTerminalModal(b.dataset.editterm));
+  $('terminals-tbody').querySelectorAll('[data-delterm]').forEach(b => b.onclick = async () => {
+    if (!confirm('確定刪除此機台 / 人員設定嗎？')) return;
+    await deleteDoc(doc(db, 'terminals', b.dataset.delterm));
+  });
+
+  const pendingCount = usersList.filter(u => (u.status || 'pending') === 'pending').length;
+  if ($('pending-count-badge')) {
+    $('pending-count-badge').textContent = `${pendingCount} 待審核`;
+    $('pending-count-badge').classList.toggle('hidden', pendingCount === 0);
+  }
+
+  const amAdmin = currentUserProfile?.role === 'admin';
+  const sortedUsers = [...usersList].sort((a, b) => {
+    const score = u => (u.status === 'pending' || !u.status) ? 0 : u.status === 'approved' ? 1 : 2;
+    return score(a) - score(b);
+  });
+  const termChoices = Array.from(new Set(['ADMIN', 'POS-1', 'POS-2', 'WH-1', ...terminals.map(t => t.code)]));
+
+  $('users-tbody').innerHTML = sortedUsers.length ? sortedUsers.map(u => {
+    const st = u.status || 'pending';
+    const isPending = st !== 'approved' && st !== 'rejected';
+    const isDisabled = st === 'rejected' || (st === 'approved' && u.active === false);
+    const stBadge = st === 'approved' && u.active !== false
+      ? '<span class="badge badge-success badge-pill px-2 py-1">已核准</span>'
+      : st === 'rejected'
+        ? '<span class="badge badge-danger badge-pill px-2 py-1">已拒絕</span>'
+        : st === 'approved' && u.active === false
+          ? '<span class="badge badge-secondary badge-pill px-2 py-1">已停用</span>'
+          : '<span class="badge badge-warning badge-pill px-2 py-1">待審核</span>';
+    const isSelf = currentUser && u.id === currentUser.uid;
+    const label = (u.displayName || u.email || '?').trim();
+    const initial = label ? label.slice(0, 1) : '?';
+    return `
+      <div class="user-card ${isPending ? 'is-pending' : ''} ${isDisabled ? 'is-disabled' : ''}">
+        <div class="user-identity">
+          <div class="user-avatar">${initial}</div>
+          <div>
+            <div class="user-name-row">
+              <span class="user-display-name">${u.displayName || '—'}</span>
+              ${stBadge}
+              ${isSelf ? '<span class="badge badge-info badge-pill px-2 py-1">您</span>' : ''}
+            </div>
+            <div class="user-email">${u.email || '—'}</div>
+          </div>
+        </div>
+        <div class="user-controls">
+          <div class="user-field">
+            <label>系統角色</label>
+            <select data-urole="${u.id}" class="form-control form-control-sm" ${(!amAdmin || isSelf) ? 'disabled' : ''}>
+              <option value="staff" ${u.role === 'staff' ? 'selected' : ''}>一般人員</option>
+              <option value="pos" ${u.role === 'pos' ? 'selected' : ''}>POS 收銀員</option>
+              <option value="warehouse" ${u.role === 'warehouse' ? 'selected' : ''}>倉管 / 進貨</option>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>管理者</option>
+            </select>
+          </div>
+          <div class="user-field">
+            <label>預設機台</label>
+            <select data-uterm="${u.id}" class="form-control form-control-sm" ${!amAdmin ? 'disabled' : ''}>
+              ${termChoices.map(c => `<option value="${c}" ${u.terminalId === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <div class="user-action-wrap">
+            ${amAdmin ? `
+              ${(st !== 'approved' || u.active === false)
+                ? `<button data-uapprove="${u.id}" type="button" class="btn btn-success btn-sm user-action-btn">核准啟用</button>`
+                : (!isSelf ? `<button data-ureject="${u.id}" type="button" class="btn btn-outline-danger btn-sm user-action-btn">停用帳號</button>` : '<span class="small text-muted d-inline-flex align-items-center" style="height:36px;padding:0 8px;">目前登入</span>')
+              }
+            ` : '<span class="small text-muted d-inline-flex align-items-center" style="height:36px;">僅管理員可操作</span>'}
+          </div>
+        </div>
+      </div>`;
+  }).join('') : `<div class="staff-empty-state">尚無帳號資料</div>`;
+
+  $('users-tbody').querySelectorAll('[data-urole]').forEach(sel => {
+    sel.onchange = async () => {
+      try {
+        await updateDoc(doc(db, 'users', sel.dataset.urole), {
+          role: sel.value,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) { showToast('error', '更新角色失敗：' + (err.message || err)); renderAdmin(); }
+    };
+  });
+  $('users-tbody').querySelectorAll('[data-uterm]').forEach(sel => {
+    sel.onchange = async () => {
+      try {
+        await updateDoc(doc(db, 'users', sel.dataset.uterm), {
+          terminalId: sel.value,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) { showToast('error', '更新機台失敗：' + (err.message || err)); renderAdmin(); }
+    };
+  });
+  $('users-tbody').querySelectorAll('[data-uapprove]').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = btn.dataset.uapprove;
+      const roleEl = $('users-tbody').querySelector(`[data-urole="${uid}"]`);
+      const termEl = $('users-tbody').querySelector(`[data-uterm="${uid}"]`);
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          status: 'approved',
+          active: true,
+          role: roleEl ? roleEl.value : 'pos',
+          terminalId: termEl ? termEl.value : 'POS-1',
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) { showToast('error', '核准失敗：' + (err.message || err)); }
+    };
+  });
+  $('users-tbody').querySelectorAll('[data-ureject]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('確定要停用／拒絕此帳號嗎？')) return;
+      try {
+        await updateDoc(doc(db, 'users', btn.dataset.ureject), {
+          status: 'rejected',
+          active: false,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) { showToast('error', '停用失敗：' + (err.message || err)); }
+    };
+  });
+}
+
+function updateAdjPreview() {
+  const p = productById.get($('adj-product').value);
+  const type = $('adj-type').value;
+  const qtyVal = $('adj-qty').value;
+  $('adj-qty-label').textContent = (type === '盤點調整' || type === '期初入帳') ? '實盤數量' : '扣除數量';
+  if (!p || qtyVal === '') { $('adj-preview').textContent = ''; return; }
+  const n = Number(qtyVal);
+  const before = Number(p.stock || 0);
+  const after = (type === '盤點調整' || type === '期初入帳') ? n : before - Math.abs(n);
+  const delta = after - before;
+  $('adj-preview').textContent = `試算預覽：${before} → ${after}（差異 ${delta >= 0 ? '+' : ''}${delta}）`;
+}
+
+// Modals
+function openProductModal(id = null) {
+  if (id) {
+    const p = productById.get(id);
+    if (!p) return;
+    $('modal-title').textContent = '編輯商品';
+    $('edit-id').value = p.id;
+    $('edit-barcode').value = p.barcode;
+    $('edit-name').value = p.name;
+    $('edit-category').value = p.category;
+    $('edit-supplier').value = p.supplier || '';
+    $('edit-cost').value = p.cost;
+    $('edit-price').value = p.price;
+    $('edit-stock').value = p.stock;
+    $('edit-lowstock').value = p.lowStock ?? 5;
+  } else {
+    $('modal-title').textContent = '新增商品';
+    $('product-form').reset();
+    $('edit-id').value = '';
+    $('edit-barcode').value = '471' + String(Math.floor(1000000000 + Math.random() * 8999999999));
+    $('edit-lowstock').value = 5;
+  }
+  $('product-modal').classList.remove('hidden');
+}
+
+function openTerminalModal(id = null) {
+  if (id) {
+    const t = terminals.find(x => x.id === id);
+    if (!t) return;
+    $('term-modal-title').textContent = `編輯：${t.code}`;
+    $('term-edit-id').value = t.id;
+    $('term-code').value = t.code;
+    $('term-name').value = t.name;
+    $('term-operator').value = t.operatorName || '';
+    $('term-role').value = t.role || 'pos';
+    $('term-active').value = String(t.active !== false);
+    $('term-note').value = t.note || '';
+    Object.keys(PERM_LABEL).forEach(k => { $('perm-' + k).checked = Boolean(t.permissions?.[k]); });
+  } else {
+    $('term-modal-title').textContent = '新增人員 / 機台';
+    $('terminal-form').reset();
+    $('term-edit-id').value = '';
+    $('term-code').value = `POS-${terminals.filter(t => (t.code || '').startsWith('POS-')).length + 1}`;
+    $('term-role').value = 'pos';
+    $('term-active').value = 'true';
+    Object.keys(PERM_LABEL).forEach(k => { $('perm-' + k).checked = (k === 'checkout'); });
+  }
+  $('terminal-modal').classList.remove('hidden');
+}
+
+// 相機掃條碼 (html5-qrcode)
+let html5QrCode = null;
+let cameraRunning = false;
+let currentFacingMode = 'environment';
+let lastScannedCode = '';
+let lastScannedAt = 0;
+
+function showScanPopup(ok, title, sub) {
+  const wrap = $('scan-popup');
+  const card = $('scan-popup-card');
+  const icon = $('scan-popup-icon');
+  icon.textContent = ok ? '✓' : '!';
+  icon.style.color = ok ? '#72efdd' : '#fbbf24';
+  card.style.borderColor = ok ? '#72efdd' : '#fbbf24';
+  $('scan-popup-title').textContent = title;
+  $('scan-popup-sub').textContent = sub || '';
+  wrap.classList.remove('hidden');
+  clearTimeout(showScanPopup._t);
+  showScanPopup._t = setTimeout(() => wrap.classList.add('hidden'), 500);
+}
+
+let scannerMode = 'pos'; // 'pos' | 'purchase'
+
+async function handleDecodedBarcode(decodedText) {
+  const code = String(decodedText || '').trim();
+  if (!code) return;
+  const now = Date.now();
+  if (code === lastScannedCode && (now - lastScannedAt) < 1600) return;
+  lastScannedCode = code;
+  lastScannedAt = now;
+
+  playScanBeep();
+  if (navigator.vibrate) navigator.vibrate(60);
+
+  const p = products.find(x => String(x.barcode || '').trim() === code);
+
+  // 產品頁「掃碼補綁」模式：將真實條碼寫入目標商品
+  if (scannerMode === 'bind' && bindBarcodeTargetId) {
+    const targetId = bindBarcodeTargetId;
+    bindBarcodeTargetId = null;
+    await closeCameraScanner();
+    const dup = products.find(x => x.id !== targetId && String(x.barcode || '').trim() === code);
+    if (dup && !confirm(`條碼「${code}」已綁定於「${dup.name}」，確定仍要重複綁定嗎？`)) return;
+    try {
+      await updateDoc(doc(db, 'products', targetId), {
+        barcode: code, updatedAt: new Date().toISOString(), updatedBy: currentUser.uid
+      });
+      showToast('success', `已成功補綁條碼：${code}`);
+    } catch (err) {
+      showToast('error', '補綁條碼失敗：' + (err?.message || err));
+    }
+    return;
+  }
+
+  // 進貨頁掃條碼模式：關閉相機 → 自動帶入進貨表單
+  if (scannerMode === 'purchase') {
+    await closeCameraScanner();
+    if (p) {
+      $('batch-product').value = p.id;
+      $('batch-cost').value = p.cost ?? 0;
+      if (p.supplier) $('batch-supplier').value = p.supplier;
+      showScanPopup(true, `已帶入進貨：${p.name}`, `現存 ${p.stock} · 成本 NT$${p.cost}`);
+    } else {
+      showScanPopup(false, '查無此條碼', `可改用「拍照 AI 辨識＋查市價」新增`);
+    }
+    scannerMode = 'pos';
+    return;
+  }
+
+  // 填入條碼欄位
+  $('barcode-input').value = code;
+
+  const isContinuous = $('continuous-scan-toggle').checked;
+
+  if (!isContinuous) {
+    // 立刻關閉相機，再顯示 0.5 秒彈跳視窗
+    await closeCameraScanner();
+    if (p) {
+      addToCart(p.id, 1);
+      showScanPopup(true, `已加入：${p.name}`, `條碼：${code}`);
+    } else {
+      showMsg('error', `查無條碼：${code}`);
+      showScanPopup(false, '查無此商品', `條碼 ${code} 已填入欄位`);
+    }
+    return;
+  }
+
+  const resultEl = $('scanner-last-result');
+  if (p) {
+    addToCart(p.id, 1);
+    resultEl.className = 'alert alert-success py-2 px-3 small text-center mt-2 mb-0';
+    resultEl.textContent = `✓ 已加入：${p.name}（${code}）`;
+    resultEl.classList.remove('hidden');
+    showScanPopup(true, `已加入：${p.name}`, `條碼：${code}`);
+  } else {
+    resultEl.className = 'alert alert-warning py-2 px-3 small text-center mt-2 mb-0';
+    resultEl.textContent = `查無此條碼：${code}（已填入輸入框）`;
+    resultEl.classList.remove('hidden');
+    showMsg('error', `查無條碼：${code}`);
+    showScanPopup(false, '查無此商品', `條碼 ${code} 已填入欄位`);
+  }
+}
+
+async function startCameraScanner() {
+  if (!window.Html5Qrcode) {
+    $('scanner-status').textContent = '條碼掃描元件載入失敗，請重新整理網頁。';
+    return;
+  }
+  if (!html5QrCode) html5QrCode = new Html5Qrcode('camera-reader');
+  if (cameraRunning) {
+    try { await html5QrCode.stop(); } catch {}
+    cameraRunning = false;
+  }
+  $('scanner-status').textContent = '正在啟動相機…（請允許瀏覽器使用鏡頭）';
+  try {
+    await html5QrCode.start(
+      { facingMode: currentFacingMode },
+      {
+        fps: 12
+      },
+      handleDecodedBarcode,
+      () => {}
+    );
+    cameraRunning = true;
+    $('scanner-status').textContent = '請將商品條碼對準框內…';
+  } catch (err) {
+    cameraRunning = false;
+    $('scanner-status').textContent = '無法開啟相機：' + (err?.message || err);
+  }
+}
+
+async function closeCameraScanner() {
+  $('scanner-modal').classList.add('hidden');
+  if (html5QrCode && cameraRunning) {
+    try { await html5QrCode.stop(); } catch {}
+    cameraRunning = false;
+  }
+}
+
+// Event bindings + 即時快速選單 (支援手機輸入法 Enter / 送出)
+function findMatchingProducts(rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return [];
+  const exact = [];
+  const partial = [];
+  for (const p of products) {
+    const bc = String(p.barcode || '').toLowerCase();
+    const nm = String(p.name || '').toLowerCase();
+    if (bc === q) exact.push(p);
+    else if (bc.includes(q) || nm.includes(q)) partial.push(p);
+  }
+  return [...exact, ...partial];
+}
+
+function bindQuickSuggest(inputEl, listEl, onPick, afterInput) {
+  let activeIdx = -1;
+  let currentMatches = [];
+  const wrapEl = inputEl.closest('.quick-suggest-wrap');
+  const cardEl = inputEl.closest('.light-card');
+
+  function setOpenState(open) {
+    if (wrapEl) wrapEl.classList.toggle('is-open', open);
+    if (cardEl) cardEl.classList.toggle('has-open-suggest', open);
+  }
+
+  function hide() {
+    listEl.classList.add('hidden');
+    listEl.innerHTML = '';
+    activeIdx = -1;
+    currentMatches = [];
+    setOpenState(false);
+  }
+
+  function render() {
+    const q = inputEl.value.trim();
+    if (!q) { hide(); return; }
+    currentMatches = findMatchingProducts(q).slice(0, 8);
+    if (!currentMatches.length) {
+      listEl.innerHTML = `<li class="quick-suggest-item text-muted" style="cursor:default;">找不到符合「${q}」的商品</li>`;
+      listEl.classList.remove('hidden');
+      setOpenState(true);
+      activeIdx = -1;
+      return;
+    }
+    if (activeIdx >= currentMatches.length) activeIdx = 0;
+    listEl.innerHTML = currentMatches.map((p, idx) => {
+      const stkCls = Number(p.stock) <= 0 ? 'text-danger' : Number(p.stock) <= Number(p.lowStock ?? 5) ? 'text-warning' : 'text-success';
+      return `
+        <li class="quick-suggest-item ${idx === activeIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div style="min-width:0;flex:1;">
+            <div class="font-weight-bold text-truncate">${p.name}</div>
+            <div class="quick-suggest-meta tabular-nums">${p.barcode || '無條碼'} · <span class="${stkCls}">庫存 ${p.stock}</span></div>
+          </div>
+          <div class="font-weight-bold text-primary tabular-nums flex-shrink-0">NT$${p.price}</div>
+        </li>`;
+    }).join('');
+    listEl.classList.remove('hidden');
+    setOpenState(true);
+    listEl.querySelectorAll('[data-sidx]').forEach(li => {
+      const pick = ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const chosen = currentMatches[Number(li.dataset.sidx)];
+        if (chosen) { onPick(chosen); hide(); }
+      };
+      li.addEventListener('pointerdown', pick);
+      li.addEventListener('click', pick);
+    });
+  }
+
+  function submitQuery() {
+    const q = inputEl.value.trim();
+    if (!q) return false;
+    const matches = findMatchingProducts(q);
+    const target = (activeIdx >= 0 && currentMatches[activeIdx]) ? currentMatches[activeIdx] : matches[0];
+    if (target) {
+      onPick(target);
+      hide();
+      return true;
+    }
+    showMsg('error', `查無商品或條碼：${q}`);
+    hide();
+    return false;
+  }
+
+  inputEl.addEventListener('input', () => {
+    activeIdx = -1;
+    if (afterInput) afterInput();
+    render();
+  });
+
+  inputEl.addEventListener('focus', () => {
+    if (inputEl.value.trim()) render();
+  });
+
+  inputEl.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowDown' && currentMatches.length) {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % currentMatches.length;
+      render();
+    } else if (e.key === 'ArrowUp' && currentMatches.length) {
+      e.preventDefault();
+      activeIdx = (activeIdx - 1 + currentMatches.length) % currentMatches.length;
+      render();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      submitQuery();
+    } else if (e.key === 'Escape') {
+      hide();
+    }
+  });
+
+  document.addEventListener('click', e => {
+    if (!inputEl.contains(e.target) && !listEl.contains(e.target)) hide();
+  });
+
+  return { submitQuery, hide };
+}
+
+const barcodeSuggest = bindQuickSuggest(
+  $('barcode-input'),
+  $('barcode-suggest'),
+  p => {
+    addToCart(p.id, 1);
+    showScanPopup(true, `已加入：${p.name}`, `條碼：${p.barcode || '—'}`);
+    $('barcode-input').value = '';
+    $('barcode-input').blur();
+  }
+);
+
+$('barcode-form').addEventListener('submit', e => {
+  e.preventDefault();
+  barcodeSuggest.submitQuery();
+});
+
+$('open-camera-btn').onclick = () => {
+  scannerMode = 'pos';
+  if ($('scanner-live-cart')) $('scanner-live-cart').classList.remove('hidden');
+  if ($('scanner-checkout-btn')) $('scanner-checkout-btn').classList.remove('hidden');
+  $('scanner-last-result').classList.add('hidden');
+  $('scanner-modal').classList.remove('hidden');
+  renderPOS();
+  startCameraScanner();
+};
+if ($('scanner-checkout-btn')) {
+  $('scanner-checkout-btn').onclick = async () => {
+    await closeCameraScanner();
+    if (!cart.length) return;
+    const card = $('cart-card');
+    if (card) {
+      card.classList.add('expanded');
+      if ($('cart-toggle-label')) $('cart-toggle-label').textContent = '收合 ▲';
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    showToast('info', '請確認付款方式後按「結帳 (F4)」');
+  };
+}
+$('close-scanner-btn').onclick = closeCameraScanner;
+$('done-scanner-btn').onclick = closeCameraScanner;
+$('switch-camera-btn').onclick = () => {
+  currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+  startCameraScanner();
+};
+$('simulate-scan-btn').onclick = () => {
+  if (!products.length) return showMsg('error', '尚無商品，請先到後台 CMS「匯入原始資料庫」');
+  addToCart(products[Math.floor(Math.random() * products.length)].id, 1);
+};
+
+bindQuickSuggest(
+  $('product-filter'),
+  $('filter-suggest'),
+  p => {
+    const qty = Math.max(1, Number($('quantity-input').value || 1));
+    $('product-filter').value = '';
+    renderPOS();
+    $('product-select').value = p.id;
+    updateStockBadge();
+    addToCart(p.id, qty);
+    $('quantity-input').value = 1;
+    $('product-filter').blur();
+  },
+  renderPOS
+);
+$('product-select').addEventListener('change', updateStockBadge);
+$('add-to-cart-btn').onclick = () => {
+  const pid = $('product-select').value;
+  if (!pid) return;
+  addToCart(pid, Math.max(1, Number($('quantity-input').value || 1)));
+  $('quantity-input').value = 1;
+};
+$('clear-cart-btn').onclick = e => { e.stopPropagation(); cart = []; renderPOS(); };
+if ($('cart-header-toggle')) {
+  $('cart-header-toggle').addEventListener('click', e => {
+    if (window.innerWidth >= 768) return;
+    if (e.target.closest('#clear-cart-btn, #hold-order-btn, #open-held-btn')) return;
+    const card = $('cart-card');
+    const expanded = card.classList.toggle('expanded');
+    if ($('cart-toggle-label')) $('cart-toggle-label').textContent = expanded ? '收合 ▲' : '展開 ▼';
+  });
+}
+document.querySelectorAll('.pay-opt').forEach(b => b.onclick = () => { payment = b.dataset.pay; renderPOS(); });
+if ($('cash-received')) $('cash-received').addEventListener('input', updateCashCalc);
+document.querySelectorAll('.quick-cash-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (!$('cash-received')) return;
+    const v = btn.dataset.cash;
+    $('cash-received').value = v === 'exact' ? String(Number(window._currentCartTotal || 0)) : v;
+    updateCashCalc();
+  });
+});
+document.querySelectorAll('#cms-quick-filters .cms-filter-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#cms-quick-filters .cms-filter-pill').forEach(x => x.classList.remove('active'));
+    pill.classList.add('active');
+    window._cmsQuickFilter = pill.dataset.qfilter || 'all';
+    renderAdmin();
+  });
+});
+function renderHeldOrders() {
+  const badge = $('held-count-badge');
+  const openBtn = $('open-held-btn');
+  if (badge) badge.textContent = String(heldOrders.length);
+  if (openBtn) {
+    openBtn.classList.toggle('btn-warning', heldOrders.length > 0);
+    openBtn.classList.toggle('btn-outline-warning', heldOrders.length === 0);
+  }
+  const listEl = $('held-orders-list');
+  if (!listEl) return;
+  if (!heldOrders.length) {
+    listEl.innerHTML = '<div class="text-center text-muted py-4 small">目前沒有保留中的訂單</div>';
+    return;
+  }
+  listEl.innerHTML = heldOrders.map(h => {
+    const preview = (h.items || []).slice(0, 3).map(i => `${i.name}×${i.qty}`).join('、') + ((h.items || []).length > 3 ? '…' : '');
+    return `
+      <div class="border rounded p-3 bg-white">
+        <div class="d-flex justify-content-between align-items-start mb-1" style="gap:8px;">
+          <div style="min-width:0;">
+            <strong class="text-dark">${h.note || '未命名保留單'}</strong>
+            <div class="small text-muted tabular-nums">${fmtTime(h.createdAt)} · ${h.operatorName || '—'}</div>
+          </div>
+          <span class="badge badge-info flex-shrink-0">${h.terminalId || 'POS-1'}</span>
+        </div>
+        <div class="small text-muted mb-2">${preview}</div>
+        <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+          <div class="small tabular-nums"><strong>${h.itemCount || 0}</strong> 項 · <strong class="text-primary">NT$ ${Number(h.total || 0).toLocaleString('zh-TW')}</strong></div>
+          <div class="d-flex" style="gap:6px;">
+            <button type="button" data-del-held="${h.id}" class="btn btn-outline-danger btn-sm py-1 px-2">刪除</button>
+            <button type="button" data-recall-held="${h.id}" class="btn btn-success btn-sm py-1 px-3 font-weight-bold">叫回結帳</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  listEl.querySelectorAll('[data-recall-held]').forEach(btn => {
+    btn.onclick = () => recallHeldOrder(btn.dataset.recallHeld);
+  });
+  listEl.querySelectorAll('[data-del-held]').forEach(btn => {
+    btn.onclick = () => deleteHeldOrder(btn.dataset.delHeld);
+  });
+}
+
+async function holdCurrentOrder() {
+  if (!cart.length || !currentUser) return;
+  const note = prompt('請輸入保留單備註（例如顧客姓名、桌號，可留空）：', '');
+  if (note === null) return;
+  const items = cart.map(ci => {
+    const p = productById.get(ci.id);
+    return {
+      productId: ci.id,
+      name: p?.name || '未知商品',
+      qty: Number(ci.qty || 1),
+      price: Number(p?.price || 0)
+    };
+  });
+  const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+  const itemCount = items.reduce((s, i) => s + i.qty, 0);
+  try {
+    await addDoc(collection(db, 'held_orders'), {
+      items,
+      note: note.trim().slice(0, 200),
+      payment,
+      total,
+      itemCount,
+      terminalId: activeTerminalCode || 'POS-1',
+      operatorName: getOperatorName(),
+      createdAt: new Date().toISOString(),
+      createdBy: currentUser.uid
+    });
+    cart = [];
+    if ($('cash-received')) $('cash-received').value = '';
+    renderPOS();
+    showToast('success', `已保留訂單${note.trim() ? '：' + note.trim() : ''}（不扣庫存）`);
+  } catch (err) {
+    showToast('error', '保留訂單失敗：' + (err?.message || err));
+  }
+}
+
+async function recallHeldOrder(holdId) {
+  if (!currentUser) return;
+  if (cart.length && !confirm('目前購物車內已有商品，叫回保留單會「取代」目前購物車，確定嗎？')) return;
+  try {
+    const data = await runTransaction(db, async tx => {
+      const ref = doc(db, 'held_orders', holdId);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error('此保留單已被其他機台叫回或刪除');
+      const d = snap.data();
+      tx.delete(ref);
+      return d;
+    });
+    cart = (data.items || []).filter(i => i.productId).map(i => ({ id: i.productId, qty: Number(i.qty || 1) }));
+    if (data.payment && ['現金', '轉帳', '記帳'].includes(data.payment)) payment = data.payment;
+    $('held-orders-modal')?.classList.add('hidden');
+    const card = $('cart-card');
+    if (card) {
+      card.classList.add('expanded');
+      if ($('cart-toggle-label')) $('cart-toggle-label').textContent = '收合 ▲';
+    }
+    renderPOS();
+    showToast('success', `已叫回保留單${data.note ? '：' + data.note : ''}`);
+  } catch (err) {
+    showToast('error', err?.message || '叫回失敗');
+  }
+}
+
+async function deleteHeldOrder(holdId) {
+  if (!confirm('確定要刪除此保留訂單嗎？')) return;
+  try {
+    await deleteDoc(doc(db, 'held_orders', holdId));
+    showToast('info', '已刪除保留訂單');
+  } catch (err) {
+    showToast('error', '刪除失敗：' + (err?.message || err));
+  }
+}
+
+if ($('hold-order-btn')) $('hold-order-btn').onclick = holdCurrentOrder;
+if ($('open-held-btn')) $('open-held-btn').onclick = () => {
+  renderHeldOrders();
+  $('held-orders-modal')?.classList.remove('hidden');
+};
+if ($('close-held-btn')) $('close-held-btn').onclick = () => $('held-orders-modal')?.classList.add('hidden');
+if ($('done-held-btn')) $('done-held-btn').onclick = () => $('held-orders-modal')?.classList.add('hidden');
+
+$('checkout-btn').onclick = checkout;
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'F4' && !$('page-pos').classList.contains('hidden')) {
+    e.preventDefault(); checkout();
+  }
+  if (e.key === 'Escape') {
+    const np = $('numpad-overlay');
+    if (np && !np.classList.contains('hidden')) return;
+    $('product-modal').classList.add('hidden');
+    $('terminal-modal').classList.add('hidden');
+    if ($('ai-purchase-modal')) $('ai-purchase-modal').classList.add('hidden');
+    if ($('receipt-modal')) $('receipt-modal').classList.add('hidden');
+    if ($('held-orders-modal')) $('held-orders-modal').classList.add('hidden');
+    closeCameraScanner();
+  }
+});
+
+document.querySelectorAll('.admin-tab').forEach(a => a.onclick = e => {
+  e.preventDefault();
+  if (!getRoleAccess().tabs.includes(a.dataset.tab)) return;
+  adminTab = a.dataset.tab; renderAdmin();
+});
+$('cms-search').addEventListener('input', debounce(renderAdmin, 120));
+$('cms-cat-filter').addEventListener('change', renderAdmin);
+$('sales-terminal-filter').addEventListener('change', renderAdmin);
+$('sales-pay-filter').addEventListener('change', renderAdmin);
+
+$('open-add-btn').onclick = () => openProductModal();
+$('close-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
+$('cancel-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
+
+$('open-terminal-btn').onclick = () => openTerminalModal();
+$('close-term-modal-btn').onclick = () => $('terminal-modal').classList.add('hidden');
+$('cancel-term-modal-btn').onclick = () => $('terminal-modal').classList.add('hidden');
+
+$('seed-demo-btn').onclick = () => importOriginalCatalog(false);
+
+$('seed-terminals-btn').onclick = async () => {
+  if (!currentUser) return;
+  const batch = writeBatch(db);
+  const now = new Date().toISOString();
+  DEMO_TERMINALS.forEach(item => {
+    batch.set(doc(db, 'terminals', item.code), { ...item, updatedAt: now, updatedBy: currentUser.uid });
+  });
+  await batch.commit();
+  showToast('success', '已匯入預設機台：ADMIN / POS-1 / POS-2 / WH-1');
+};
+
+$('product-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const id = $('edit-id').value;
+  const payload = {
+    barcode: $('edit-barcode').value.trim(),
+    name: $('edit-name').value.trim(),
+    category: $('edit-category').value,
+    supplier: $('edit-supplier').value.trim(),
+    cost: Number($('edit-cost').value || 0),
+    price: Number($('edit-price').value || 0),
+    stock: Number($('edit-stock').value || 0),
+    lowStock: Number($('edit-lowstock').value || 5),
+    active: true,
+    updatedAt: new Date().toISOString(),
+    updatedBy: currentUser.uid
+  };
+  try {
+    if (id) await updateDoc(doc(db, 'products', id), payload);
+    else await addDoc(collection(db, 'products'), payload);
+    $('product-modal').classList.add('hidden');
+  } catch (err) { showToast('error', '儲存失敗：' + (err.message || err)); }
+};
+
+$('terminal-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const id = $('term-edit-id').value;
+  const code = $('term-code').value.trim().toUpperCase();
+  const permissions = {};
+  Object.keys(PERM_LABEL).forEach(k => { permissions[k] = $('perm-' + k).checked; });
+  const payload = {
+    code,
+    name: $('term-name').value.trim(),
+    operatorName: $('term-operator').value.trim(),
+    role: $('term-role').value,
+    active: $('term-active').value === 'true',
+    permissions,
+    note: $('term-note').value.trim(),
+    updatedAt: new Date().toISOString(),
+    updatedBy: currentUser.uid
+  };
+  try {
+    await setDoc(doc(db, 'terminals', id || code), payload);
+    $('terminal-modal').classList.add('hidden');
+  } catch (err) { showToast('error', '儲存機台失敗：' + (err.message || err)); }
+};
+
+$('supplier-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!currentUser) return;
+  try {
+    await addDoc(collection(db, 'suppliers'), {
+      name: $('sup-name').value.trim(),
+      contact: $('sup-contact').value.trim(),
+      phone: $('sup-phone').value.trim(),
+      note: '',
+      createdAt: new Date().toISOString(),
+      createdBy: currentUser.uid
+    });
+    $('supplier-form').reset();
+  } catch (err) { showToast('error', '新增供應商失敗：' + (err.message || err)); }
+};
+
+$('batch-product').addEventListener('change', e => {
+  const p = productById.get(e.target.value);
+  if (p) {
+    $('batch-cost').value = p.cost;
+    if (p.supplier) $('batch-supplier').value = p.supplier;
+  }
+});
+
+if ($('batch-product-search') && $('batch-suggest')) {
+  bindQuickSuggest($('batch-product-search'), $('batch-suggest'), p => {
+    $('batch-product').value = p.id;
+    $('batch-product-search').value = p.name;
+    $('batch-cost').value = p.cost;
+    if (p.supplier) $('batch-supplier').value = p.supplier;
+  });
+}
+if ($('adj-product-search') && $('adj-suggest')) {
+  bindQuickSuggest($('adj-product-search'), $('adj-suggest'), p => {
+    $('adj-product').value = p.id;
+    $('adj-product-search').value = p.name;
+    updateAdjPreview();
+  });
+}
+
+$('stockin-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const pid = $('batch-product').value;
+  if (!productById.get(pid)) return showToast('error', '請先選擇要進貨的商品');
+  const qty = Number($('batch-qty').value);
+  const cost = Number($('batch-cost').value);
+  if (!Number.isFinite(qty) || qty <= 0) return showToast('error', '進貨數量必須大於 0');
+  if (!Number.isFinite(cost) || cost < 0) return showToast('error', '單價成本不可為負數');
+  const payStatus = $('batch-pay-status')?.value || 'unpaid';
+  const supplier = $('batch-supplier').value.trim();
+  const note = $('batch-note').value.trim();
+  const now = new Date().toISOString();
+  const operatorName = getOperatorName();
+  try {
+    const res = await runTransaction(db, async tx => {
+      const seqInfo = await allocateSeqTx(tx, 'P', now);
+      const pRef = doc(db, 'products', pid);
+      const pSnap = await tx.get(pRef);
+      if (!pSnap.exists()) throw new Error('找不到該商品');
+      const pd = pSnap.data();
+      const beforeStock = Number(pd.stock || 0);
+      const oldCost = Number(pd.cost || 0);
+      const afterStock = beforeStock + qty;
+      const avgCost = calcWeightedAvgCost(beforeStock, oldCost, qty, cost);
+
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      tx.set(doc(collection(db, 'batches')), {
+        receiptNo: seqInfo.receiptNo,
+        productId: pid, productName: pd.name, supplier, qty, cost, note,
+        payStatus,
+        ...(payStatus === 'paid' ? { paidAt: now, paidBy: currentUser.uid } : {}),
+        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+      });
+      const pUpd = { stock: afterStock, cost: avgCost, updatedAt: now, updatedBy: currentUser.uid };
+      if (supplier) pUpd.supplier = supplier;
+      tx.update(pRef, pUpd);
+      const costNote = oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : '';
+      tx.set(doc(collection(db, 'inventory_adjustments')), {
+        productId: pid, productName: pd.name, type: '進貨入庫',
+        beforeStock, delta: qty, afterStock,
+        reason: (note || `供應商：${supplier}`) + costNote,
+        refNo: seqInfo.receiptNo,
+        operatorName,
+        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+      });
+      return { name: pd.name, receiptNo: seqInfo.receiptNo, avgCost };
+    });
+    $('batch-note').value = '';
+    if ($('batch-product-search')) $('batch-product-search').value = '';
+    showToast('success', `進貨 ${res.receiptNo}：${res.name} +${qty}（均價 NT$${res.avgCost}）`);
+  } catch (err) { showToast('error', '進貨失敗：' + (err.message || err)); }
+};
+
+$('adj-product').addEventListener('change', updateAdjPreview);
+$('adj-type').addEventListener('change', updateAdjPreview);
+$('adj-qty').addEventListener('input', updateAdjPreview);
+
+$('adjust-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!currentUser) return;
+  const pid = $('adj-product').value;
+  const p = productById.get(pid);
+  if (!p) return showToast('error', '請先選擇商品');
+  const type = $('adj-type').value;
+  const val = Number($('adj-qty').value);
+  if (!Number.isFinite(val)) return showToast('error', '請輸入有效數量');
+  const estBefore = Number(p.stock || 0);
+  const estAfter = (type === '盤點調整' || type === '期初入帳') ? val : estBefore - Math.abs(val);
+  const estDelta = estAfter - estBefore;
+  if (estAfter < 0 && !confirm(`調整後庫存將為負數（${estAfter}），確定要執行嗎？`)) return;
+  if (Math.abs(estDelta) >= 50 && !confirm(`本次異動量較大（${estBefore} → ${estAfter}），確定要執行嗎？`)) return;
+  const reason = $('adj-reason').value.trim();
+  const now = new Date().toISOString();
+  const operatorName = getOperatorName();
+  try {
+    const res = await runTransaction(db, async tx => {
+      const pRef = doc(db, 'products', pid);
+      const pSnap = await tx.get(pRef);
+      if (!pSnap.exists()) throw new Error('找不到該商品');
+      const pd = pSnap.data();
+      const beforeStock = Number(pd.stock || 0);
+      const afterStock = (type === '盤點調整' || type === '期初入帳') ? val : beforeStock - Math.abs(val);
+      const delta = afterStock - beforeStock;
+      const unitCost = Number(pd.cost || 0);
+      const amount = Math.round(delta * unitCost * 100) / 100;
+      tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+      tx.set(doc(collection(db, 'inventory_adjustments')), {
+        productId: pid, productName: pd.name, type, beforeStock, delta, afterStock,
+        unitCost, amount,
+        reason: reason || type,
+        operatorName,
+        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+      });
+      return { name: pd.name, beforeStock, afterStock };
+    });
+    $('adjust-form').reset();
+    if ($('adj-product-search')) $('adj-product-search').value = '';
+    updateAdjPreview();
+    showToast('success', `已調整：${res.name}（${res.beforeStock} → ${res.afterStock}）`);
+  } catch (err) { showToast('error', '調整失敗：' + (err.message || err)); }
+};
+
+$('export-products-btn').onclick = () => {
+  downloadCSV('fycd_products.csv', [
+    ['條碼', '商品名稱', '分類', '供應商', '成本', '售價', '目前庫存', '安全庫存'],
+    ...products.map(p => [p.barcode, p.name, p.category, p.supplier || '', p.cost, p.price, p.stock, p.lowStock ?? 5])
+  ]);
+};
+
+if ($('close-receipt-btn')) $('close-receipt-btn').onclick = () => $('receipt-modal').classList.add('hidden');
+if ($('receipt-ok-btn')) $('receipt-ok-btn').onclick = () => $('receipt-modal').classList.add('hidden');
+if ($('monthly-date')) $('monthly-date').addEventListener('change', renderMonthlyAndARAP);
+if ($('receipt-copy-btn')) $('receipt-copy-btn').onclick = async () => {
+  if (!lastReceiptData) return;
+  const r = lastReceiptData;
+  const lines = [
+    '【崇元福利社智慧核】銷售明細',
+    `單號：${r.receiptNo || r.id?.slice(0,8)}`,
+    `時間：${fmtTime(r.createdAt)}｜機台：${r.terminalId}`,
+    '----------------',
+    ...(r.items || []).map(i => `${i.name} × ${i.qty}  NT${Number(i.price) * Number(i.qty)}`),
+    '----------------',
+    `總金額：NT$ ${Number(r.total).toLocaleString('zh-TW')}（${r.payment}）`,
+    ...(r.payment === '現金' ? [`實收：NT$ ${Number(r.received).toLocaleString('zh-TW')}｜找零：NT$ ${Number(r.change).toLocaleString('zh-TW')}`] : [])
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(lines);
+    showToast('success', '已複製銷售明細，可直接貼到 LINE');
+  } catch {
+    prompt('請手動複製明細：', lines);
+  }
+};
+if ($('receipt-print-btn')) $('receipt-print-btn').onclick = () => {
+  document.body.classList.add('printing-receipt');
+  const cleanup = () => document.body.classList.remove('printing-receipt');
+  window.addEventListener('afterprint', cleanup, { once: true });
+  window.print();
+  setTimeout(cleanup, 1200);
+};
+
+function renderPurchaseDraft() {
+  const box = $('purchase-draft-box');
+  const ul = $('purchase-draft-list');
+  if (!box || !ul) return;
+  box.classList.toggle('hidden', purchaseDraft.length === 0);
+  $('pdraft-count').textContent = String(purchaseDraft.length);
+  const sum = purchaseDraft.reduce((s, i) => s + i.qty * i.cost, 0);
+  $('pdraft-total').textContent = fmtMoney(sum);
+  ul.innerHTML = purchaseDraft.map((it, idx) => `
+    <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center small">
+      <span><strong>${it.name}</strong> · ${it.qty} × NT${it.cost} = <strong class="tabular-nums">NT${it.qty * it.cost}</strong></span>
+      <button type="button" data-rm-pdraft="${idx}" class="btn btn-link btn-sm text-danger p-0">移除</button>
+    </li>`).join('');
+  ul.querySelectorAll('[data-rm-pdraft]').forEach(b => b.onclick = () => {
+    purchaseDraft.splice(Number(b.dataset.rmPdraft), 1);
+    renderPurchaseDraft();
+  });
+}
+if ($('batch-add-draft-btn')) $('batch-add-draft-btn').onclick = () => {
+  const pid = $('batch-product').value;
+  const p = productById.get(pid);
+  if (!p) return showToast('error', '請先選擇商品');
+  const qty = Number($('batch-qty').value);
+  const cost = Number($('batch-cost').value);
+  if (!Number.isFinite(qty) || qty <= 0) return showToast('error', '數量必須大於 0');
+  if (!Number.isFinite(cost) || cost < 0) return showToast('error', '成本不可為負數');
+  const exist = purchaseDraft.find(x => x.productId === pid);
+  if (exist) { exist.qty += qty; exist.cost = cost; }
+  else purchaseDraft.push({ productId: pid, name: p.name, qty, cost });
+  if ($('batch-product-search')) $('batch-product-search').value = '';
+  renderPurchaseDraft();
+  showToast('info', `已加入待入庫：${p.name} × ${qty}`);
+};
+if ($('clear-batch-draft-btn')) $('clear-batch-draft-btn').onclick = () => {
+  purchaseDraft = [];
+  renderPurchaseDraft();
+};
+if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () => {
+  if (!purchaseDraft.length || !currentUser) return;
+  const supplier = $('batch-supplier').value.trim() || '未指定供應商';
+  const note = $('batch-note').value.trim();
+  const payStatus = $('batch-pay-status')?.value || 'unpaid';
+  const now = new Date().toISOString();
+  const opName = getOperatorName();
+  const draftCopy = purchaseDraft.map(x => ({ ...x }));
+  try {
+    const resNo = await runTransaction(db, async tx => {
+      const seqInfo = await allocateSeqTx(tx, 'P', now);
+      const snaps = [];
+      for (const it of draftCopy) {
+        const pRef = doc(db, 'products', it.productId);
+        const pSnap = await tx.get(pRef);
+        if (!pSnap.exists()) throw new Error(`找不到商品：${it.name}`);
+        snaps.push({ ref: pRef, snap: pSnap, it });
+      }
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      for (const entry of snaps) {
+        const pd = entry.snap.data();
+        const beforeStock = Number(pd.stock || 0);
+        const oldCost = Number(pd.cost || 0);
+        const afterStock = beforeStock + entry.it.qty;
+        const avgCost = calcWeightedAvgCost(beforeStock, oldCost, entry.it.qty, entry.it.cost);
+        tx.set(doc(collection(db, 'batches')), {
+          receiptNo: seqInfo.receiptNo,
+          productId: entry.ref.id, productName: pd.name, supplier,
+          qty: entry.it.qty, cost: entry.it.cost, note, payStatus,
+          ...(payStatus === 'paid' ? { paidAt: now, paidBy: currentUser.uid } : {}),
+          terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+        });
+        const pUpd = { stock: afterStock, cost: avgCost, updatedAt: now, updatedBy: currentUser.uid };
+        if (supplier) pUpd.supplier = supplier;
+        tx.update(entry.ref, pUpd);
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId: entry.ref.id, productName: pd.name, type: '進貨入庫',
+          beforeStock, delta: entry.it.qty, afterStock,
+          reason: (note || `整批進貨：${supplier}`) + (oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : ''),
+          refNo: seqInfo.receiptNo,
+          operatorName: opName,
+          terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+        });
+      }
+      return seqInfo.receiptNo;
+    });
+    purchaseDraft = [];
+    $('batch-note').value = '';
+    renderPurchaseDraft();
+    showToast('success', `整批進貨完成！單號 ${resNo}（共 ${draftCopy.length} 項）`);
+  } catch (err) {
+    showToast('error', '整批進貨失敗：' + (err?.message || err));
+  }
+};
+if ($('daily-close-date')) $('daily-close-date').addEventListener('change', () => {
+  if ($('dc-actual')) delete $('dc-actual').dataset.touched;
+  renderDailyClose();
+});
+if ($('dc-opening')) $('dc-opening').addEventListener('input', updateDailyCloseDiff);
+if ($('dc-actual')) $('dc-actual').addEventListener('input', () => {
+  $('dc-actual').dataset.touched = '1';
+  updateDailyCloseDiff();
+});
+if ($('close-day-btn')) $('close-day-btn').onclick = async () => {
+  if (!currentUser || currentUserProfile?.role !== 'admin') return showToast('error', '僅管理員可執行日結關帳');
+  const dateStr = $('daily-close-date')?.value || getTaipeiDateISO();
+  const st = getDailyCloseStats(dateStr);
+  const openingCash = Number($('dc-opening')?.value || 0);
+  const rawAct = $('dc-actual')?.value?.trim();
+  const actualCash = rawAct ? Number(rawAct) : (openingCash + st.cash);
+  const cashDiff = Math.round((actualCash - (openingCash + st.cash)) * 100) / 100;
+  try {
+    await setDoc(doc(db, 'daily_closes', dateStr), {
+      date: dateStr,
+      netRev: st.netRev,
+      netProfit: st.netProfit,
+      cashExpected: openingCash + st.cash,
+      openingCash,
+      actualCash,
+      cashDiff,
+      transferTotal: st.transfer,
+      creditTotal: st.credit,
+      voidTotal: st.voidAmt,
+      normalCount: st.normalCount,
+      voidCount: st.voidCount,
+      closedAt: new Date().toISOString(),
+      closedBy: currentUser.uid
+    });
+    showToast('success', `${dateStr} 已關帳存檔（長短款：${cashDiff >= 0 ? '+' : ''}${cashDiff}）`);
+  } catch (err) {
+    showToast('error', '關帳失敗：' + (err?.message || err));
+  }
+};
+if ($('export-daily-btn')) $('export-daily-btn').onclick = () => {
+  const dateStr = $('daily-close-date')?.value || getTaipeiDateISO();
+  const st = getDailyCloseStats(dateStr);
+  downloadCSV(`fycd_daily_${dateStr}.csv`, [
+    ['日結日期', dateStr],
+    ['成交筆數', st.normalCount],
+    ['沖銷筆數', st.voidCount],
+    ['淨營業額', st.netRev],
+    ['淨毛利', st.netProfit],
+    ['現金淨額', st.cash],
+    ['轉帳淨額', st.transfer],
+    ['記帳淨額', st.credit],
+    ['沖銷金額', st.voidAmt],
+    [],
+    ['流水單號', '類型', '時間', '機台', '人員', '付款方式', '金額', '毛利', '備註'],
+    ...st.daySales.map(o => [o.receiptNo || o.id.slice(0,8), o.isVoid ? '沖銷紅字' : '正常銷售', fmtTime(o.createdAt), o.terminalId || 'POS-1', o.cashierName || '', o.payment, o.total, o.profit, o.voidReason || ''])
+  ]);
+};
+
+$('export-sales-btn').onclick = () => {
+  downloadCSV('fycd_sales.csv', [
+    ['單號', '時間', '機台', '收銀人員', '付款方式', '總金額', '預估毛利', '商品明細'],
+    ...sales.map(o => [
+      o.id, fmtTime(o.createdAt), o.terminalId || 'POS-1', o.cashierName || '', o.payment, o.total, o.profit,
+      (o.items || []).map(i => `${i.name}x${i.qty}`).join('; ')
+    ])
+  ]);
+};
+
+// 進貨頁：相機掃條碼進貨
+if ($('purchase-scan-btn')) {
+  $('purchase-scan-btn').onclick = () => {
+    scannerMode = 'purchase';
+    if ($('scanner-live-cart')) $('scanner-live-cart').classList.add('hidden');
+    if ($('scanner-checkout-btn')) $('scanner-checkout-btn').classList.add('hidden');
+    $('scanner-last-result').classList.add('hidden');
+    $('scanner-modal').classList.remove('hidden');
+    startCameraScanner();
+  };
+}
+
+// 進貨頁：拍照 AI 辨識 + Google Search 聯網查台灣市價
+let aiImageData = null; // { base64, mimeType }
+function updateAIMarginPreview() {
+  const cost = Number($('ai-cost').value || 0);
+  const price = Number($('ai-price').value || 0);
+  if (price <= 0) {
+    $('ai-margin-preview').textContent = '請輸入售價以試算毛利';
+    return;
+  }
+  const profit = price - cost;
+  const pct = Math.round((profit / price) * 100);
+  $('ai-margin-preview').textContent = `單件毛利：NT$${profit.toFixed(1)}（毛利率 ${pct}%）`;
+}
+
+function resetAIModal() {
+  aiImageData = null;
+  $('ai-preview-wrap').classList.add('hidden');
+  $('ai-status').classList.add('hidden');
+  $('ai-error').classList.add('hidden');
+  $('ai-result-form').classList.add('hidden');
+  $('ai-analyze-btn').disabled = true;
+  $('ai-camera-input').value = '';
+  $('ai-file-input').value = '';
+  $('ai-grounding-sources').innerHTML = '';
+  $('ai-search-entry').innerHTML = '';
+}
+
+async function handleAIFileSelect(file) {
+  if (!file) return;
+  $('ai-error').classList.add('hidden');
+  $('ai-result-form').classList.add('hidden');
+  try {
+    const res = await compressImageToBase64(file);
+    aiImageData = { base64: res.base64, mimeType: res.mimeType };
+    $('ai-preview-img').src = res.dataUrl;
+    $('ai-preview-wrap').classList.remove('hidden');
+    $('ai-analyze-btn').disabled = false;
+  } catch (err) {
+    $('ai-error').textContent = err.message || String(err);
+    $('ai-error').classList.remove('hidden');
+  }
+}
+
+async function runAIAnalyze() {
+  if (!aiImageData) return;
+  const btn = $('ai-analyze-btn');
+  btn.disabled = true;
+  $('ai-error').classList.add('hidden');
+  $('ai-result-form').classList.add('hidden');
+  $('ai-status').textContent = '正在辨識商品外觀／進貨單並聯網查詢台灣市價…（約 5～12 秒）';
+  $('ai-status').classList.remove('hidden');
+
+  try {
+    const ai = getAIInstance();
+    const prompt = `你是台灣福利社的進銷存採購助理。請仔細檢視這張照片（可能是商品包裝外觀、外箱標籤、或廠商紙本進貨單）。
+1. 辨識商品名稱（盡量含規格／重量／入數）、品牌、條碼（若有）、分類（僅限：禮盒類、零食類、飲品類、素料類、原料類、佛堂類、民生類、未分類）、供應商（若有）、數量、進貨單價成本（若有標示）、效期或備註。
+2. 請使用 Google 搜尋查詢台灣常見通路或電商（如 momo、PChome、蝦皮、全聯等）同款同規格商品目前的網路市價（新台幣 NT$），提供最低、最高與均價。
+3. 僅回傳一段合法 JSON，不要其他文字，格式如下：
+{
+  "name": "商品名稱（規格）",
+  "barcode": "",
+  "category": "零食類",
+  "supplier": "",
+  "qty": 1,
+  "unitCost": 0,
+  "expiryOrNote": "",
+  "marketPriceLow": 0,
+  "marketPriceHigh": 0,
+  "marketPriceAvg": 0,
+  "suggestedPrice": 0,
+  "marketSummary": "簡短說明查到的台灣通路價格區間與規格提醒"
+}`;
+    let usedSearchGrounding = true;
+    let result;
+    try {
+      const searchModel = getGenerativeModel(ai, {
+        model: 'gemini-3.5-flash-lite',
+        tools: [{ googleSearch: {} }]
+      });
+      result = await searchModel.generateContent([
+        prompt,
+        { inlineData: { data: aiImageData.base64, mimeType: aiImageData.mimeType } }
+      ]);
+    } catch (firstErr) {
+      const errStr = String(firstErr?.message || firstErr);
+      if (errStr.includes('429') || errStr.toLowerCase().includes('quota') || errStr.toLowerCase().includes('billing')) {
+        usedSearchGrounding = false;
+        $('ai-status').textContent = '免費額度不支援即時 Google 搜尋，改用純圖片辨識＋AI 估算市價…';
+        const freeModel = getGenerativeModel(ai, { model: 'gemini-3.5-flash-lite' });
+        const freePrompt = prompt.replace('請使用 Google 搜尋查詢', '請依據台灣常見通路經驗估算');
+        result = await freeModel.generateContent([
+          freePrompt,
+          { inlineData: { data: aiImageData.base64, mimeType: aiImageData.mimeType } }
+        ]);
+      } else {
+        throw firstErr;
+      }
+    }
+    const response = result.response;
+    const parsed = extractFirstJson(response.text());
+    if (!usedSearchGrounding) {
+      parsed.marketSummary = '【免費額度模式】未啟用即時 Google 搜尋，以上為 AI 估算參考價；若於 Google AI Studio / Firebase 綁定帳單後將自動開啟聯網查價。' + (parsed.marketSummary ? ' ' + parsed.marketSummary : '');
+    }
+
+    // 比對現有商品
+    const bc = String(parsed.barcode || '').trim();
+    const nm = String(parsed.name || '').trim().toLowerCase();
+    const matched = products.find(p => bc && String(p.barcode || '').trim() === bc)
+      || products.find(p => nm && (String(p.name || '').toLowerCase().includes(nm.slice(0, 6)) || nm.includes(String(p.name || '').toLowerCase().slice(0, 6))));
+
+    $('ai-matched-id').value = matched ? matched.id : '';
+    $('ai-name').value = matched ? matched.name : (parsed.name || '');
+    $('ai-barcode').value = matched ? (matched.barcode || bc) : bc;
+    $('ai-category').value = ['禮盒類', '零食類', '飲品類', '素料類', '原料類', '佛堂類', '民生類', '未分類'].includes(parsed.category)
+      ? parsed.category : (matched?.category || '未分類');
+    $('ai-supplier').value = parsed.supplier || matched?.supplier || '福利社';
+    $('ai-qty').value = Math.max(1, Number(parsed.qty || 1));
+    $('ai-cost').value = Number(parsed.unitCost || matched?.cost || 0);
+    const marketAvg = Number(parsed.marketPriceAvg || parsed.suggestedPrice || 0);
+    $('ai-price').value = matched ? Number(matched.price || marketAvg || 0) : Math.round(Number(parsed.suggestedPrice || marketAvg || 0));
+    $('ai-note').value = parsed.expiryOrNote || '';
+
+    const banner = $('ai-match-banner');
+    if (matched) {
+      banner.className = 'alert alert-success py-2 px-3 small mb-2';
+      banner.textContent = `✓ 已比對到現有商品「${matched.name}」（現存 ${matched.stock}，原售價 NT$${matched.price}）。預設保留原售價，勾選下方選項才覆蓋。`;
+      $('ai-update-price-wrap').classList.remove('hidden');
+      $('ai-update-price-check').checked = false;
+      $('ai-confirm-btn').textContent = '確認進貨入庫';
+    } else {
+      banner.className = 'alert alert-warning py-2 px-3 small mb-2';
+      banner.textContent = '尚未在商品庫找到相符品項，確認後將「自動建立新商品＋登錄進貨」。';
+      $('ai-update-price-wrap').classList.add('hidden');
+      $('ai-confirm-btn').textContent = '新增商品並入庫';
+    }
+    banner.classList.remove('hidden');
+
+    // 顯示市價與 Google Grounding 來源連結
+    const low = Number(parsed.marketPriceLow || 0);
+    const high = Number(parsed.marketPriceHigh || 0);
+    $('ai-market-range').textContent = (low || high)
+      ? `NT$${low || marketAvg} ～ NT$${high || marketAvg}${marketAvg ? `（均 NT$${marketAvg}）` : ''}`
+      : '未查到明確市價';
+    $('ai-market-summary').textContent = parsed.marketSummary || '僅供管理者定價參考，請自行確認規格是否一致。';
+
+    const gm = response.candidates?.[0]?.groundingMetadata;
+    const srcWrap = $('ai-grounding-sources');
+    srcWrap.innerHTML = '';
+    if (gm?.groundingChunks?.length) {
+      gm.groundingChunks.slice(0, 5).forEach(ch => {
+        if (!ch.web?.uri) return;
+        const a = document.createElement('a');
+        a.href = ch.web.uri;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'badge badge-light border text-primary';
+        a.textContent = ch.web.title || '價格來源';
+        srcWrap.appendChild(a);
+      });
+    }
+    const entryEl = $('ai-search-entry');
+    entryEl.innerHTML = '';
+    if (gm?.searchEntryPoint?.renderedContent) {
+      entryEl.innerHTML = gm.searchEntryPoint.renderedContent;
+    }
+
+    updateAIMarginPreview();
+    $('ai-status').classList.add('hidden');
+    $('ai-result-form').classList.remove('hidden');
+  } catch (err) {
+    console.error('AI analyze error:', err);
+    $('ai-status').classList.add('hidden');
+    const msg = String(err?.message || err);
+    if (msg.includes('App Check')) {
+      $('ai-error').innerHTML = `<strong>App Check 驗證失敗：</strong>請確認 <a href="https://console.cloud.google.com/security/recaptcha?project=fycd-tc-shop-ic" target="_blank" rel="noopener">reCAPTCHA Enterprise</a> 金鑰網域已包含 <code>fycd-tc-shop-ic.web.app</code>、且瀏覽器未攔截驗證腳本，或稍後再試。<br><small class="text-muted">原始訊息：${msg}</small>`;
+    } else if (msg.includes('PERMISSION_DENIED') || msg.includes('not been used')) {
+      $('ai-error').innerHTML = `<strong>尚未啟用 Firebase AI Logic：</strong>請到 <a href="https://console.firebase.google.com/project/fycd-tc-shop-ic/ailogic" target="_blank" rel="noopener">Firebase Console → AI Logic</a> 點選啟用（Gemini Developer API 免費額度即可），啟用後再試一次。<br><small class="text-muted">原始訊息：${msg}</small>`;
+    } else {
+      $('ai-error').textContent = '辨識失敗：' + msg;
+    }
+    $('ai-error').classList.remove('hidden');
+  } finally {
+    btn.disabled = !aiImageData;
+  }
+}
+
+if ($('open-ai-purchase-btn')) {
+  $('open-ai-purchase-btn').onclick = () => {
+    resetAIModal();
+    $('ai-purchase-modal').classList.remove('hidden');
+  };
+}
+if ($('close-ai-modal-btn')) $('close-ai-modal-btn').onclick = () => $('ai-purchase-modal').classList.add('hidden');
+if ($('ai-cancel-btn')) $('ai-cancel-btn').onclick = () => $('ai-purchase-modal').classList.add('hidden');
+if ($('ai-camera-input')) $('ai-camera-input').addEventListener('change', e => handleAIFileSelect(e.target.files?.[0]));
+if ($('ai-file-input')) $('ai-file-input').addEventListener('change', e => handleAIFileSelect(e.target.files?.[0]));
+if ($('ai-analyze-btn')) $('ai-analyze-btn').onclick = runAIAnalyze;
+if ($('ai-cost')) $('ai-cost').addEventListener('input', updateAIMarginPreview);
+if ($('ai-price')) $('ai-price').addEventListener('input', updateAIMarginPreview);
+
+if ($('ai-result-form')) {
+  $('ai-result-form').onsubmit = async e => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const matchedId = $('ai-matched-id').value;
+    const name = $('ai-name').value.trim();
+    const barcode = $('ai-barcode').value.trim();
+    const category = $('ai-category').value;
+    const supplier = $('ai-supplier').value.trim();
+    const qty = Math.max(1, Number($('ai-qty').value || 1));
+    const cost = Math.max(0, Number($('ai-cost').value || 0));
+    const price = Math.max(0, Number($('ai-price').value || 0));
+    const note = $('ai-note').value.trim();
+    const now = new Date().toISOString();
+
+    try {
+      const opName = getOperatorName();
+      await runTransaction(db, async tx => {
+        const seqInfo = await allocateSeqTx(tx, 'P', now);
+        let productId = matchedId;
+        let beforeStock = 0;
+        let oldCost = 0;
+        let pSnap = null;
+        let pRef = null;
+        if (matchedId) {
+          pRef = doc(db, 'products', matchedId);
+          pSnap = await tx.get(pRef);
+        }
+        tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+        let finalCost = cost;
+        if (pSnap && pSnap.exists()) {
+          const pd = pSnap.data();
+          beforeStock = Number(pd.stock || 0);
+          oldCost = Number(pd.cost || 0);
+          finalCost = calcWeightedAvgCost(beforeStock, oldCost, qty, cost);
+          const upd = { stock: beforeStock + qty, cost: finalCost, updatedAt: now, updatedBy: currentUser.uid };
+          if ($('ai-update-price-check').checked) upd.price = price;
+          if (supplier) upd.supplier = supplier;
+          tx.update(pRef, upd);
+        } else {
+          const newRef = doc(collection(db, 'products'));
+          productId = newRef.id;
+          tx.set(newRef, {
+            barcode, name, category, supplier, cost: finalCost, price,
+            stock: qty, lowStock: 5, active: true,
+            updatedAt: now, updatedBy: currentUser.uid
+          });
+        }
+        tx.set(doc(collection(db, 'batches')), {
+          receiptNo: seqInfo.receiptNo,
+          productId, productName: name, supplier, qty, cost,
+          note: note || 'AI 拍照辨識進貨',
+          terminalId: activeTerminalCode,
+          createdAt: now, createdBy: currentUser.uid
+        });
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId, productName: name, type: '進貨入庫',
+          beforeStock, delta: qty, afterStock: beforeStock + qty,
+          reason: (note || `AI 拍照進貨（${supplier}）`) + (oldCost !== finalCost ? `（移動均價 ${oldCost} → ${finalCost}）` : ''),
+          refNo: seqInfo.receiptNo,
+          operatorName: opName,
+          terminalId: activeTerminalCode,
+          createdAt: now, createdBy: currentUser.uid
+        });
+      });
+      $('ai-purchase-modal').classList.add('hidden');
+      showScanPopup(true, matchedId ? `已進貨入庫：${name}` : `已新增並入庫：${name}`, `+${qty} 件 · 成本 NT$${cost}`);
+    } catch (err) {
+      showToast('error', '入庫失敗：' + (err?.message || err));
+    }
+  };
+}
+
+// 初始化 PWA 安裝與版本自動更新偵測
+initPWA({ isCartEmpty: () => !Array.isArray(cart) || cart.length === 0 });
