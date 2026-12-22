@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>強制更新 — 崇元福利社智慧核</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: linear-gradient(135deg, #1a2a4b 0%, #0a1525 100%);
+      color: #f1f5f9;
+    }
+    .card {
+      width: 100%;
+      max-width: 380px;
+      padding: 28px 24px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(114, 239, 221, 0.35);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      text-align: center;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      font-size: 1.2rem;
+      color: #72efdd;
+      margin-bottom: 10px;
+    }
+    #status {
+      font-size: 0.92rem;
+      line-height: 1.6;
+      color: rgba(241, 245, 249, 0.88);
+      margin-bottom: 18px;
+      min-height: 48px;
+    }
+    .btn {
+      display: inline-block;
+      width: 100%;
+      padding: 12px 16px;
+      border: 0;
+      border-radius: 10px;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #0a1525;
+      background: linear-gradient(135deg, #72efdd, #4ea8de);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:active { transform: scale(0.98); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>崇元福利社智慧核 · 強制更新</h1>
+    <p id="status">正在清除舊版快取與 Service Worker…</p>
+    <a id="go-btn" class="btn" href="./" style="display:none;">立即進入最新版系統</a>
+  </div>
+  <script>
+    (async function () {
+      var status = document.getElementById('status');
+      var goBtn = document.getElementById('go-btn');
+      var target = './?_fresh=' + Date.now();
+      goBtn.href = target;
+
+      try {
+        // 1. 解除所有舊版 Service Worker
+        if ('serviceWorker' in navigator) {
+          var regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(function (r) { return r.unregister(); }));
+        }
+        // 2. 刪除所有 CacheStorage 快取
+        if ('caches' in window) {
+          var keys = await caches.keys();
+          await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+        }
+        // 3. 清除暫存與暖啟動商品快取（不影響 Firebase 登入狀態）
+        try { sessionStorage.clear(); } catch (e) {}
+        try { localStorage.removeItem('fycd_products_cache_v1'); } catch (e) {}
+
+        status.textContent = '已完成清除！正在為您開啟最新版…';
+        goBtn.style.display = 'inline-block';
+        setTimeout(function () {
+          window.location.replace(target);
+        }, 700);
+      } catch (err) {
+        status.textContent = '清除時遇到小問題，請直接點擊下方按鈕進入：' + (err && err.message ? err.message : '');
+        goBtn.style.display = 'inline-block';
+      }
+    })();
+  </script>
+</body>
+</html>

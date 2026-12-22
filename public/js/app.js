@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js';
+} from './config.js?v=1.6.4';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js';
+} from './firebase.js?v=1.6.4';
 import {
   $,
   fmtTime,
@@ -53,8 +53,8 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js';
-import { initPWA } from './pwa.js';
+} from './utils.js?v=1.6.4';
+import { initPWA } from './pwa.js?v=1.6.4';
 
 let currentUser = null;
 let products = [];
