@@ -1114,3 +1114,45 @@ body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
 .pwa-update-banner:hover {
   background: linear-gradient(135deg, rgba(0, 150, 199, 0.98), rgba(20, 36, 66, 0.98));
 }
+
+/* 自定義毛玻璃細滾動條（深色背景＋淺色卡片／選單） */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(114, 239, 221, 0.42) rgba(10, 21, 37, 0.25);
+}
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(10, 21, 37, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(114, 239, 221, 0.58), rgba(56, 189, 248, 0.48));
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(114, 239, 221, 0.85), rgba(56, 189, 248, 0.78));
+}
+.light-card,
+.light-card *,
+.quick-suggest-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 119, 182, 0.38) rgba(226, 232, 240, 0.45);
+}
+.light-card ::-webkit-scrollbar-track,
+.quick-suggest-list::-webkit-scrollbar-track {
+  background: rgba(226, 232, 240, 0.45);
+}
+.light-card ::-webkit-scrollbar-thumb,
+.quick-suggest-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(0, 180, 216, 0.55), rgba(0, 119, 182, 0.52));
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+.light-card ::-webkit-scrollbar-thumb:hover,
+.quick-suggest-list::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(0, 180, 216, 0.85), rgba(0, 119, 182, 0.82));
+}
+
