@@ -756,11 +756,17 @@ body.pos-mode #page-pos .light-card .card-body {
 }
 
 /* 條碼 / 品名即時快速選單 */
+body.pos-mode.has-suggest-open .main-content-pad,
+body.pos-mode.has-suggest-open #page-pos,
+body.pos-mode:has(.quick-suggest-list:not(.hidden)) .main-content-pad,
+body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
+  overflow: visible !important;
+}
 .light-card.has-open-suggest,
 .light-card:has(.quick-suggest-list:not(.hidden)),
 .light-card:has(.quick-suggest-wrap:focus-within) {
   position: relative;
-  z-index: 1055;
+  z-index: 50;
   overflow: visible !important;
 }
 .quick-suggest-wrap {
@@ -769,21 +775,21 @@ body.pos-mode #page-pos .light-card .card-body {
 .quick-suggest-wrap.is-open,
 .quick-suggest-wrap:has(.quick-suggest-list:not(.hidden)),
 .quick-suggest-wrap:focus-within {
-  z-index: 1056;
+  z-index: 51;
 }
 .quick-suggest-list {
   position: absolute;
   left: 0;
   right: 0;
   top: calc(100% + 4px);
-  z-index: 1057;
+  z-index: 52;
   background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(0, 123, 255, 0.35);
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
-  max-height: 240px;
+  max-height: min(240px, 38dvh);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 4px 0;

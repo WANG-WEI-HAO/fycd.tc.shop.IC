@@ -300,7 +300,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.6.1</span>
+        <span class="ver-pill">v1.6.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -625,7 +625,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li><strong>剛開啟 App</strong>（10 秒內且購物車為空）：偵測到新版本會<strong>直接自動重整</strong>。</li>
@@ -643,6 +643,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.6.2</span><span class="changelog-date">2026-12-22</span></div>
+          <p><strong>修正 POS 首頁快速選單層級與裁切問題</strong>：展開條碼／品名即時快速選單時，解除 POS 主容器的 <span class="code">overflow: hidden</span> 裁切、調整層級至 <span class="code">z-index: 50–52</span>（高於下方卡片、低於導覽列與彈窗），並限制高度 <span class="code">min(240px, 38dvh)</span> 以避免手機版超出畫面。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.6.1</span><span class="changelog-date">2026-12-22</span></div>

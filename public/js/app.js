@@ -1798,6 +1798,8 @@ function bindQuickSuggest(inputEl, listEl, onPick, afterInput) {
   function setOpenState(open) {
     if (wrapEl) wrapEl.classList.toggle('is-open', open);
     if (cardEl) cardEl.classList.toggle('has-open-suggest', open);
+    const anyOpen = Boolean(document.querySelector('.quick-suggest-list:not(.hidden)'));
+    document.body.classList.toggle('has-suggest-open', anyOpen);
   }
 
   function hide() {
