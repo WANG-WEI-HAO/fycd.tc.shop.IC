@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a2a4b" />
+  <title>操作說明書｜崇元福利社智慧核</title>
+  <link rel="icon" href="icons/icon-192.png?v=3" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=3" />
+  <style>
+    :root {
+      --bg-1: #1a2a4b;
+      --bg-2: #0a1525;
+      --cyan: #72efdd;
+      --blue: #38bdf8;
+      --glass: rgba(255, 255, 255, 0.94);
+      --glass-dark: rgba(15, 28, 52, 0.78);
+      --border-glow: rgba(114, 239, 221, 0.28);
+      --ink: #0f172a;
+      --muted: #475569;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      background: linear-gradient(135deg, var(--bg-1), var(--bg-2));
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(114, 239, 221, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+      background-size: 56px 56px;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(12, 23, 43, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border-glow);
+      padding: 10px 16px;
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: nowrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+      text-decoration: none;
+      min-width: 0;
+    }
+    .brand img { width: 32px; height: 32px; flex-shrink: 0; }
+    .brand-title { font-weight: 700; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ver-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--cyan);
+      background: rgba(114, 239, 221, 0.14);
+      border: 1px solid rgba(114, 239, 221, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-cyan { background: linear-gradient(135deg, #00b4d8, #0077b6); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.1); color: #e2e8f0; border-color: rgba(255,255,255,0.22); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.18); }
+
+    .layout {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 16px 64px;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 20px;
+    }
+    .toc {
+      position: sticky;
+      top: 72px;
+      align-self: start;
+      background: var(--glass-dark);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glow);
+      border-radius: 14px;
+      padding: 14px;
+      color: #e2e8f0;
+    }
+    .toc-title { font-size: 0.82rem; font-weight: 700; color: var(--cyan); margin: 0 0 10px; letter-spacing: 0.04em; }
+    .toc a {
+      display: block;
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 0.86rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      margin-bottom: 2px;
+    }
+    .toc a:hover { background: rgba(114, 239, 221, 0.14); color: #fff; }
+
+    .search-box {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-glow);
+      background: rgba(255, 255, 255, 0.96);
+      font-size: 0.94rem;
+      color: var(--ink);
+      margin-bottom: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+    .search-box:focus { outline: 2px solid var(--cyan); border-color: var(--cyan); }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(0, 119, 182, 0.32), rgba(15, 28, 52, 0.82));
+      border: 1px solid var(--border-glow);
+      border-radius: 16px;
+      padding: 22px 24px;
+      color: #fff;
+      margin-bottom: 18px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .hero h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    .hero p { margin: 0; color: #cbd5e1; line-height: 1.6; font-size: 0.94rem; }
+
+    .guide-card {
+      background: var(--glass);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      scroll-margin-top: 78px;
+    }
+    .guide-card.hidden { display: none; }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .step-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0077b6, #0ea5e9);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.86rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .card-head h2 { margin: 0; font-size: 1.18rem; color: #0f172a; }
+    .tag {
+      margin-left: auto;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #e0f2fe;
+      color: #0369a1;
+      white-space: nowrap;
+    }
+    .tag.admin { background: #fef3c7; color: #92400e; }
+    .tag.stock { background: #dcfce7; color: #166534; }
+    .guide-card p { margin: 8px 0; line-height: 1.65; color: #334155; font-size: 0.93rem; }
+    .guide-card ul, .guide-card ol { margin: 8px 0 12px; padding-left: 20px; color: #334155; line-height: 1.7; font-size: 0.92rem; }
+    .diagram-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      margin: 12px 0;
+      overflow-x: auto;
+    }
+    .diagram-box svg { display: block; width: 100%; height: auto; max-width: 720px; margin: 0 auto; }
+    .tip {
+      background: #eff6ff;
+      border-left: 4px solid #0284c7;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      color: #0c4a6e;
+      margin-top: 10px;
+      line-height: 1.55;
+    }
+    .warn {
+      background: #fffbeb;
+      border-left: 4px solid #f59e0b;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      color: #78350f;
+      margin-top: 10px;
+      line-height: 1.55;
+    }
+    .tbl-wrap { overflow-x: auto; margin: 10px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 460px; }
+    th, td { padding: 9px 10px; border: 1px solid #e2e8f0; text-align: left; }
+    th { background: #f1f5f9; color: #0f172a; font-weight: 700; }
+    .ok { color: #15803d; font-weight: 700; }
+    .no { color: #b91c1c; font-weight: 700; }
+    .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      background: #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #0f172a;
+    }
+    .changelog-item {
+      border-left: 3px solid #0284c7;
+      padding: 4px 0 4px 12px;
+      margin-bottom: 10px;
+    }
+    .changelog-ver { font-weight: 700; color: #0f172a; font-size: 0.92rem; }
+    .changelog-date { font-size: 0.78rem; color: #64748b; margin-left: 6px; }
+    .mobile-pills {
+      display: none;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mobile-pills a {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.14);
+      color: #e2e8f0;
+      text-decoration: none;
+      font-size: 0.8rem;
+      border: 1px solid rgba(114, 239, 221, 0.25);
+    }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; padding-top: 14px; }
+      .toc { display: none; }
+      .mobile-pills { display: flex; }
+      .guide-card { padding: 16px; }
+      .hero { padding: 18px; }
+      .hero h1 { font-size: 1.25rem; }
+      .btn-print-label { display: none; }
+    }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .bg-grid, .topbar, .toc, .mobile-pills, .search-box { display: none !important; }
+      .layout { display: block; padding: 0; }
+      .hero { background: #f1f5f9 !important; color: #000 !important; border: 1px solid #cbd5e1; }
+      .hero p { color: #334155 !important; }
+      .guide-card { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./">
+        <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
+        <span class="brand-title">崇元福利社智慧核 · 說明書</span>
+        <span class="ver-pill">v1.5.0</span>
+      </a>
+      <div class="top-actions">
+        <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
+        <a class="btn btn-cyan" href="./">返回系統</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <nav class="toc" aria-label="目錄">
+      <div class="toc-title">目錄</div>
+      <a href="#sec-start">1. 登入與帳號審核</a>
+      <a href="#sec-pos">2. POS 收銀前台</a>
+      <a href="#sec-hold">3. 保留訂單（跨機台）</a>
+      <a href="#sec-daily">4. 總覽與日結關帳</a>
+      <a href="#sec-products">5. 產品與掃碼補綁</a>
+      <a href="#sec-purchase">6. 進貨與加權平均成本</a>
+      <a href="#sec-sales">7. 銷售、應收與沖銷</a>
+      <a href="#sec-inventory">8. 盤點與盤損統計</a>
+      <a href="#sec-staff">9. 人員與角色權限</a>
+      <a href="#sec-pwa">10. PWA 更新與常見問題</a>
+      <a href="#sec-changelog">11. 版本更新紀錄</a>
+    </nav>
+
+    <div>
+      <div class="mobile-pills">
+        <a href="#sec-start">登入</a>
+        <a href="#sec-pos">POS</a>
+        <a href="#sec-hold">保留單</a>
+        <a href="#sec-daily">日結</a>
+        <a href="#sec-products">產品</a>
+        <a href="#sec-purchase">進貨</a>
+        <a href="#sec-sales">銷售</a>
+        <a href="#sec-inventory">盤點</a>
+        <a href="#sec-staff">權限</a>
+        <a href="#sec-pwa">更新</a>
+        <a href="#sec-changelog">紀錄</a>
+      </div>
+
+      <section class="hero">
+        <h1>崇元福利社智慧核 操作手冊</h1>
+        <p>本手冊涵蓋所有前台收銀、跨機台保留單、5 台 POS 高併發交易、進銷存、會計日結與人員權限操作。之後系統每新增功能，本手冊與下方「版本更新紀錄」也會同步更新。</p>
+      </section>
+
+      <input id="guide-search" type="search" class="search-box" placeholder="搜尋說明書關鍵字…（例如：找零、保留、沖銷、條碼、日結、權限）" />
+
+      <!-- 1. 登入與帳號審核 -->
+      <article id="sec-start" class="guide-card" data-keywords="登入 google 審核 權限 核准 帳號 首次">
+        <div class="card-head">
+          <span class="step-badge">1</span>
+          <h2>登入與帳號審核</h2>
+          <span class="tag">所有人員</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 120" xmlns="http://www.w3.org/2000/svg">
+            <rect x="10" y="24" width="140" height="72" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+            <text x="80" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#0369a1">Google 登入</text>
+            <text x="80" y="75" text-anchor="middle" font-size="11" fill="#334155">免記帳號密碼</text>
+            <path d="M158 60 H188" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="196" y="24" width="148" height="72" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+            <text x="270" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#92400e">待審核畫面</text>
+            <text x="270" y="75" text-anchor="middle" font-size="11" fill="#78350f">status: pending</text>
+            <path d="M352 60 H382" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="390" y="24" width="136" height="72" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+            <text x="458" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#5b21b6">管理員核准</text>
+            <text x="458" y="75" text-anchor="middle" font-size="11" fill="#4c1d95">指派角色與機台</text>
+            <path d="M534 60 H564" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="572" y="24" width="98" height="72" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+            <text x="621" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#166534">自動進入</text>
+            <text x="621" y="75" text-anchor="middle" font-size="11" fill="#166534">免重新整理</text>
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+              </marker>
+            </defs>
+          </svg>
+        </div>
+        <ol>
+          <li>開啟系統後點擊 <strong>「使用 Google 帳號登入」</strong>（系統已關閉匿名與 Email 密碼登入）。</li>
+          <li>新人員第一次登入會停在 <strong>「等待管理員核准」</strong> 畫面，此時無法讀取任何商品與帳務資料。</li>
+          <li>管理員在 <strong>後台 → 人員</strong> 按下 <strong>「核准啟用」</strong> 並選擇角色與預設機台後，對方的畫面會<strong>自動解鎖進入系統</strong>。</li>
+        </ol>
+        <div class="tip">系統內建兩組免審核超級管理員：<span class="code">wayne0909133601@gmail.com</span> 與 <span class="code">fycd.tc.shop@gmail.com</span>。</div>
+      </article>
+
+      <!-- 2. POS 收銀前台 -->
+      <article id="sec-pos" class="guide-card" data-keywords="pos 收銀 條碼 相機 掃描 結帳 找零 現金 轉帳 記帳 數字鍵盤 收據 F4">
+        <div class="card-head">
+          <span class="step-badge">2</span>
+          <h2>POS 收銀前台</h2>
+          <span class="tag">POS / 管理員</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 185" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="8" width="664" height="32" rx="8" fill="#1e293b"/>
+            <text x="24" y="29" font-size="12" font-weight="700" fill="#72efdd">崇元福利社智慧核</text>
+            <text x="530" y="29" font-size="11" fill="#e2e8f0">機台: POS-1 · 登出</text>
+            <rect x="8" y="50" width="370" height="125" rx="10" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <rect x="20" y="64" width="230" height="30" rx="6" fill="#f1f5f9" stroke="#94a3b8"/>
+            <text x="32" y="83" font-size="11" fill="#475569">輸入品名 / 條碼…</text>
+            <rect x="256" y="64" width="42" height="30" rx="6" fill="#e2e8f0"/>
+            <text x="277" y="83" text-anchor="middle" font-size="11" fill="#0f172a">⌨</text>
+            <rect x="304" y="64" width="60" height="30" rx="6" fill="#0284c7"/>
+            <text x="334" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">加入</text>
+            <rect x="20" y="106" width="168" height="30" rx="6" fill="#e0f2fe" stroke="#0284c7"/>
+            <text x="104" y="125" text-anchor="middle" font-size="11" font-weight="700" fill="#0369a1">📷 相機連續掃條碼</text>
+            <rect x="196" y="106" width="168" height="30" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+            <text x="280" y="125" text-anchor="middle" font-size="11" fill="#334155">手動篩選＋數量鍵盤</text>
+            <text x="20" y="158" font-size="10.5" fill="#64748b">提示：單頁無外層滾輪，輸入關鍵字會跳出快速選單</text>
+            <rect x="392" y="50" width="280" height="125" rx="10" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
+            <rect x="392" y="50" width="280" height="28" rx="10" fill="#f1f5f9"/>
+            <text x="406" y="69" font-size="11" font-weight="700" fill="#0f172a">購物車 POS-1</text>
+            <text x="580" y="69" font-size="10" fill="#b45309">待結</text>
+            <text x="612" y="69" font-size="10" fill="#0284c7">保留</text>
+            <text x="642" y="69" font-size="10" fill="#dc2626">清空</text>
+            <text x="406" y="100" font-size="11" fill="#334155">福氣可可 × 2</text>
+            <text x="656" y="100" text-anchor="end" font-size="11" font-weight="700" fill="#0f172a">NT$ 340</text>
+            <rect x="404" y="112" width="120" height="24" rx="6" fill="#e2e8f0"/>
+            <text x="464" y="128" text-anchor="middle" font-size="10" fill="#0f172a">現金 / 轉帳 / 記帳</text>
+            <text x="536" y="128" font-size="10" fill="#15803d" font-weight="700">找零 NT$ 160</text>
+            <rect x="404" y="142" width="256" height="25" rx="6" fill="#16a34a"/>
+            <text x="532" y="159" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">結帳 (F4) → 產出流水單號收據</text>
+          </svg>
+        </div>
+        <ul>
+          <li><strong>4 種加入方式</strong>：相機掃條碼（預設連續掃描，掃描視窗內可直接看即時購物車與 <span class="code">+ / −</span>）、條碼槍／Enter、關鍵字快搜選單、手動下拉。</li>
+          <li><strong>系統自定義數字鍵盤（⌨）</strong>：點擊「實收現金」或「購買數量」會直接彈出深藍毛玻璃大鍵盤，不跳手機原生鍵盤遮擋畫面；右上角可隨時切回「系統鍵盤」。</li>
+          <li><strong>付款方式</strong>：
+            <ul>
+              <li><strong>現金</strong>：提供 <span class="code">剛好 / 100 / 500 / 1000</span> 快捷鍵並即時顯示<strong>應找金額</strong>（實收不足會紅字阻擋）。</li>
+              <li><strong>轉帳</strong>：直接記錄轉帳收款。</li>
+              <li><strong>記帳</strong>：會展開「記帳對象（姓名／單位）」欄位，預設標記為「未收」，後續由管理員在後台核銷。</li>
+            </ul>
+          </li>
+          <li><strong>結帳收據彈窗</strong>：完成交易後會跳出本次流水單號（如 <span class="code">S20261221-001</span>）、明細、實收與找零，按 <span class="code">Enter</span> 即可接下一位客人。</li>
+        </ul>
+        <div class="tip"><strong>5 台 POS 同時高併發安全</strong>：結帳、進貨、盤點、沖銷全部採用 <span class="code">runTransaction</span> 原子交易＋當日計數器，即使 5 台同一毫秒按下結帳也不會重複單號或扣錯庫存。</div>
+      </article>
+
+      <!-- 3. 保留訂單 -->
+      <article id="sec-hold" class="guide-card" data-keywords="保留 訂單 待結 叫回 跨機台 held hold order">
+        <div class="card-head">
+          <span class="step-badge">3</span>
+          <h2>保留訂單（跨機台即時同步）</h2>
+          <span class="tag">POS / 管理員</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 110" xmlns="http://www.w3.org/2000/svg">
+            <rect x="16" y="18" width="160" height="74" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+            <text x="96" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#1e40af">POS-1 按「保留」</text>
+            <text x="96" y="70" text-anchor="middle" font-size="11" fill="#334155">可填顧客姓名備註</text>
+            <path d="M184 55 H240" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="248" y="18" width="184" height="74" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+            <text x="340" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">雲端「待結 N」</text>
+            <text x="340" y="70" text-anchor="middle" font-size="11" fill="#78350f">保留期間不扣庫存</text>
+            <path d="M440 55 H496" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="504" y="18" width="160" height="74" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+            <text x="584" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">POS-2 叫回結帳</text>
+            <text x="584" y="70" text-anchor="middle" font-size="11" fill="#166534">原子鎖定防重複叫回</text>
+          </svg>
+        </div>
+        <ul>
+          <li>客人暫時離開拿錢包或繼續挑選時，按購物車標題列的 <strong>「保留」</strong>，輸入備註後即清空購物車。</li>
+          <li>任何一台 POS 的 <strong>「待結 N」</strong> 按鈕都會即時亮黃色，點開後可按 <strong>「叫回結帳」</strong> 或 <strong>「刪除」</strong>。</li>
+          <li>若兩台機台同時點同一筆保留單，系統只會讓先成功的那一台帶回，避免重複結帳。</li>
+        </ul>
+      </article>
+
+      <!-- 4. 總覽與日結關帳 -->
+      <article id="sec-daily" class="guide-card" data-keywords="總覽 日結 關帳 備用金 實點 長短款 盤盈 盤虧 報表 csv">
+        <div class="card-head">
+          <span class="step-badge">4</span>
+          <h2>總覽與日結關帳</h2>
+          <span class="tag admin">僅管理員</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 96" xmlns="http://www.w3.org/2000/svg">
+            <rect x="14" y="18" width="136" height="60" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+            <text x="82" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">開班備用金</text>
+            <text x="82" y="63" text-anchor="middle" font-size="11" fill="#64748b">例如 NT$ 2,000</text>
+            <text x="166" y="54" text-anchor="middle" font-size="20" font-weight="700" fill="#475569">+</text>
+            <rect x="182" y="18" width="136" height="60" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+            <text x="250" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#0369a1">當日現金淨額</text>
+            <text x="250" y="63" text-anchor="middle" font-size="11" fill="#0369a1">已扣紅字沖銷</text>
+            <text x="334" y="54" text-anchor="middle" font-size="20" font-weight="700" fill="#475569">=</text>
+            <rect x="350" y="18" width="136" height="60" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+            <text x="418" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#5b21b6">系統應有現金</text>
+            <text x="418" y="63" text-anchor="middle" font-size="11" fill="#5b21b6">對帳基準</text>
+            <text x="502" y="54" text-anchor="middle" font-size="16" font-weight="700" fill="#475569">vs</text>
+            <rect x="518" y="18" width="148" height="60" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+            <text x="592" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">實點現金差額</text>
+            <text x="592" y="63" text-anchor="middle" font-size="11" fill="#166534">0 相符 / 盤盈 / 盤虧</text>
+          </svg>
+        </div>
+        <ul>
+          <li><strong>KPI 總覽</strong>：即時顯示累計營業額、預估毛利、庫存成本市值、低庫存警示與各 POS 機台營收佔比。</li>
+          <li><strong>日結關帳存檔</strong>：選擇日期 → 填入「開班備用金」與「實點現金」→ 系統自動算出長短款差額 → 按 <strong>「日結關帳存檔」</strong>（寫入 <span class="code">daily_closes/YYYY-MM-DD</span>），並可匯出當日 CSV。</li>
+        </ul>
+      </article>
+
+      <!-- 5. 產品與掃碼補綁 -->
+      <article id="sec-products" class="guide-card" data-keywords="產品 商品 條碼 補綁 篩選 分頁 csv 匯入 CY">
+        <div class="card-head">
+          <span class="step-badge">5</span>
+          <h2>產品與掃碼補綁</h2>
+          <span class="tag stock">管理員 / 倉管</span>
+        </div>
+        <ul>
+          <li>內建原始 <strong>389 項商品</strong>（從崇元福利社資料庫匯入），支援關鍵字與分類篩選，採每頁 <strong>50 筆分頁載入更多</strong>。</li>
+          <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>。</li>
+          <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）。</li>
+          <li><strong>權限差異</strong>：倉管可新增／編輯商品；刪除商品僅限管理員。</li>
+        </ul>
+      </article>
+
+      <!-- 6. 進貨與加權平均成本 -->
+      <article id="sec-purchase" class="guide-card" data-keywords="進貨 供應商 應付 已付 未付 加權平均 成本 ai 拍照 辨識 市價">
+        <div class="card-head">
+          <span class="step-badge">6</span>
+          <h2>進貨與移動加權平均成本</h2>
+          <span class="tag stock">管理員 / 倉管</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 96" xmlns="http://www.w3.org/2000/svg">
+            <rect x="20" y="16" width="640" height="64" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+            <text x="340" y="42" text-anchor="middle" font-size="13.5" font-weight="700" fill="#166534">新平均單位成本 = (舊庫存 × 舊成本 ＋ 進貨量 × 新進價) ÷ (舊庫存 ＋ 進貨量)</text>
+            <text x="340" y="65" text-anchor="middle" font-size="11.5" fill="#475569">例：原有 10 件（$20）＋ 新進 10 件（$30）→ 自動更新為 $25，並記下進貨單號 P20261221-001</text>
+          </svg>
+        </div>
+        <ul>
+          <li>支援 <strong>快搜選商品</strong>、<strong>相機掃碼帶入</strong> 與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>，扣 Google Cloud 既有抵用金）。</li>
+          <li>進貨時若舊庫存 ≤ 0，則直接採用新進價；同時更新商品主檔的預設供應商。</li>
+          <li><strong>廠商應付帳款</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，管理員日後可在進貨紀錄表一鍵核銷。</li>
+        </ul>
+      </article>
+
+      <!-- 7. 銷售、應收與沖銷 -->
+      <article id="sec-sales" class="guide-card" data-keywords="銷售 紀錄 記帳 應收 未收 已收 退貨 作廢 沖銷 紅字">
+        <div class="card-head">
+          <span class="step-badge">7</span>
+          <h2>銷售、應收核銷與退貨沖銷</h2>
+          <span class="tag admin">僅管理員</span>
+        </div>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 104" xmlns="http://www.w3.org/2000/svg">
+            <rect x="20" y="18" width="180" height="68" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+            <text x="110" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">原銷售單 S...-001</text>
+            <text x="110" y="66" text-anchor="middle" font-size="11" fill="#64748b">鎖定不可修改／刪除</text>
+            <path d="M208 52 H246" stroke="#dc2626" stroke-width="2.5" marker-end="url(#arrR)"/>
+            <rect x="254" y="18" width="186" height="68" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5"/>
+            <text x="347" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#be123c">紅字沖銷單 R...-001</text>
+            <text x="347" y="66" text-anchor="middle" font-size="11" fill="#be123c">負向金額與毛利</text>
+            <path d="M448 52 H486" stroke="#16a34a" stroke-width="2.5" marker-end="url(#arrG)"/>
+            <rect x="494" y="18" width="166" height="68" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+            <text x="577" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">庫存自動回補</text>
+            <text x="577" y="66" text-anchor="middle" font-size="11" fill="#166534">寫入「銷售退回」</text>
+            <defs>
+              <marker id="arrR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/></marker>
+              <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#16a34a"/></marker>
+            </defs>
+          </svg>
+        </div>
+        <ul>
+          <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
+          <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員可按 <strong>「標記已收款」</strong>。</li>
+          <li><strong>作廢／退貨沖銷</strong>：保留原單不動（符合會計稽核），另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
+        </ul>
+      </article>
+
+      <!-- 8. 盤點與盤損統計 -->
+      <article id="sec-inventory" class="guide-card" data-keywords="盤點 報廢 領用 耗損 盤損 異動 流水帳">
+        <div class="card-head">
+          <span class="step-badge">8</span>
+          <h2>盤點與盤損統計</h2>
+          <span class="tag stock">管理員 / 倉管</span>
+        </div>
+        <ul>
+          <li>支援 4 種調整類型：<strong>盤點調整</strong>（填實盤數）、<strong>期初入帳</strong>（填實盤數）、<strong>報廢耗損</strong>（填扣除數）、<strong>內部領用</strong>（填扣除數）。</li>
+          <li>輸入後會即時預覽調整前／後差異；若調整後為負數或單次異動 ≥ 50 件會跳出二次確認。</li>
+          <li>異動會自動紀錄當下成本（<span class="code">unitCost</span>）與金額（<span class="code">amount</span>），並在表格上方統計 <strong>「盤損／報廢／內部領用成本合計」</strong>。</li>
+        </ul>
+      </article>
+
+      <!-- 9. 人員與角色權限 -->
+      <article id="sec-staff" class="guide-card" data-keywords="人員 機台 角色 權限 admin warehouse pos staff 核准 停用">
+        <div class="card-head">
+          <span class="step-badge">9</span>
+          <h2>人員與角色權限矩陣</h2>
+          <span class="tag admin">僅管理員</span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>功能 / 資料</th>
+                <th>管理者 (admin)</th>
+                <th>倉管 (warehouse)</th>
+                <th>收銀 (pos)</th>
+                <th>一般 (staff)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+              <tr><td>總覽 / 日結關帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>產品管理 / 掃碼補綁</td><td class="ok">增改刪</td><td class="ok">增改（不可刪）</td><td class="no">僅結帳扣庫</td><td class="no">僅結帳扣庫</td></tr>
+              <tr><td>進貨 / 應付 / 供應商</td><td class="ok">全部</td><td class="ok">增改（不可刪）</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>銷售紀錄 / 核銷 / 沖銷</td><td class="ok">✓</td><td class="no">✕</td><td class="no">僅結帳建立</td><td class="no">僅結帳建立</td></tr>
+              <tr><td>盤點與異動流水</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>帳號審核 / 機台設定</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="warn">所有權限同時在<strong>前端介面</strong>與 <strong>Firestore 後端規則（<span class="code">firestore.rules</span>）</strong>雙重鎖定；在後台切換人員角色後會即時生效，不需對方重新登入。</div>
+      </article>
+
+      <!-- 10. PWA 更新與常見問題 -->
+      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝">
+        <div class="card-head">
+          <span class="step-badge">10</span>
+          <h2>PWA 更新與常見問題</h2>
+          <span class="tag">維護</span>
+        </div>
+        <ul>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.5.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>智慧自動更新</strong>：
+            <ul>
+              <li><strong>剛開啟 App</strong>（10 秒內且購物車為空）：偵測到新版本會<strong>直接自動重整</strong>。</li>
+              <li><strong>開啟使用中</strong>：畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，不會打斷結帳。</li>
+            </ul>
+          </li>
+          <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
+          <li><strong>列印手冊</strong>：點擊右上角 <strong>「列印 / PDF」</strong> 可直接印出紙本貼在收銀台旁。</li>
+        </ul>
+      </article>
+
+      <!-- 11. 版本更新紀錄 -->
+      <article id="sec-changelog" class="guide-card" data-keywords="更新紀錄 版本 changelog 歷史">
+        <div class="card-head">
+          <span class="step-badge">11</span>
+          <h2>版本更新紀錄（Changelog）</h2>
+          <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.5.0</span><span class="changelog-date">2026-12-22</span></div>
+          <p>新增圖文並茂的內建操作說明書（<span class="code">guide.html</span>），支援搜尋、離線 PWA 快取、列印 PDF 與版本更新紀錄；並於登入頁、電腦導覽列與手機漢堡選單加入入口。</p>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.4.0</span><span class="changelog-date">2026-12-21</span></div>
+          <p>新增記帳對象與應收核銷、進貨廠商應付狀態、日結開班備用金／實點現金長短款與關帳存檔、盤損成本合計、產品掃碼補綁條碼、商品列表分頁（50 筆/頁）與雙超級管理員。</p>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.3.0</span><span class="changelog-date">2026-12-20</span></div>
+          <p>新增跨機台即時同步的「保留訂單（<span class="code">held_orders</span>）」與原子交易防重複叫回結帳。</p>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.2.4</span><span class="changelog-date">2026-12-20</span></div>
+          <p>AI 拍照辨識切換至 Vertex AI（<span class="code">AgentPlatformBackend</span>），直接扣 Google Cloud 既有抵用金。</p>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.2.0 – v1.2.3</span><span class="changelog-date">2026-12-20</span></div>
+          <p>升級 5 台 POS 高併發 <span class="code">runTransaction</span> 與原子流水單號（<span class="code">S/P/R</span>）、移動加權平均成本、銷售退貨沖銷單、日結報表、結帳收據彈窗與 App Check 同專案金鑰修復。</p>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.1.0 – v1.1.2</span><span class="changelog-date">2026-12-20</span></div>
+          <p>導入 SemVer 版本管理、PWA 智慧更新、深色啟動背景，並將全站「銷貨」正名為「銷售」。</p>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <script>
+    const searchEl = document.getElementById('guide-search');
+    const cards = Array.from(document.querySelectorAll('.guide-card'));
+    searchEl.addEventListener('input', () => {
+      const q = searchEl.value.trim().toLowerCase();
+      cards.forEach(card => {
+        if (!q) { card.classList.remove('hidden'); return; }
+        const text = (card.textContent + ' ' + (card.dataset.keywords || '')).toLowerCase();
+        card.classList.toggle('hidden', !text.includes(q));
+      });
+    });
+  </script>
+</body>
+</html>
