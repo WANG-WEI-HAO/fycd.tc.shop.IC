@@ -1087,6 +1087,27 @@
       cursor: pointer;
       animation: toastIn 0.24s ease;
     }
+    .rank-bar-bg { height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+    .rank-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0077b6, #00b4d8); }
+    @media print {
+      body.printing-receipt > *:not(#receipt-modal) { display: none !important; }
+      body.printing-receipt { background: #fff !important; }
+      body.printing-receipt #receipt-modal {
+        position: static !important;
+        background: #fff !important;
+        display: block !important;
+        padding: 0 !important;
+      }
+      body.printing-receipt #receipt-modal .card {
+        max-width: 80mm !important;
+        margin: 0 auto !important;
+        border: 1px dashed #666 !important;
+        box-shadow: none !important;
+        background: #fff !important;
+      }
+      body.printing-receipt #receipt-modal .card-footer,
+      body.printing-receipt #close-receipt-btn { display: none !important; }
+    }
     .pwa-update-banner:hover {
       background: linear-gradient(135deg, rgba(0, 150, 199, 0.98), rgba(20, 36, 66, 0.98));
     }
@@ -1137,7 +1158,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.5.0</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.6.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -1366,7 +1387,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             後台管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.5.0</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.6.0</span>
           </h2>
         </div>
 
@@ -1449,6 +1470,38 @@
                         </tr>
                       </thead>
                       <tbody id="overview-lowstock-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div id="monthly-report-card" class="border rounded p-3 mb-3 bg-light">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap:8px;">
+                  <div class="d-flex align-items-center flex-wrap" style="gap:8px;">
+                    <h6 class="font-weight-bold mb-0">月份報表與熱銷排行</h6>
+                    <input id="monthly-date" type="month" class="form-control form-control-sm" style="width:155px;" />
+                  </div>
+                  <div id="monthly-kpi-inline" class="small text-muted tabular-nums"></div>
+                </div>
+                <div id="monthly-top-list" class="d-flex flex-column" style="gap:6px;"></div>
+              </div>
+
+              <div class="row">
+                <div class="col-lg-6 mb-3 mb-lg-0">
+                  <h6 class="font-weight-bold mb-2">應收未結彙總（依記帳對象）</h6>
+                  <div class="table-responsive border rounded">
+                    <table class="table table-sm table-hover mb-0">
+                      <thead class="thead-light"><tr><th>記帳對象</th><th class="text-right">筆數</th><th class="text-right">未收金額</th></tr></thead>
+                      <tbody id="ar-summary-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="col-lg-6">
+                  <h6 class="font-weight-bold mb-2">應付未結彙總（依供應商）</h6>
+                  <div class="table-responsive border rounded">
+                    <table class="table table-sm table-hover mb-0">
+                      <thead class="thead-light"><tr><th>供應商</th><th class="text-right">筆數</th><th class="text-right">未付金額</th></tr></thead>
+                      <tbody id="ap-summary-tbody"></tbody>
                     </table>
                   </div>
                 </div>
@@ -1556,9 +1609,20 @@
                           <option value="paid">已付款</option>
                         </select>
                       </div>
-                      <div class="col-6 col-md-3">
-                        <button type="submit" class="btn btn-success btn-sm btn-block">確認進貨入庫</button>
+                      <div class="col-6 col-md-3 d-flex" style="gap:4px;">
+                        <button id="batch-add-draft-btn" type="button" class="btn btn-outline-primary btn-sm flex-fill" title="加入多品項待入庫清單">+ 清單</button>
+                        <button type="submit" class="btn btn-success btn-sm flex-fill">單筆入庫</button>
                       </div>
+                    </div>
+                    <div id="purchase-draft-box" class="mt-3 pt-2 border-top hidden">
+                      <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong class="small text-primary">整批待入庫清單（共 <span id="pdraft-count">0</span> 項 · <span id="pdraft-total" class="tabular-nums">NT$ 0</span>）</strong>
+                        <div class="d-flex" style="gap:6px;">
+                          <button id="clear-batch-draft-btn" type="button" class="btn btn-link btn-sm text-danger p-0">清空</button>
+                          <button id="commit-batch-draft-btn" type="button" class="btn btn-success btn-sm py-1 px-3 font-weight-bold">整批確認入庫</button>
+                        </div>
+                      </div>
+                      <ul id="purchase-draft-list" class="list-group list-group-sm" style="max-height:200px;overflow-y:auto;"></ul>
                     </div>
                   </form>
 
@@ -2063,6 +2127,10 @@
         </div>
       </div>
       <div class="card-footer bg-light">
+        <div class="d-flex mb-2" style="gap:6px;">
+          <button id="receipt-copy-btn" type="button" class="btn btn-outline-secondary btn-sm flex-fill">複製明細（傳 LINE）</button>
+          <button id="receipt-print-btn" type="button" class="btn btn-outline-dark btn-sm flex-fill">列印小票</button>
+        </div>
         <button id="receipt-ok-btn" type="button" class="btn btn-primary btn-block font-weight-bold">確定 / 下一位 (Enter)</button>
       </div>
     </div>
@@ -2155,6 +2223,8 @@
     let dailyCloses = new Map();
     let cmsPageSize = 50;
     let bindBarcodeTargetId = null;
+    let purchaseDraft = [];
+    let lastReceiptData = null;
     let adjustments = [];
     let terminals = [];
     let usersList = [];
@@ -2968,6 +3038,7 @@
     }
 
     function showReceiptModal(rcpt) {
+      lastReceiptData = rcpt;
       const modal = $('receipt-modal');
       if (!modal) return;
       $('rcpt-no').textContent = rcpt.receiptNo || rcpt.id?.slice(0, 8) || '—';
@@ -3180,6 +3251,142 @@
       }
     }
 
+    async function partialReturnSale(saleId, itemIdx, maxQty) {
+      if (!currentUser || currentUserProfile?.role !== 'admin') return;
+      const orig = sales.find(s => s.id === saleId);
+      if (!orig || orig.isVoid) return;
+      const item = (orig.items || [])[itemIdx];
+      if (!item) return;
+      const raw = prompt(`部分退貨「${item.name}」（原購 ${maxQty} 件）\n請輸入退貨數量（1～${maxQty}）：`, '1');
+      if (raw === null) return;
+      const rQty = Math.floor(Number(raw));
+      if (!Number.isFinite(rQty) || rQty < 1 || rQty > maxQty) {
+        return showToast('error', `請輸入 1 到 ${maxQty} 之間的整數`);
+      }
+      const now = new Date().toISOString();
+      const operatorName = getOperatorName();
+      const noLabel = orig.receiptNo || orig.id.slice(0, 8);
+      const retTotal = Number(item.price || 0) * rQty;
+      const retProfit = (Number(item.price || 0) - Number(item.cost || 0)) * rQty;
+      try {
+        const resNo = await runTransaction(db, async tx => {
+          const seqInfo = await allocateSeqTx(tx, 'R', now);
+          const pRef = doc(db, 'products', item.productId);
+          const pSnap = await tx.get(pRef);
+          tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+          if (pSnap.exists()) {
+            const pd = pSnap.data();
+            const beforeStock = Number(pd.stock || 0);
+            const afterStock = beforeStock + rQty;
+            tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+            tx.set(doc(collection(db, 'inventory_adjustments')), {
+              productId: pRef.id,
+              productName: item.name || pd.name,
+              type: '銷售退回',
+              beforeStock,
+              delta: rQty,
+              afterStock,
+              reason: `部分退貨（原單 ${noLabel}）`,
+              refNo: seqInfo.receiptNo,
+              operatorName,
+              terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+              createdAt: now,
+              createdBy: currentUser.uid
+            });
+          }
+          tx.set(doc(collection(db, 'sales')), {
+            receiptNo: seqInfo.receiptNo,
+            isVoid: true,
+            voidOf: saleId,
+            voidReason: `部分退貨：${item.name} × ${rQty}`,
+            payment: orig.payment,
+            total: -Math.abs(retTotal),
+            profit: -retProfit,
+            received: -Math.abs(retTotal),
+            change: 0,
+            terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+            cashierName: operatorName,
+            items: [{ productId: item.productId, name: item.name, qty: rQty, price: Number(item.price || 0), cost: Number(item.cost || 0) }],
+            createdAt: now,
+            createdBy: currentUser.uid
+          });
+          return seqInfo.receiptNo;
+        });
+        showToast('success', `部分退貨完成（單號 ${resNo}），已回補 ${item.name} +${rQty}`);
+      } catch (err) {
+        showToast('error', '部分退貨失敗：' + (err?.message || err));
+      }
+    }
+
+    function renderMonthlyAndARAP() {
+      const mEl = $('monthly-date');
+      const topEl = $('monthly-top-list');
+      const kpiEl = $('monthly-kpi-inline');
+      if (mEl && topEl) {
+        if (!mEl.value) mEl.value = getTaipeiDateISO().slice(0, 7);
+        const ym = mEl.value;
+        const mSales = sales.filter(o => o.createdAt && getTaipeiDateISO(o.createdAt).startsWith(ym));
+        const rev = mSales.reduce((s, o) => s + Number(o.total || 0), 0);
+        const prof = mSales.reduce((s, o) => s + Number(o.profit || 0), 0);
+        const cnt = mSales.filter(o => !o.isVoid).length;
+        const margin = rev ? Math.round((prof / rev) * 100) : 0;
+        if (kpiEl) kpiEl.textContent = `淨營業額 ${fmtMoney(rev)} · 毛利 ${fmtMoney(prof)}（${margin}%）· ${cnt} 筆`;
+        const itemMap = new Map();
+        mSales.forEach(o => {
+          const sign = o.isVoid ? -1 : 1;
+          (o.items || []).forEach(it => {
+            const key = it.name || it.productId || '未命名';
+            const cur = itemMap.get(key) || { name: key, qty: 0, rev: 0 };
+            cur.qty += sign * Number(it.qty || 0);
+            cur.rev += sign * Number(it.qty || 0) * Number(it.price || 0);
+            itemMap.set(key, cur);
+          });
+        });
+        const top = Array.from(itemMap.values()).filter(x => x.qty > 0).sort((a, b) => b.rev - a.rev).slice(0, 10);
+        const maxRev = top[0]?.rev || 1;
+        topEl.innerHTML = top.length ? top.map((it, idx) => `
+          <div>
+            <div class="d-flex justify-content-between small mb-1">
+              <span class="font-weight-bold">${idx + 1}. ${it.name}</span>
+              <span class="tabular-nums text-muted">${it.qty} 件 · <strong class="text-dark">${fmtMoney(it.rev)}</strong></span>
+            </div>
+            <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${Math.max(4, Math.round((it.rev / maxRev) * 100))}%;"></div></div>
+          </div>`).join('') : '<div class="small text-muted text-center py-2">本月尚無銷售資料</div>';
+      }
+
+      const arBody = $('ar-summary-tbody');
+      if (arBody) {
+        const arMap = new Map();
+        sales.filter(o => !o.isVoid && o.payment === '記帳' && o.creditStatus !== 'paid').forEach(o => {
+          const k = (o.creditCustomer || '未填寫對象').trim();
+          const cur = arMap.get(k) || { name: k, count: 0, sum: 0 };
+          cur.count += 1;
+          cur.sum += Number(o.total || 0);
+          arMap.set(k, cur);
+        });
+        const arRows = Array.from(arMap.values()).sort((a, b) => b.sum - a.sum);
+        arBody.innerHTML = arRows.length ? arRows.map(r => `
+          <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-danger">${fmtMoney(r.sum)}</td></tr>`).join('')
+          : '<tr><td colspan="3" class="text-center text-muted small py-2">無未收記帳</td></tr>';
+      }
+
+      const apBody = $('ap-summary-tbody');
+      if (apBody) {
+        const apMap = new Map();
+        batches.filter(b => b.payStatus !== 'paid').forEach(b => {
+          const k = (b.supplier || '未填寫供應商').trim();
+          const cur = apMap.get(k) || { name: k, count: 0, sum: 0 };
+          cur.count += 1;
+          cur.sum += Number(b.qty || 0) * Number(b.cost || 0);
+          apMap.set(k, cur);
+        });
+        const apRows = Array.from(apMap.values()).sort((a, b) => b.sum - a.sum);
+        apBody.innerHTML = apRows.length ? apRows.map(r => `
+          <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-warning">${fmtMoney(r.sum)}</td></tr>`).join('')
+          : '<tr><td colspan="3" class="text-center text-muted small py-2">無未付貨款</td></tr>';
+      }
+    }
+
     function getDailyCloseStats(dateStr) {
       const target = dateStr || getTaipeiDateISO();
       const daySales = sales.filter(o => o.createdAt && getTaipeiDateISO(o.createdAt) === target);
@@ -3257,6 +3464,7 @@
 
       // 1. Overview
       renderDailyClose();
+      renderMonthlyAndARAP();
       const totalRev = sales.reduce((s, o) => s + Number(o.total || 0), 0);
       const totalProfit = sales.reduce((s, o) => s + Number(o.profit || 0), 0);
       const invValue = products.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)) * Number(p.cost || 0), 0);
@@ -3442,7 +3650,14 @@
             <td class="text-right small text-primary">${open ? '收合 ▲' : '查看 ▼'}</td>
           </tr>
           ${open ? `<tr class="bg-light"><td colspan="8" class="px-4 py-2 small">
-            ${(o.items || []).map(i => `<div class="d-flex justify-content-between py-1"><span>${i.name} × ${i.qty}（單價 NT$${i.price}）</span><span class="tabular-nums">NT$${Number(i.price) * i.qty}</span></div>`).join('')}
+            ${(o.items || []).map((i, idx) => `<div class="d-flex justify-content-between align-items-center py-1" style="gap:8px;">
+              <span>${i.name} × ${i.qty}（單價 NT${i.price}）</span>
+              <span class="d-flex align-items-center" style="gap:8px;">
+                <span class="tabular-nums">NT${Number(i.price) * i.qty}</span>
+                ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin' && i.productId)
+                  ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${i.qty}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項</button>` : ''}
+              </span>
+            </div>`).join('')}
             ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${o.voidReason}</div>` : ''}
             ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin') ? `
               <div class="text-right mt-2 pt-2 border-top d-flex justify-content-end" style="gap:8px;">
@@ -3464,6 +3679,12 @@
             });
             showToast('success', '記帳已核銷為已收款');
           } catch (err) { showToast('error', '核銷失敗：' + (err?.message || err)); }
+        };
+      });
+      $('sales-tbody').querySelectorAll('[data-part-ret]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          partialReturnSale(btn.dataset.partRet, Number(btn.dataset.partIdx), Number(btn.dataset.partQty));
         };
       });
       $('sales-tbody').querySelectorAll('[data-void-sale]').forEach(btn => {
@@ -4459,6 +4680,126 @@
 
     if ($('close-receipt-btn')) $('close-receipt-btn').onclick = () => $('receipt-modal').classList.add('hidden');
     if ($('receipt-ok-btn')) $('receipt-ok-btn').onclick = () => $('receipt-modal').classList.add('hidden');
+    if ($('monthly-date')) $('monthly-date').addEventListener('change', renderMonthlyAndARAP);
+    if ($('receipt-copy-btn')) $('receipt-copy-btn').onclick = async () => {
+      if (!lastReceiptData) return;
+      const r = lastReceiptData;
+      const lines = [
+        '【崇元福利社智慧核】銷售明細',
+        `單號：${r.receiptNo || r.id?.slice(0,8)}`,
+        `時間：${fmtTime(r.createdAt)}｜機台：${r.terminalId}`,
+        '----------------',
+        ...(r.items || []).map(i => `${i.name} × ${i.qty}  NT${Number(i.price) * Number(i.qty)}`),
+        '----------------',
+        `總金額：NT$ ${Number(r.total).toLocaleString('zh-TW')}（${r.payment}）`,
+        ...(r.payment === '現金' ? [`實收：NT$ ${Number(r.received).toLocaleString('zh-TW')}｜找零：NT$ ${Number(r.change).toLocaleString('zh-TW')}`] : [])
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(lines);
+        showToast('success', '已複製銷售明細，可直接貼到 LINE');
+      } catch {
+        prompt('請手動複製明細：', lines);
+      }
+    };
+    if ($('receipt-print-btn')) $('receipt-print-btn').onclick = () => {
+      document.body.classList.add('printing-receipt');
+      const cleanup = () => document.body.classList.remove('printing-receipt');
+      window.addEventListener('afterprint', cleanup, { once: true });
+      window.print();
+      setTimeout(cleanup, 1200);
+    };
+
+    function renderPurchaseDraft() {
+      const box = $('purchase-draft-box');
+      const ul = $('purchase-draft-list');
+      if (!box || !ul) return;
+      box.classList.toggle('hidden', purchaseDraft.length === 0);
+      $('pdraft-count').textContent = String(purchaseDraft.length);
+      const sum = purchaseDraft.reduce((s, i) => s + i.qty * i.cost, 0);
+      $('pdraft-total').textContent = fmtMoney(sum);
+      ul.innerHTML = purchaseDraft.map((it, idx) => `
+        <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center small">
+          <span><strong>${it.name}</strong> · ${it.qty} × NT${it.cost} = <strong class="tabular-nums">NT${it.qty * it.cost}</strong></span>
+          <button type="button" data-rm-pdraft="${idx}" class="btn btn-link btn-sm text-danger p-0">移除</button>
+        </li>`).join('');
+      ul.querySelectorAll('[data-rm-pdraft]').forEach(b => b.onclick = () => {
+        purchaseDraft.splice(Number(b.dataset.rmPdraft), 1);
+        renderPurchaseDraft();
+      });
+    }
+    if ($('batch-add-draft-btn')) $('batch-add-draft-btn').onclick = () => {
+      const pid = $('batch-product').value;
+      const p = productById.get(pid);
+      if (!p) return showToast('error', '請先選擇商品');
+      const qty = Number($('batch-qty').value);
+      const cost = Number($('batch-cost').value);
+      if (!Number.isFinite(qty) || qty <= 0) return showToast('error', '數量必須大於 0');
+      if (!Number.isFinite(cost) || cost < 0) return showToast('error', '成本不可為負數');
+      const exist = purchaseDraft.find(x => x.productId === pid);
+      if (exist) { exist.qty += qty; exist.cost = cost; }
+      else purchaseDraft.push({ productId: pid, name: p.name, qty, cost });
+      if ($('batch-product-search')) $('batch-product-search').value = '';
+      renderPurchaseDraft();
+      showToast('info', `已加入待入庫：${p.name} × ${qty}`);
+    };
+    if ($('clear-batch-draft-btn')) $('clear-batch-draft-btn').onclick = () => {
+      purchaseDraft = [];
+      renderPurchaseDraft();
+    };
+    if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () => {
+      if (!purchaseDraft.length || !currentUser) return;
+      const supplier = $('batch-supplier').value.trim() || '未指定供應商';
+      const note = $('batch-note').value.trim();
+      const payStatus = $('batch-pay-status')?.value || 'unpaid';
+      const now = new Date().toISOString();
+      const opName = getOperatorName();
+      const draftCopy = purchaseDraft.map(x => ({ ...x }));
+      try {
+        const resNo = await runTransaction(db, async tx => {
+          const seqInfo = await allocateSeqTx(tx, 'P', now);
+          const snaps = [];
+          for (const it of draftCopy) {
+            const pRef = doc(db, 'products', it.productId);
+            const pSnap = await tx.get(pRef);
+            if (!pSnap.exists()) throw new Error(`找不到商品：${it.name}`);
+            snaps.push({ ref: pRef, snap: pSnap, it });
+          }
+          tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+          for (const entry of snaps) {
+            const pd = entry.snap.data();
+            const beforeStock = Number(pd.stock || 0);
+            const oldCost = Number(pd.cost || 0);
+            const afterStock = beforeStock + entry.it.qty;
+            const avgCost = calcWeightedAvgCost(beforeStock, oldCost, entry.it.qty, entry.it.cost);
+            tx.set(doc(collection(db, 'batches')), {
+              receiptNo: seqInfo.receiptNo,
+              productId: entry.ref.id, productName: pd.name, supplier,
+              qty: entry.it.qty, cost: entry.it.cost, note, payStatus,
+              ...(payStatus === 'paid' ? { paidAt: now, paidBy: currentUser.uid } : {}),
+              terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+            });
+            const pUpd = { stock: afterStock, cost: avgCost, updatedAt: now, updatedBy: currentUser.uid };
+            if (supplier) pUpd.supplier = supplier;
+            tx.update(entry.ref, pUpd);
+            tx.set(doc(collection(db, 'inventory_adjustments')), {
+              productId: entry.ref.id, productName: pd.name, type: '進貨入庫',
+              beforeStock, delta: entry.it.qty, afterStock,
+              reason: (note || `整批進貨：${supplier}`) + (oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : ''),
+              refNo: seqInfo.receiptNo,
+              operatorName: opName,
+              terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+            });
+          }
+          return seqInfo.receiptNo;
+        });
+        purchaseDraft = [];
+        $('batch-note').value = '';
+        renderPurchaseDraft();
+        showToast('success', `整批進貨完成！單號 ${resNo}（共 ${draftCopy.length} 項）`);
+      } catch (err) {
+        showToast('error', '整批進貨失敗：' + (err?.message || err));
+      }
+    };
     if ($('daily-close-date')) $('daily-close-date').addEventListener('change', () => {
       if ($('dc-actual')) delete $('dc-actual').dataset.touched;
       renderDailyClose();
@@ -4882,7 +5223,7 @@
       if (adminNav) adminNav.click();
     }
 
-    const APP_VERSION = '1.5.0';
+    const APP_VERSION = '1.6.0';
     document.querySelectorAll('[data-app-version-label]').forEach(el => { el.textContent = `v${APP_VERSION}`; });
 
     function compareSemVer(a, b) {

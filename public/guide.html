@@ -300,7 +300,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.5.0</span>
+        <span class="ver-pill">v1.6.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -435,7 +435,7 @@
               <li><strong>記帳</strong>：會展開「記帳對象（姓名／單位）」欄位，預設標記為「未收」，後續由管理員在後台核銷。</li>
             </ul>
           </li>
-          <li><strong>結帳收據彈窗</strong>：完成交易後會跳出本次流水單號（如 <span class="code">S20261221-001</span>）、明細、實收與找零，按 <span class="code">Enter</span> 即可接下一位客人。</li>
+          <li><strong>結帳收據彈窗</strong>：完成交易後會跳出本次流水單號（如 <span class="code">S20261221-001</span>）、明細、實收與找零，按 <span class="code">Enter</span> 即可接下一位客人，並支援 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>。</li>
         </ul>
         <div class="tip"><strong>5 台 POS 同時高併發安全</strong>：結帳、進貨、盤點、沖銷全部採用 <span class="code">runTransaction</span> 原子交易＋當日計數器，即使 5 台同一毫秒按下結帳也不會重複單號或扣錯庫存。</div>
       </article>
@@ -498,6 +498,7 @@
         <ul>
           <li><strong>KPI 總覽</strong>：即時顯示累計營業額、預估毛利、庫存成本市值、低庫存警示與各 POS 機台營收佔比。</li>
           <li><strong>日結關帳存檔</strong>：選擇日期 → 填入「開班備用金」與「實點現金」→ 系統自動算出長短款差額 → 按 <strong>「日結關帳存檔」</strong>（寫入 <span class="code">daily_closes/YYYY-MM-DD</span>），並可匯出當日 CSV。</li>
+          <li><strong>月份報表與熱銷排行</strong>：選擇月份即可檢視當月淨營業額、毛利、毛利率與 <strong>Top 10 熱銷商品排行</strong>，下方同步彙總 <strong>應收未結（依記帳對象）</strong> 與 <strong>應付未結（依供應商）</strong>。</li>
         </ul>
       </article>
 
@@ -531,7 +532,7 @@
           </svg>
         </div>
         <ul>
-          <li>支援 <strong>快搜選商品</strong>、<strong>相機掃碼帶入</strong> 與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>，扣 Google Cloud 既有抵用金）。</li>
+          <li>支援 <strong>單筆入庫</strong> 與 <strong>整批進貨單</strong>（點 <strong>「+ 清單」</strong> 加入多項商品，再按 <strong>「整批確認入庫」</strong>，原子交易共用一張進貨單號 <span class="code">P-xxx</span>），亦支援相機掃碼與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>）。</li>
           <li>進貨時若舊庫存 ≤ 0，則直接採用新進價；同時更新商品主檔的預設供應商。</li>
           <li><strong>廠商應付帳款</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，管理員日後可在進貨紀錄表一鍵核銷。</li>
         </ul>
@@ -566,7 +567,7 @@
         <ul>
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
           <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員可按 <strong>「標記已收款」</strong>。</li>
-          <li><strong>作廢／退貨沖銷</strong>：保留原單不動（符合會計稽核），另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
+          <li><strong>整單沖銷與單品部分退貨</strong>：保留原單不動（符合會計稽核），可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
         </ul>
       </article>
 
@@ -624,7 +625,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.5.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、後台標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li><strong>剛開啟 App</strong>（10 秒內且購物車為空）：偵測到新版本會<strong>直接自動重整</strong>。</li>
@@ -632,7 +633,7 @@
             </ul>
           </li>
           <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
-          <li><strong>列印手冊</strong>：點擊右上角 <strong>「列印 / PDF」</strong> 可直接印出紙本貼在收銀台旁。</li>
+          <li><strong>列印手冊與小票</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>（80mm 窄版列印）。</li>
         </ul>
       </article>
 
@@ -642,6 +643,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.6.0</span><span class="changelog-date">2026-12-22</span></div>
+          <p>新增<strong>整批進貨單</strong>（多品項加入清單一次原子交易入庫並共用單號 <span class="code">P-xxx</span>）、<strong>月份報表與熱銷商品 Top 10 排行</strong>、<strong>應收未結（依記帳對象）／應付未結（依供應商）彙總表</strong>、結帳收據<strong>「複製明細（傳 LINE）」與「列印小票」</strong>，以及銷售明細<strong>單品部分退貨</strong>（紅字沖銷 <span class="code">R-xxx</span> 並回補庫存）。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.5.0</span><span class="changelog-date">2026-12-22</span></div>
