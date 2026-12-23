@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.9.3</span>
+        <span class="ver-pill">v1.9.4</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -416,29 +416,29 @@
       <input id="guide-search" type="search" class="search-box" placeholder="搜尋說明書關鍵字…（例如：找零、保留、沖銷、條碼、日結、權限）" />
 
       <!-- 1. 登入與帳號審核 -->
-      <article id="sec-start" class="guide-card" data-keywords="登入 google 審核 權限 核准 帳號 首次">
+      <article id="sec-start" class="guide-card" data-keywords="登入 google 審核 權限 核准 帳號 首次 預先指派 白名單 免待審">
         <div class="card-head">
           <span class="step-badge">1</span>
-          <h2>登入與帳號審核</h2>
+          <h2>登入、預先指派與帳號審核</h2>
           <span class="tag">所有人員</span>
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 680 120" xmlns="http://www.w3.org/2000/svg">
-            <rect x="10" y="24" width="140" height="72" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-            <text x="80" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#0369a1">Google 登入</text>
-            <text x="80" y="75" text-anchor="middle" font-size="11" fill="#334155">免記帳號密碼</text>
-            <path d="M158 60 H188" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
-            <rect x="196" y="24" width="148" height="72" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-            <text x="270" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#92400e">待審核畫面</text>
-            <text x="270" y="75" text-anchor="middle" font-size="11" fill="#78350f">status: pending</text>
-            <path d="M352 60 H382" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
-            <rect x="390" y="24" width="136" height="72" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
-            <text x="458" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#5b21b6">管理員核准</text>
-            <text x="458" y="75" text-anchor="middle" font-size="11" fill="#4c1d95">指派角色與機台</text>
-            <path d="M534 60 H564" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
-            <rect x="572" y="24" width="98" height="72" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-            <text x="621" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#166534">自動進入</text>
-            <text x="621" y="75" text-anchor="middle" font-size="11" fill="#166534">免重新整理</text>
+            <rect x="10" y="24" width="146" height="72" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+            <text x="83" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#0369a1">管理員預先指派</text>
+            <text x="83" y="73" text-anchor="middle" font-size="11" fill="#334155">輸入 Google 信箱與角色</text>
+            <path d="M162 60 H190" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="196" y="24" width="140" height="72" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+            <text x="266" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">人員 Google 登入</text>
+            <text x="266" y="73" text-anchor="middle" font-size="11" fill="#4c1d95">免記帳號密碼</text>
+            <path d="M342 60 H370" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="376" y="24" width="154" height="72" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+            <text x="453" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">已預先指派？</text>
+            <text x="453" y="73" text-anchor="middle" font-size="11" fill="#78350f">是 → 免審核 / 否 → 待審核</text>
+            <path d="M536 60 H564" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+            <rect x="570" y="24" width="100" height="72" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+            <text x="620" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">直接進入</text>
+            <text x="620" y="73" text-anchor="middle" font-size="11" fill="#166534">自動套用角色機台</text>
             <defs>
               <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
@@ -447,9 +447,8 @@
           </svg>
         </div>
         <ol>
-          <li>開啟系統後點擊 <strong>「使用 Google 帳號登入」</strong>（系統已關閉匿名與 Email 密碼登入）。</li>
-          <li>新人員第一次登入會停在 <strong>「等待管理員核准」</strong> 畫面，此時無法讀取任何商品與帳務資料。</li>
-          <li>管理員在 <strong>後台 → 人員</strong> 按下 <strong>「核准啟用」</strong> 並選擇角色與預設機台後，對方的畫面會<strong>自動解鎖進入系統</strong>。</li>
+          <li><strong>方式一（管理員預先指派 · 推薦）</strong>：管理員先在 <strong>進銷存管理 → 人員與機台 → 預先指派人員</strong> 輸入新進人員的 <strong>Google 信箱</strong>、稱呼、系統角色與預設機台；該人員<strong>第一次按「使用 Google 帳號登入」時就會自動認領並直接進入系統</strong>，完全不需停在待審核畫面。</li>
+          <li><strong>方式二（登入後再審核）</strong>：若未事先指派，新人員第一次以 Google 登入會停在 <strong>「等待管理員核准」</strong> 畫面（無法讀取任何商品與帳務資料）；待管理員於後台按下 <strong>「核准啟用」</strong> 後，對方的畫面會<strong>自動解鎖進入系統</strong>。</li>
         </ol>
         <div class="tip">系統內建兩組免審核超級管理員：<span class="code">wayne0909133601@gmail.com</span> 與 <span class="code">fycd.tc.shop@gmail.com</span>。</div>
       </article>
@@ -748,7 +747,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.3</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.4</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -766,6 +765,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.9.4</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>新增管理員預先指派帳號功能（Google 信箱白名單免待審）</strong>：管理員可於「進銷存管理 → 人員與機台」事先輸入新進人員的 Google 信箱、稱呼、系統角色與預設機台建立白名單（亦可隨時修改角色／機台或取消指派）；被指派者首次以 Google 帳號登入時，系統透過原子交易與 <span class="code">firestore.rules</span> 雙重驗證自動認領並直接開通進入系統，無須再停於待審核畫面。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.9.3</span><span class="changelog-date">2026-12-23</span></div>

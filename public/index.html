@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.9.3" />
+  <link rel="stylesheet" href="/css/app.css?v=1.9.4" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.9.3</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.9.4</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -316,7 +316,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.9.3</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.9.4</span>
           </h2>
         </div>
 
@@ -770,10 +770,49 @@
                     <h6 class="staff-section-title">
                       帳號審核與權限管理
                       <span id="pending-count-badge" class="badge badge-warning badge-pill px-2 py-1 hidden">0 待審核</span>
+                      <span id="preassign-count-badge" class="badge badge-info badge-pill px-2 py-1 hidden">0 預先指派</span>
                     </h6>
-                    <p class="staff-section-desc">新註冊帳號預設為待審核狀態；核准後對方會自動解鎖進入系統。</p>
+                    <p class="staff-section-desc">管理員可先輸入人員的 Google 信箱預先指派角色與機台（對方首次登入即自動開通免待審）；未預先指派的新登入帳號則會進入待審核清單。</p>
                   </div>
                 </div>
+
+                <!-- 管理員預先指派帳號（Email 白名單免待審） -->
+                <form id="preassign-form" class="preassign-box mb-3">
+                  <div class="small font-weight-bold text-dark mb-2">✉️ 預先指派人員（首次 Google 登入自動開通，免等待審核）</div>
+                  <div class="form-row align-items-end">
+                    <div class="col-md-4 mb-2 mb-md-0">
+                      <label class="small text-muted mb-1">Google 信箱 (Email)</label>
+                      <input id="pre-email" type="email" class="form-control form-control-sm" placeholder="例如：staff01@gmail.com" required />
+                    </div>
+                    <div class="col-6 col-md-2 mb-2 mb-md-0">
+                      <label class="small text-muted mb-1">姓名 / 稱呼（選填）</label>
+                      <input id="pre-name" type="text" class="form-control form-control-sm" placeholder="如：王小明" maxlength="100" />
+                    </div>
+                    <div class="col-6 col-md-2 mb-2 mb-md-0">
+                      <label class="small text-muted mb-1">系統角色</label>
+                      <select id="pre-role" class="form-control form-control-sm">
+                        <option value="pos" selected>POS 收銀員</option>
+                        <option value="warehouse">倉管 / 進貨</option>
+                        <option value="staff">一般人員</option>
+                        <option value="admin">管理者</option>
+                      </select>
+                    </div>
+                    <div class="col-6 col-md-2 mb-2 mb-md-0">
+                      <label class="small text-muted mb-1">預設機台</label>
+                      <select id="pre-terminal" class="form-control form-control-sm">
+                        <option value="POS-1">POS-1</option>
+                        <option value="POS-2">POS-2</option>
+                        <option value="WH-1">WH-1</option>
+                        <option value="ADMIN">ADMIN</option>
+                      </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                      <button type="submit" class="btn btn-primary btn-sm btn-block font-weight-bold" style="height:32px;border-radius:8px;">+ 預先指派</button>
+                    </div>
+                  </div>
+                </form>
+
+                <div id="preassigned-tbody" class="user-card-list mb-3 hidden"></div>
                 <div id="users-tbody" class="user-card-list"></div>
               </div>
             </div>
@@ -1193,7 +1232,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.9.3"></script>
+  <script type="module" src="/js/app.js?v=1.9.4"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1233,6 +1272,6 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.9.3" defer></script>
+  <script src="/js/numpad.js?v=1.9.4" defer></script>
 </body>
 </html>

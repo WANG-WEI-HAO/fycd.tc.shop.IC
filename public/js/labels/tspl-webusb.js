@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — Chrome/Edge 原生 WebUSB + TSPL2 高解析 300dpi 直印驅動（相容 TSC TTP-345 等標籤機）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.9.3';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.9.4';
 
 let usbDevice = null;
 let usbEndpointOut = null;

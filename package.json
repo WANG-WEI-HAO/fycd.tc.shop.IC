@@ -1,7 +1,7 @@
 {
   "name": "fycd-tc-shop-ic",
   "private": true,
-  "version": "1.9.3",
+  "version": "1.9.4",
   "description": "崇元福利社智慧核 — POS 進銷存管理系統（Firebase PWA）",
   "scripts": {
     "check": "node --experimental-vm-modules scripts/check.mjs",

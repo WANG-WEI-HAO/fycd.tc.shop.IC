@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.3';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.4';
 import {
   auth,
   db,
@@ -14,17 +14,17 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.3';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.3';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.3';
-import { parseBtwFile } from './btw-parser.js?v=1.9.3';
+} from '../firebase.js?v=1.9.4';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.4';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.4';
+import { parseBtwFile } from './btw-parser.js?v=1.9.4';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.3';
+} from './tspl-webusb.js?v=1.9.4';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm

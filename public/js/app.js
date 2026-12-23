@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.9.3';
+} from './config.js?v=1.9.4';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.9.3';
+} from './firebase.js?v=1.9.4';
 import {
   $,
   fmtTime,
@@ -53,9 +53,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.9.3';
-import { initPWA } from './pwa.js?v=1.9.3';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.3';
+} from './utils.js?v=1.9.4';
+import { initPWA } from './pwa.js?v=1.9.4';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.4';
 
 let initialRoutePending = parseRoute();
 
@@ -73,6 +73,7 @@ let lastReceiptData = null;
 let adjustments = [];
 let terminals = [];
 let usersList = [];
+let preassignedList = [];
 let cart = [];
 let payment = '現金';
 let expandedSale = null;
@@ -274,6 +275,12 @@ function subscribeData(forceRole) {
       scheduleAdminRender();
     }, () => {}));
 
+    unsubscribers.push(onSnapshot(collection(db, 'preassigned_users'), snap => {
+      preassignedList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      preassignedList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      scheduleAdminRender();
+    }, () => {}));
+
     unsubscribers.push(onSnapshot(collection(db, 'daily_closes'), snap => {
       dailyCloses = new Map();
       snap.docs.forEach(d => dailyCloses.set(d.id, d.data()));
@@ -319,20 +326,48 @@ function clearMyProfileListener() {
 async function ensureUserProfile(user) {
   if (!user || user.isAnonymous || !user.email) return;
   const bootstrap = isBootstrapAdminUser(user);
+  const emailLower = user.email.trim().toLowerCase();
   try {
     const ref = doc(db, 'users', user.uid);
     const snap = await getDoc(ref);
     const bestName = (user.displayName || user.email.split('@')[0] || '使用者').slice(0, 100);
+
+    // 檢查是否已有管理員預先指派白名單（Google 驗證信箱自動認領免待審）
+    let invite = null;
+    const preRef = doc(db, 'preassigned_users', emailLower);
+    if (!bootstrap && user.emailVerified === true && (!snap.exists() || snap.data()?.status === 'pending')) {
+      try {
+        const preSnap = await getDoc(preRef);
+        if (preSnap.exists()) invite = preSnap.data();
+      } catch {}
+    }
+
+    const now = new Date().toISOString();
     if (!snap.exists()) {
-      await setDoc(ref, {
-        displayName: bestName,
-        email: user.email,
-        role: bootstrap ? 'admin' : 'staff',
-        status: bootstrap ? 'approved' : 'pending',
-        terminalId: bootstrap ? 'ADMIN' : 'POS-1',
-        active: bootstrap,
-        createdAt: new Date().toISOString()
-      });
+      if (invite) {
+        const batch = writeBatch(db);
+        batch.set(ref, {
+          displayName: (invite.displayName || bestName).slice(0, 100),
+          email: emailLower,
+          role: invite.role || 'pos',
+          status: 'approved',
+          terminalId: invite.terminalId || 'POS-1',
+          active: true,
+          createdAt: now
+        });
+        batch.delete(preRef);
+        await batch.commit();
+      } else {
+        await setDoc(ref, {
+          displayName: bestName,
+          email: emailLower,
+          role: bootstrap ? 'admin' : 'staff',
+          status: bootstrap ? 'approved' : 'pending',
+          terminalId: bootstrap ? 'ADMIN' : 'POS-1',
+          active: bootstrap,
+          createdAt: now
+        });
+      }
     } else if (bootstrap) {
       const data = snap.data();
       if (data.role !== 'admin' || data.status !== 'approved' || data.active !== true) {
@@ -341,9 +376,23 @@ async function ensureUserProfile(user) {
           role: 'admin',
           status: 'approved',
           active: true,
-          updatedAt: new Date().toISOString()
+          updatedAt: now
         });
       }
+    } else if (invite && snap.data()?.status === 'pending') {
+      const data = snap.data();
+      const batch = writeBatch(db);
+      batch.update(ref, {
+        displayName: (invite.displayName || data.displayName || bestName).slice(0, 100),
+        email: emailLower,
+        role: invite.role || 'pos',
+        status: 'approved',
+        terminalId: invite.terminalId || 'POS-1',
+        active: true,
+        updatedAt: now
+      });
+      batch.delete(preRef);
+      await batch.commit();
     }
   } catch (e) { console.warn('Profile sync skipped:', e); }
 }
@@ -1649,13 +1698,98 @@ function renderAdmin() {
     $('pending-count-badge').textContent = `${pendingCount} 待審核`;
     $('pending-count-badge').classList.toggle('hidden', pendingCount === 0);
   }
+  if ($('preassign-count-badge')) {
+    $('preassign-count-badge').textContent = `${preassignedList.length} 預先指派`;
+    $('preassign-count-badge').classList.toggle('hidden', preassignedList.length === 0);
+  }
 
   const amAdmin = currentUserProfile?.role === 'admin';
   const sortedUsers = [...usersList].sort((a, b) => {
     const score = u => (u.status === 'pending' || !u.status) ? 0 : u.status === 'approved' ? 1 : 2;
     return score(a) - score(b);
   });
-  const termChoices = Array.from(new Set(['ADMIN', 'POS-1', 'POS-2', 'WH-1', ...terminals.map(t => t.code)]));
+  const termChoices = Array.from(new Set(['POS-1', 'POS-2', 'WH-1', 'ADMIN', ...terminals.map(t => t.code)]));
+
+  if ($('preassign-form')) $('preassign-form').classList.toggle('hidden', !amAdmin);
+  if ($('pre-terminal')) {
+    const prevPT = $('pre-terminal').value || 'POS-1';
+    $('pre-terminal').innerHTML = termChoices.map(c => `<option value="${c}">${c}</option>`).join('');
+    if (termChoices.includes(prevPT)) $('pre-terminal').value = prevPT;
+  }
+
+  const preBox = $('preassigned-tbody');
+  if (preBox) {
+    preBox.classList.toggle('hidden', !amAdmin || preassignedList.length === 0);
+    preBox.innerHTML = preassignedList.map(p => {
+      const disp = (p.displayName || p.email?.split('@')[0] || '?').trim();
+      const init = disp ? disp.slice(0, 1) : '✉';
+      return `
+        <div class="user-card is-preassigned">
+          <div class="user-identity">
+            <div class="user-avatar">${init}</div>
+            <div>
+              <div class="user-name-row">
+                <span class="user-display-name">${p.displayName || `${p.email?.split('@')[0]}（預先指派）`}</span>
+                <span class="badge badge-info badge-pill px-2 py-1">預先指派 · 待首次登入</span>
+              </div>
+              <div class="user-email">${p.email}</div>
+            </div>
+          </div>
+          <div class="user-controls">
+            <div class="user-field">
+              <label>指派角色</label>
+              <select data-prerole="${p.id}" class="form-control form-control-sm">
+                <option value="staff" ${p.role === 'staff' ? 'selected' : ''}>一般人員</option>
+                <option value="pos" ${p.role === 'pos' ? 'selected' : ''}>POS 收銀員</option>
+                <option value="warehouse" ${p.role === 'warehouse' ? 'selected' : ''}>倉管 / 進貨</option>
+                <option value="admin" ${p.role === 'admin' ? 'selected' : ''}>管理者</option>
+              </select>
+            </div>
+            <div class="user-field">
+              <label>預設機台</label>
+              <select data-preterm="${p.id}" class="form-control form-control-sm">
+                ${termChoices.map(c => `<option value="${c}" ${p.terminalId === c ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+            </div>
+            <div class="user-action-wrap">
+              <button data-predel="${p.id}" type="button" class="btn btn-outline-danger btn-sm user-action-btn">取消指派</button>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    preBox.querySelectorAll('[data-prerole]').forEach(sel => {
+      sel.onchange = async () => {
+        try {
+          await updateDoc(doc(db, 'preassigned_users', sel.dataset.prerole), {
+            role: sel.value,
+            updatedAt: new Date().toISOString()
+          });
+          showToast('success', '已更新預先指派角色');
+        } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
+      };
+    });
+    preBox.querySelectorAll('[data-preterm]').forEach(sel => {
+      sel.onchange = async () => {
+        try {
+          await updateDoc(doc(db, 'preassigned_users', sel.dataset.preterm), {
+            terminalId: sel.value,
+            updatedAt: new Date().toISOString()
+          });
+          showToast('success', '已更新預先指派機台');
+        } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
+      };
+    });
+    preBox.querySelectorAll('[data-predel]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm(`確定要取消「${btn.dataset.predel}」的預先指派嗎？`)) return;
+        try {
+          await deleteDoc(doc(db, 'preassigned_users', btn.dataset.predel));
+          showToast('info', '已取消預先指派');
+        } catch (err) { showToast('error', '取消失敗：' + (err?.message || err)); }
+      };
+    });
+  }
 
   $('users-tbody').innerHTML = sortedUsers.length ? sortedUsers.map(u => {
     const st = u.status || 'pending';
@@ -3164,7 +3298,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.9.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.9.4: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3271,7 +3405,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.9.3: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.9.4: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || currentUserProfile?.role !== 'admin') return;
   const orig = batches.find(b => b.id === batchId);
@@ -3333,7 +3467,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.9.3: 低庫存叫貨清單 ----------------
+// ---------------- v1.9.4: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3406,7 +3540,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.9.3: 批次實盤模式 ----------------
+// ---------------- v1.9.4: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3513,7 +3647,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.9.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.9.4: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
@@ -3605,6 +3739,72 @@ if ($('export-backup-btn')) $('export-backup-btn').onclick = () => {
   URL.revokeObjectURL(a.href);
   showToast('success', '已匯出完整 JSON 備份檔');
 };
+
+// ---------------- v1.9.4: 管理員預先指派帳號（Email 白名單免待審） ----------------
+if ($('preassign-form')) {
+  $('preassign-form').onsubmit = async e => {
+    e.preventDefault();
+    if (!currentUser || currentUserProfile?.role !== 'admin') {
+      return showToast('error', '僅管理員可預先指派帳號');
+    }
+    const emailLower = ($('pre-email').value || '').trim().toLowerCase();
+    const displayName = ($('pre-name').value || '').trim().slice(0, 100);
+    const role = $('pre-role').value || 'pos';
+    const terminalId = $('pre-terminal').value || 'POS-1';
+    if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLower)) {
+      return showToast('error', '請輸入有效的 Google 信箱格式');
+    }
+    const now = new Date().toISOString();
+    try {
+      // 若該信箱先前已登入過（例如已在待審核或一般清單中），直接核准並套用指派角色與機台
+      const existingUser = usersList.find(u => (u.email || '').trim().toLowerCase() === emailLower);
+      if (existingUser) {
+        await updateDoc(doc(db, 'users', existingUser.id), {
+          ...(displayName ? { displayName } : {}),
+          role,
+          terminalId,
+          status: 'approved',
+          active: true,
+          updatedAt: now
+        });
+        const stalePre = preassignedList.find(p => p.id === emailLower);
+        if (stalePre) {
+          try { await deleteDoc(doc(db, 'preassigned_users', emailLower)); } catch {}
+        }
+        $('pre-email').value = '';
+        $('pre-name').value = '';
+        showToast('success', `${emailLower} 先前已登入過，已直接核准開通並套用角色！`);
+        return;
+      }
+
+      const existingPre = preassignedList.find(p => p.id === emailLower);
+      if (existingPre) {
+        await updateDoc(doc(db, 'preassigned_users', emailLower), {
+          ...(displayName ? { displayName } : {}),
+          role,
+          terminalId,
+          updatedAt: now
+        });
+        showToast('success', `已更新 ${emailLower} 的預先指派設定`);
+      } else {
+        await setDoc(doc(db, 'preassigned_users', emailLower), {
+          email: emailLower,
+          ...(displayName ? { displayName } : {}),
+          role,
+          terminalId,
+          assignedBy: currentUser.uid,
+          createdAt: now,
+          updatedAt: now
+        });
+        showToast('success', `已預先指派 ${emailLower}！對方首次以 Google 登入即自動開通免待審`);
+      }
+      $('pre-email').value = '';
+      $('pre-name').value = '';
+    } catch (err) {
+      showToast('error', '預先指派失敗：' + (err?.message || err));
+    }
+  };
+}
 
 // 初始化 PWA 安裝與版本自動更新偵測
 initPWA({ isCartEmpty: () => !Array.isArray(cart) || cart.length === 0 });

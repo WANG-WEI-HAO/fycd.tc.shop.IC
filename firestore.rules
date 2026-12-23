@@ -106,13 +106,27 @@ rules_version = '2';
 // Fields:
 //   - displayName: string (required, 1..100 chars) - user display name
 //   - email: string (optional, 0..200 chars; empty or valid email format) - user email (owner/admin read only)
-//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']; self-create locked to 'staff')
-//   - status: string (required, enum: ['pending', 'approved', 'rejected']; self-create locked to 'pending')
+//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']; self-create locked to 'staff' unless matching preassigned_users invite)
+//   - status: string (required, enum: ['pending', 'approved', 'rejected']; self-create locked to 'pending' unless matching preassigned_users invite)
 //   - terminalId: string (optional, 0..50 chars) - assigned terminal code (e.g. 'POS-1', 'POS-2', 'BACKOFFICE')
-//   - active: bool (required; self-create locked to false) - whether account is active
+//   - active: bool (required; self-create locked to false unless matching preassigned_users invite) - whether account is active
 //   - permissions: map (optional, max 30 keys) - module-level permission flags
 //   - createdAt: timestamp | ISO date string (optional, immutable) - account creation time
 //   - updatedAt: timestamp | ISO date string (optional) - last update time
+//
+// Collection: preassigned_users/{emailId} (管理員預先指派人員白名單)
+// Document ID: normalized lowercase email string (emailId == data.email && data.email == data.email.lower())
+// Admin creates/updates/lists/deletes; verified matching email owner may get (no non-admin list to prevent email enumeration)
+// and delete once users/{request.auth.uid} exists.
+// Fields:
+//   - email: string (required, 3..200 chars, valid lowercase email equal to emailId, immutable) - pre-assigned user email
+//   - displayName: string (optional, 0..100 chars) - pre-assigned display name
+//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']) - pre-assigned role
+//   - terminalId: string (required, 1..50 chars) - pre-assigned default terminal code
+//   - note: string (optional, 0..200 chars) - optional admin remark
+//   - assignedBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - admin UID
+//   - createdAt: timestamp | ISO date string (required, immutable) - creation timestamp
+//   - updatedAt: timestamp | ISO date string (optional) - last update timestamp
 //
 // Collection: terminals/{terminalId} (POS 機台／收銀帳號設定檔)
 // Document ID: string (terminal ID or code, e.g. 'POS-1', 'POS-2')
@@ -260,6 +274,17 @@ service cloud.firestore {
 
     function canManageStock() {
       return isApproved() && userRole() in ['admin', 'warehouse'];
+    }
+
+    function hasPreassignedInvite() {
+      return isAuthenticated() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/preassigned_users/$(request.auth.token.email.lower()));
+    }
+
+    function myPreassignedInvite() {
+      return get(/databases/$(database)/documents/preassigned_users/$(request.auth.token.email.lower())).data;
     }
 
     function hasRequiredFields(fields) {
@@ -494,6 +519,26 @@ service cloud.firestore {
         isValidOptionalTimestampOrDateString(data, 'updatedAt');
     }
 
+    function isValidPreassignedUser(data, emailId) {
+      let requiredFields = ['email', 'role', 'terminalId', 'assignedBy', 'createdAt'];
+      let allowedFields = [
+        'email', 'displayName', 'role', 'terminalId', 'note',
+        'assignedBy', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidEmail(data.email) &&
+        data.email == emailId &&
+        data.email == data.email.lower() &&
+        isValidOptionalString(data, 'displayName', 0, 100) &&
+        data.role is string && data.role in ['admin', 'staff', 'pos', 'warehouse'] &&
+        isValidString(data.terminalId, 1, 50) &&
+        isValidOptionalString(data, 'note', 0, 200) &&
+        isValidString(data.assignedBy, 1, 128) &&
+        (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt');
+    }
+
     function isValidTerminal(data) {
       let requiredFields = ['name', 'code', 'role', 'active'];
       let allowedFields = [
@@ -710,11 +755,14 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // User profiles & RBAC (Admin Approval enforced):
+    // User profiles & RBAC (Admin Approval & Pre-Assigned Email Whitelist enforced):
     // - Read: only the document owner or an approved active admin.
-    // - Self-create: owner may only create with role == 'staff', status == 'pending', and active == false.
+    // - Self-create (uninvited): owner may only create with role == 'staff', status == 'pending', and active == false.
+    // - Self-create (pre-assigned): owner with verified email matching preassigned_users/{email.lower()} may create
+    //   directly as status == 'approved' and active == true with exact pre-assigned role and terminalId.
     // - Admin: approved active admin (users/{uid}.role == 'admin') has full create/update/delete.
-    // - Self-update (non-admin): only displayName and updatedAt may change; role/status/active/permissions/createdAt immutable.
+    // - Self-update (non-admin): only displayName and updatedAt may change, OR a 'pending' owner may self-claim a
+    //   matching preassigned_users/{email.lower()} invite; createdAt and permissions remain immutable.
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow create: if isAuthenticated() &&
@@ -724,6 +772,17 @@ service cloud.firestore {
             request.resource.data.role == 'staff' &&
             request.resource.data.status == 'pending' &&
             request.resource.data.active == false) ||
+          (isOwner(userId) &&
+            hasPreassignedInvite() &&
+            !('permissions' in request.resource.data) &&
+            'email' in request.resource.data &&
+            request.resource.data.email is string &&
+            request.resource.data.email.lower() == request.auth.token.email.lower() &&
+            request.resource.data.role == myPreassignedInvite().role &&
+            'terminalId' in request.resource.data &&
+            request.resource.data.terminalId == myPreassignedInvite().terminalId &&
+            request.resource.data.status == 'approved' &&
+            request.resource.data.active == true) ||
           isAdmin()
         );
       allow update: if isAuthenticated() &&
@@ -731,9 +790,47 @@ service cloud.firestore {
         (
           (isOwner(userId) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isOwner(userId) &&
+            resource.data.status == 'pending' &&
+            hasPreassignedInvite() &&
+            areImmutableFieldsUnchanged(['createdAt', 'permissions']) &&
+            'email' in request.resource.data &&
+            request.resource.data.email is string &&
+            request.resource.data.email.lower() == request.auth.token.email.lower() &&
+            request.resource.data.role == myPreassignedInvite().role &&
+            'terminalId' in request.resource.data &&
+            request.resource.data.terminalId == myPreassignedInvite().terminalId &&
+            request.resource.data.status == 'approved' &&
+            request.resource.data.active == true) ||
           (isAdmin() && areImmutableFieldsUnchanged(['createdAt']))
         );
       allow delete: if isAdmin();
+    }
+
+    // Admin pre-assigned user whitelist (email pre-provisioning):
+    // - get: admin, or authenticated verified owner of that exact lowercase emailId.
+    // - list: admin only (strictly denied to non-admins to prevent email enumeration).
+    // - create/update: admin only with strict schema validation and immutable email/createdAt/assignedBy.
+    // - delete: admin, or verified email owner once users/{request.auth.uid} exists (e.g. post-claim cleanup).
+    match /preassigned_users/{emailId} {
+      allow get: if isAdmin() ||
+        (isAuthenticated() &&
+          request.auth.token.email is string &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email.lower() == emailId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidPreassignedUser(request.resource.data, emailId) &&
+        request.resource.data.assignedBy == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidPreassignedUser(request.resource.data, emailId) &&
+        areImmutableFieldsUnchanged(['email', 'createdAt', 'assignedBy']);
+      allow delete: if isAdmin() ||
+        (isAuthenticated() &&
+          request.auth.token.email is string &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email.lower() == emailId &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)));
     }
 
     // POS terminals / cashier profiles: approved users can read; only admins can create/update/delete.

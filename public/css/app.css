@@ -389,8 +389,22 @@ html, body {
   flex-shrink: 0;
   text-transform: uppercase;
 }
+.preassign-box {
+  background: linear-gradient(135deg, #f0f9ff, #ffffff);
+  border: 1px dashed #38bdf8;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.user-card.is-preassigned {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  border-left: 4px solid #0284c7;
+}
 .user-card.is-pending .user-avatar {
   background: linear-gradient(135deg, #f59e0b, #ea580c);
+}
+.user-card.is-preassigned .user-avatar {
+  background: linear-gradient(135deg, #0284c7, #06b6d4);
 }
 .user-card.is-disabled .user-avatar {
   background: #94a3b8;
