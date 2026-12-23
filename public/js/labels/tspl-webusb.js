@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.15.2';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.15.3';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;

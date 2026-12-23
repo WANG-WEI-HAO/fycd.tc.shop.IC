@@ -15,7 +15,7 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.15.2';
+} from './config.js?v=1.15.3';
 import {
   app,
   auth,
@@ -44,7 +44,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.15.2';
+} from './firebase.js?v=1.15.3';
 import {
   $,
   fmtTime,
@@ -60,9 +60,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.15.2';
-import { initPWA } from './pwa.js?v=1.15.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.15.2';
+} from './utils.js?v=1.15.3';
+import { initPWA } from './pwa.js?v=1.15.3';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.15.3';
 
 let initialRoutePending = parseRoute();
 
@@ -2185,18 +2185,26 @@ async function handleDecodedBarcode(decodedText) {
     return;
   }
 
-  // 進貨頁掃條碼模式：關閉相機 → 自動帶入進貨表單
+  // 進貨頁掃條碼模式：關閉相機 → 舊條碼直接帶入進貨；新條碼直接開啟「新增商品並帶入進貨」
   if (scannerMode === 'purchase') {
     await closeCameraScanner();
+    scannerMode = 'pos';
     if (p) {
       $('batch-product').value = p.id;
+      if ($('batch-product-search')) $('batch-product-search').value = p.name;
       $('batch-cost').value = p.cost ?? 0;
       if (p.supplier) $('batch-supplier').value = p.supplier;
       showScanPopup(true, `已帶入進貨：${p.name}`, `現存 ${p.stock} · 成本 NT$${p.cost}`);
+      setTimeout(() => $('batch-qty')?.focus(), 80);
     } else {
-      showScanPopup(false, '查無此條碼', `可改用「拍照 AI 辨識＋查市價」新增`);
+      showToast('info', `新條碼 ${code} → 已開啟「新增商品並帶入進貨」`);
+      openProductModal(null, {
+        fromPurchase: true,
+        barcode: code,
+        supplier: ($('batch-supplier')?.value || '').trim()
+      });
+      setTimeout(() => $('edit-name')?.focus(), 80);
     }
-    scannerMode = 'pos';
     return;
   }
 
@@ -3549,7 +3557,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.15.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.15.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3663,7 +3671,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.15.2: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.15.3: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -3725,7 +3733,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.15.2: 低庫存叫貨清單 ----------------
+// ---------------- v1.15.3: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3798,7 +3806,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.15.2: 批次實盤模式 ----------------
+// ---------------- v1.15.3: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3905,7 +3913,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.15.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.15.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

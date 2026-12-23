@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.15.2';
+} from '../config.js?v=1.15.3';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.15.2';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.15.2';
-import { initPWA } from '../pwa.js?v=1.15.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.15.2';
-import { parseBtwFile } from './btw-parser.js?v=1.15.2';
+} from '../firebase.js?v=1.15.3';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.15.3';
+import { initPWA } from '../pwa.js?v=1.15.3';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.15.3';
+import { parseBtwFile } from './btw-parser.js?v=1.15.3';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -38,7 +38,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.15.2';
+} from './tspl-webusb.js?v=1.15.3';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
