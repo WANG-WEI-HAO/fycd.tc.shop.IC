@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.1';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.2';
 import {
   auth,
   db,
@@ -14,17 +14,17 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.1';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.1';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.1';
-import { parseBtwFile } from './btw-parser.js?v=1.9.1';
+} from '../firebase.js?v=1.9.2';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.2';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.2';
+import { parseBtwFile } from './btw-parser.js?v=1.9.2';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.1';
+} from './tspl-webusb.js?v=1.9.2';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -291,6 +291,34 @@ export function resolveObjectValue(obj, record, serialIdx = 0) {
 }
 
 // ---------------- 尺規、參考線與畫布渲染 (Region 3) ----------------
+let lastTouchTap = { key: '', time: 0, x: 0, y: 0 };
+
+function bindDoubleActivate(el, tapKey, handler) {
+  if (!el) return;
+  el.addEventListener('dblclick', handler);
+  let downX = 0, downY = 0;
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    downX = e.clientX;
+    downY = e.clientY;
+  }, { passive: true });
+  el.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch') return;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
+    const now = Date.now();
+    if (
+      lastTouchTap.key === tapKey &&
+      (now - lastTouchTap.time) < 350 &&
+      Math.hypot(e.clientX - lastTouchTap.x, e.clientY - lastTouchTap.y) < 28
+    ) {
+      lastTouchTap = { key: '', time: 0, x: 0, y: 0 };
+      handler(e);
+    } else {
+      lastTouchTap = { key: tapKey, time: now, x: e.clientX, y: e.clientY };
+    }
+  });
+}
+
 function roundMm(val, step = 0.1) {
   return Math.round(val / step) * step;
 }
@@ -470,7 +498,7 @@ function attachExistingGuideInteractions(el, axis, idx) {
     renderRulers();
     saveLocalDraft();
   };
-  el.addEventListener('dblclick', removeSelf);
+  bindDoubleActivate(el, `guide:${axis}:${idx}`, removeSelf);
   el.addEventListener('contextmenu', removeSelf);
 }
 
@@ -646,9 +674,12 @@ function renderLeftTrees() {
   const fTree = $('bt-db-fields-tree');
   fTree.innerHTML = dbColumns.map(col => {
     const sample = normalizeCellValue(lookupRecordField(dbRecords[curRecIdx] || {}, col) ?? '');
-    return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布可建立欄位文字或替換條碼欄位">
+    return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布或點選 + 建立欄位物件">
       <span>📄 <strong>${col}</strong></span>
-      <span style="color:#64748b;font-size:11px;max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
+      <span style="display:inline-flex;align-items:center;gap:4px;">
+        <span style="color:#64748b;font-size:11px;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
+        <button type="button" class="bt-btn bt-btn-outline" data-tap-add-field="${col}" style="height:20px;padding:0 5px;font-size:11px;" title="新增此欄位至畫布">＋</button>
+      </span>
     </li>`;
   }).join('');
 
@@ -659,6 +690,12 @@ function renderLeftTrees() {
     li.addEventListener('dblclick', () => {
       addFieldObjectToCanvas(li.dataset.dragField, 2, 2);
     });
+  });
+  fTree.querySelectorAll('[data-tap-add-field]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      addFieldObjectToCanvas(btn.dataset.tapAddField, 2, 2);
+    };
   });
 
   const oTree = $('bt-objects-tree');
@@ -840,8 +877,8 @@ function attachObjectInteractions(el, obj) {
     window.addEventListener('pointerup', onUp);
   });
 
-  // 雙擊物件開啟原版樹狀屬性視窗
-  el.addEventListener('dblclick', e => {
+  // 雙擊（或手機觸控連點兩下）物件開啟原版樹狀屬性視窗
+  bindDoubleActivate(el, `obj:${obj.id}`, e => {
     e.stopPropagation();
     selectedObjId = obj.id;
     openObjectPropsModal();
@@ -2001,8 +2038,8 @@ function startNewGuideDrag(e, source) {
   window.addEventListener('pointerup', onUp);
 }
 
-// 1) 上方水平尺規：點兩下新增垂直參考線 (X)，或 (Ctrl+)滑鼠拖曳拉出參考線
-$('bt-ruler-top').addEventListener('dblclick', e => {
+// 1) 上方水平尺規：點兩下（含手機觸控連點兩下）新增垂直參考線 (X)，或手指／(Ctrl+)滑鼠拖曳拉出參考線
+bindDoubleActivate($('bt-ruler-top'), 'ruler-top', e => {
   e.preventDefault();
   e.stopPropagation();
   const ppm = pxPerMm();
@@ -2021,8 +2058,8 @@ $('bt-ruler-top').addEventListener('pointerdown', e => {
   startNewGuideDrag(e, 'top-ruler');
 });
 
-// 2) 左側垂直尺規：點兩下新增水平參考線 (Y)，或 (Ctrl+)滑鼠拖曳拉出參考線
-$('bt-ruler-left').addEventListener('dblclick', e => {
+// 2) 左側垂直尺規：點兩下（含手機觸控連點兩下）新增水平參考線 (Y)，或手指／(Ctrl+)滑鼠拖曳拉出參考線
+bindDoubleActivate($('bt-ruler-left'), 'ruler-left', e => {
   e.preventDefault();
   e.stopPropagation();
   const ppm = pxPerMm();
@@ -2067,7 +2104,7 @@ $('view-design').addEventListener('pointerleave', () => {
 $('bt-canvas-scroll')?.addEventListener('scroll', renderRulers, { passive: true });
 window.addEventListener('resize', () => { if (activeView === 'design') renderRulers(); });
 
-// 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊空白開啟頁面設定
+// 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊（含觸控連點兩下）空白開啟頁面設定
 const isCanvasBlankTarget = t =>
   t === $('view-design') || t === $('bt-canvas-scroll') || t === $('bt-stock-backing') || t === $('bt-label-stage');
 
@@ -2082,7 +2119,7 @@ $('bt-canvas-scroll').addEventListener('pointerdown', e => {
     renderCanvas();
   }
 });
-$('bt-canvas-scroll').addEventListener('dblclick', e => {
+bindDoubleActivate($('bt-canvas-scroll'), 'canvas-blank', e => {
   if (isCanvasBlankTarget(e.target)) {
     openPageSetupModal();
   }

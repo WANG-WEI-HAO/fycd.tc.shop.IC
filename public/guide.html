@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.9.1</span>
+        <span class="ver-pill">v1.9.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -727,7 +727,7 @@
         </div>
         <ul>
           <li><strong><span class="code">.btw</span> 拖曳解包與雲端範本庫（不預塞硬編碼範本）</strong>：直接將電腦上的 <span class="code">.btw</span> 檔拖曳進畫面（或按 <span class="code">Ctrl+O</span>），系統會在瀏覽器內解壓縮擷取印表機型號、紙張規格、內嵌欄位與<strong>原版預覽底圖</strong>；透過工具列「原版底圖對位滑桿」微調座標至 <span class="code">±0.1 mm</span> 後，按 <strong><span class="code">Ctrl+S</span> 儲存雲端範本</strong>（並可綁定商品分類），即可依照實際匯入進度逐步累積專屬範本庫。</li>
-          <li><strong>尺規點兩下與 <span class="code">Ctrl</span>+滑鼠拖曳參考線</strong>：上方與左側毫米尺規以單張標籤左上角 <span class="code">(0, 0)</span> 為精準原點並即時追蹤游標紅線；在尺規上<strong>點兩下</strong>（或從尺規／畫布按住 <strong><span class="code">Ctrl</span>+滑鼠拖曳</strong>）即可拉出垂直／水平參考線（支援拖曳微調、畫布物件邊緣與中心磁吸對齊、隨雲端範本一併儲存，且列印時絕不印出；雙擊參考線、拖回尺規或點擊「📏 清除參考線」即可移除）。</li>
+          <li><strong>尺規點兩下與 <span class="code">Ctrl</span>+滑鼠／手指拖曳參考線（支援手機觸控）</strong>：上方與左側毫米尺規以單張標籤左上角 <span class="code">(0, 0)</span> 為精準原點並即時追蹤游標紅線；在電腦與手機／平板上皆可於尺規<strong>點兩下</strong>，或直接用<strong>手指從尺規拖曳</strong>（電腦亦可在畫布按住 <span class="code">Ctrl</span>+滑鼠拖曳）拉出垂直／水平參考線（支援拖曳微調、畫布物件邊緣與中心磁吸對齊、隨雲端範本保存且列印不印出；連點兩下參考線或拖回尺規即可移除）。手機版亦針對手指加大 8 點縮放控制框、尺規熱區與欄位清單 <span class="code">＋</span> 一鍵加入按鈕。</li>
           <li><strong>像素級條碼與壓縮字寬還原</strong>：支援 <strong>Code 128（Auto / A / B / C 最佳子集切換）</strong>、EAN-13/8、UPC-A、Code 39、ITF-14、QR Code 與 Data Matrix；文字物件支援<strong>字寬比例（如 <span class="code">69.2%</span> 窄體效期）</strong>與<strong>多子字串串接（Multi-SubStrings：前綴 + 資料庫欄位 + 後綴 / 流水號 / 時鐘效期偏移）</strong>；人眼可讀碼支援「置中」與<strong>「隨條碼寬度左右分散對齊」</strong>。</li>
           <li><strong>三種資料來源無縫切換（<span class="code">Ctrl+D</span>）</strong>：
             <ul>
@@ -736,7 +736,7 @@
               <li><strong>現場資料輸入表</strong>：切換底部 <strong>「資料輸入表」</strong> 頁籤，免改排版直接輸入品名、效期、售價與張數立即印出。</li>
             </ul>
           </li>
-          <li><strong><span class="code">1×3</span> 三排貼省紙拼版與雙通道列印（<span class="code">Ctrl+P</span>）</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）指定<strong>「起始列印位置：第 1 / 2 / 3 格」</strong>（續印已撕除貼紙不浪費）與一鍵「湊 3 倍數」；可選擇<strong>瀏覽器 <span class="code">@page</span> 原生驅動列印</strong>、<strong>Chrome / Edge WebUSB 直連 <span class="code">TSC TTP-345</span>（300dpi TSPL2 指令秒印）</strong>或下載 <span class="code">.prn</span> 檔，列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
+          <li><strong><span class="code">1×3</span> 三排貼省紙拼版與雙通道列印（<span class="code">Ctrl+P</span>）</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）指定<strong>「起始列印位置：第 1 / 2 / 3 格」</strong>（續印已撕除貼紙不浪費）與一鍵「湊 3 倍數」；可選擇<strong>瀏覽器 <span class="code">@page</span> 原生驅動列印</strong>（手機支援 AirPrint／Wi-Fi 印表機）、<strong>Chrome / Edge WebUSB 直連 <span class="code">TSC TTP-345</span>（桌機與 Android OTG 支援 300dpi TSPL2 秒印）</strong>或下載 <span class="code">.prn</span> 檔，列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
         </ul>
       </article>
 
@@ -748,7 +748,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -766,6 +766,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.9.2</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>條碼標籤工作台手機與平板觸控全面最佳化</strong>：手機版自動將設計畫布與尺規置頂展開並支援工具列橫向滑動；補齊觸控螢幕<strong>連點兩下（Double-tap）</strong>手勢（尺規連點新增參考線、參考線連點移除、物件連點開啟完整屬性、空白處連點開啟頁面設定），並針對手指觸控加大尺規、參考線、8 點縮放控制框熱區與資料欄位清單 <span class="code">＋</span> 一鍵加入按鈕。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.9.1</span><span class="changelog-date">2026-12-23</span></div>
