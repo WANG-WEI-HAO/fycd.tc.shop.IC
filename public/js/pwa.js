@@ -1,6 +1,6 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.11.2';
-import { $, compareSemVer } from './utils.js?v=1.11.2';
+import { APP_VERSION } from './config.js?v=1.11.3';
+import { $, compareSemVer } from './utils.js?v=1.11.3';
 
 export function initPWA() {
   // PWA 安裝提示
@@ -47,6 +47,7 @@ export function initPWA() {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(regs.map(r => r.update().catch(() => {})));
       }
+      await fetch(window.location.href, { cache: 'reload' }).catch(() => {});
     } catch {}
     window.location.reload();
   };
