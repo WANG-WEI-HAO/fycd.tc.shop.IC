@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.7.0" />
+  <link rel="stylesheet" href="/css/app.css?v=1.8.0" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.7.0</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.8.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -285,6 +285,16 @@
                     <label for="credit-customer" class="small text-muted mb-1 d-block">記帳對象（姓名 / 單位）</label>
                     <input id="credit-customer" type="text" maxlength="100" class="form-control form-control-sm" placeholder="例如：王師兄、青年班" />
                   </div>
+                  <div id="order-discount-box" class="cash-calc-box mb-2">
+                    <div class="d-flex align-items-center justify-content-between" style="gap: 6px;">
+                      <label for="order-discount-input" class="small text-muted mb-0 flex-shrink-0">整單折讓</label>
+                      <div class="d-flex align-items-center" style="gap: 4px; min-width:0; flex:1; justify-content:flex-end;">
+                        <input id="order-discount-reason" type="text" maxlength="80" class="form-control form-control-sm" style="max-width: 118px; height: 28px; font-size:0.78rem;" placeholder="原因(選填)" />
+                        <input id="order-discount-input" type="number" min="0" value="" inputmode="none" data-auto-numpad="price" data-np-label="整單折讓 (NT$)" class="form-control form-control-sm text-right tabular-nums" style="max-width: 82px; height: 28px;" placeholder="$0" />
+                      </div>
+                    </div>
+                    <div id="order-discount-summary" class="small text-muted tabular-nums text-right mt-1 hidden"></div>
+                  </div>
                   <div class="d-flex justify-content-between align-items-end">
                     <div>
                       <div class="small text-muted">總金額</div>
@@ -304,7 +314,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.7.0</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.8.0</span>
           </h2>
         </div>
 
@@ -403,6 +413,18 @@
                 <div id="monthly-top-list" class="d-flex flex-column" style="gap:6px;"></div>
               </div>
 
+              <div id="trend-chart-card" class="border rounded p-3 mb-3 bg-light">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap:8px;">
+                  <h6 class="font-weight-bold mb-0">近 14 日營收趨勢與付款佔比</h6>
+                  <div class="d-flex align-items-center" style="gap:6px;">
+                    <span id="trend-summary-inline" class="small text-muted tabular-nums"></span>
+                    <button id="export-backup-btn" type="button" class="btn btn-outline-dark btn-sm">匯出完整備份 (JSON)</button>
+                  </div>
+                </div>
+                <div id="revenue-trend-svg" class="w-100" style="overflow-x:auto;"></div>
+                <div id="payment-mix-bar" class="mt-2"></div>
+              </div>
+
               <div class="row">
                 <div class="col-lg-6 mb-3 mb-lg-0">
                   <h6 class="font-weight-bold mb-2">應收未結彙總（依記帳對象）</h6>
@@ -443,6 +465,7 @@
                   </select>
                 </div>
                 <div class="d-flex flex-wrap" style="gap: 6px;">
+                  <button id="open-restock-btn" type="button" class="btn btn-outline-warning btn-sm">低庫存叫貨單</button>
                   <button id="export-products-btn" type="button" class="btn btn-outline-info btn-sm">匯出 CSV</button>
                   <button id="seed-demo-btn" type="button" class="btn btn-outline-success btn-sm">匯入資料庫</button>
                   <button id="open-add-btn" type="button" class="btn btn-primary btn-sm">+ 新增</button>
@@ -580,7 +603,11 @@
                         <input id="sup-phone" type="text" class="form-control form-control-sm" placeholder="選填" />
                       </div>
                     </div>
-                    <button type="submit" class="btn btn-primary btn-sm btn-block">+ 新增供應商</button>
+                    <input id="sup-edit-id" type="hidden" value="" />
+                    <div class="d-flex" style="gap:6px;">
+                      <button id="sup-submit-btn" type="submit" class="btn btn-primary btn-sm flex-fill">+ 新增供應商</button>
+                      <button id="sup-cancel-btn" type="button" class="btn btn-outline-secondary btn-sm hidden">取消</button>
+                    </div>
                   </form>
                   <div class="table-responsive border rounded">
                     <table class="table table-sm table-hover mb-0">
@@ -635,7 +662,29 @@
 
             <!-- 5. 盤點與庫存異動 -->
             <div id="admin-inventory" class="hidden">
-              <h6 class="font-weight-bold mb-2">庫存盤點與調整</h6>
+              <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap:8px;">
+                <h6 class="font-weight-bold mb-0">庫存盤點與調整</h6>
+                <button id="toggle-batch-stocktake-btn" type="button" class="btn btn-outline-primary btn-sm">批次實盤模式</button>
+              </div>
+              <div id="batch-stocktake-card" class="hidden border rounded p-3 mb-3 bg-light">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap:8px;">
+                  <div class="d-flex align-items-center flex-wrap" style="gap:6px;">
+                    <input id="bst-search" type="search" class="form-control form-control-sm" style="width:180px;" placeholder="篩選品名／條碼…" />
+                    <input id="bst-reason" type="text" class="form-control form-control-sm" style="width:160px;" placeholder="盤點備註（如：月底實盤）" />
+                  </div>
+                  <div class="d-flex align-items-center" style="gap:6px;">
+                    <span id="bst-diff-count" class="small text-muted tabular-nums">已修改 0 項</span>
+                    <button id="bst-clear-btn" type="button" class="btn btn-outline-secondary btn-sm">清空</button>
+                    <button id="bst-commit-btn" type="button" class="btn btn-warning btn-sm font-weight-bold" disabled>一次套用盤點</button>
+                  </div>
+                </div>
+                <div class="table-responsive border rounded bg-white" style="max-height:280px;overflow-y:auto;">
+                  <table class="table table-sm table-hover mb-0">
+                    <thead class="thead-light"><tr><th>商品</th><th class="text-right">帳面</th><th class="text-right" style="width:110px;">實盤數</th><th class="text-right">差異</th></tr></thead>
+                    <tbody id="bst-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
               <form id="adjust-form" class="bg-light border rounded p-3 mb-3">
                 <div class="form-row align-items-end">
                   <div class="col-md-4 mb-2 quick-suggest-wrap">
@@ -1070,7 +1119,77 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.7.0"></script>
+  <!-- 單品折扣彈窗 -->
+  <div id="discount-modal" class="modal-backdrop-custom hidden" role="dialog" aria-modal="true" aria-label="單品折扣設定">
+    <div class="light-card card w-100" style="max-width:380px;">
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <strong>單品折扣／改價</strong>
+        <button id="close-discount-btn" type="button" class="close text-white">&times;</button>
+      </div>
+      <div class="card-body">
+        <div id="disc-product-name" class="font-weight-bold mb-1"></div>
+        <div id="disc-orig-info" class="small text-muted mb-3 tabular-nums"></div>
+        <div class="btn-group btn-group-sm d-flex mb-3" role="group">
+          <button type="button" class="btn btn-primary disc-mode-btn" data-dmode="percent">打折 (%)</button>
+          <button type="button" class="btn btn-outline-secondary disc-mode-btn" data-dmode="amount">折價 (NT$)</button>
+          <button type="button" class="btn btn-outline-secondary disc-mode-btn" data-dmode="price">改折後價</button>
+        </div>
+        <div class="d-flex flex-wrap mb-2" style="gap:5px;" id="disc-quick-chips">
+          <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" data-dquick="90">9折</button>
+          <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" data-dquick="85">85折</button>
+          <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" data-dquick="80">8折</button>
+          <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" data-dquick="70">7折</button>
+          <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" data-dquick="50">半價</button>
+        </div>
+        <div class="form-group mb-2">
+          <label id="disc-val-label" for="disc-value" class="small text-muted mb-1">折扣百分比（例如 90 代表 9 折）</label>
+          <input id="disc-value" type="number" min="0" step="1" class="form-control tabular-nums" placeholder="例如：90" />
+        </div>
+        <div class="form-group mb-2">
+          <label for="disc-note" class="small text-muted mb-1">折扣原因（選填）</label>
+          <input id="disc-note" type="text" maxlength="60" class="form-control form-control-sm" placeholder="如：即期出清、法會優惠、會員折扣" />
+        </div>
+        <div id="disc-preview" class="alert alert-light border py-2 px-3 small mb-0 tabular-nums"></div>
+      </div>
+      <div class="card-footer bg-light d-flex justify-content-between align-items-center" style="gap:6px;">
+        <button id="disc-clear-btn" type="button" class="btn btn-outline-danger btn-sm">恢復原價</button>
+        <div class="d-flex" style="gap:6px;">
+          <button id="cancel-discount-btn" type="button" class="btn btn-outline-secondary btn-sm">取消</button>
+          <button id="apply-discount-btn" type="button" class="btn btn-primary btn-sm font-weight-bold">套用折扣</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 低庫存叫貨單彈窗 -->
+  <div id="restock-modal" class="modal-backdrop-custom hidden" role="dialog" aria-modal="true" aria-label="低庫存叫貨單">
+    <div class="light-card card w-100" style="max-width:680px;">
+      <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
+        <strong>低庫存叫貨清單</strong>
+        <button id="close-restock-btn" type="button" class="close text-dark">&times;</button>
+      </div>
+      <div class="card-body p-3" style="max-height:62dvh;overflow-y:auto;">
+        <div class="table-responsive border rounded">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="thead-light">
+              <tr><th>商品名稱</th><th>供應商</th><th class="text-right">現存 / 安全</th><th class="text-right" style="width:92px;">建議叫貨</th></tr>
+            </thead>
+            <tbody id="restock-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-footer bg-light d-flex flex-wrap justify-content-between align-items-center" style="gap:8px;">
+        <span id="restock-summary" class="small text-muted tabular-nums"></span>
+        <div class="d-flex" style="gap:6px;">
+          <button id="restock-csv-btn" type="button" class="btn btn-outline-info btn-sm">匯出 CSV</button>
+          <button id="restock-copy-btn" type="button" class="btn btn-success btn-sm font-weight-bold">複製叫貨單（傳 LINE）</button>
+          <button id="done-restock-btn" type="button" class="btn btn-outline-secondary btn-sm">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=1.8.0"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1110,6 +1229,6 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.7.0" defer></script>
+  <script src="/js/numpad.js?v=1.8.0" defer></script>
 </body>
 </html>

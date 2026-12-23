@@ -1,18 +1,18 @@
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/guide.html',
   '/manifest.json',
-  '/css/app.css?v=1.7.0',
-  '/js/app.js?v=1.7.0',
-  '/js/config.js?v=1.7.0',
-  '/js/firebase.js?v=1.7.0',
-  '/js/utils.js?v=1.7.0',
-  '/js/pwa.js?v=1.7.0',
-  '/js/router.js?v=1.7.0',
-  '/js/numpad.js?v=1.7.0',
+  '/css/app.css?v=1.8.0',
+  '/js/app.js?v=1.8.0',
+  '/js/config.js?v=1.8.0',
+  '/js/firebase.js?v=1.8.0',
+  '/js/utils.js?v=1.8.0',
+  '/js/pwa.js?v=1.8.0',
+  '/js/router.js?v=1.8.0',
+  '/js/numpad.js?v=1.8.0',
   '/icons/icon-192.png?v=3',
   '/icons/icon-512.png?v=3'
 ];

@@ -33,16 +33,19 @@ rules_version = '2';
 //
 // Collection: batches/{batchId} (進貨單)
 // Document ID: string (auto-ID or batch ID)
-// Audit trail (create/read by admin/warehouse; payment status update by admin only; delete denied)
+// Audit trail (create/read by admin/warehouse; admin-only void/reversal batch create and payment status update; delete denied)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
 //   - supplier: string (required, 0..200 chars) - supplier name
-//   - qty: number (required, > 0, <= 10000000) - quantity received
+//   - qty: number (required, > 0 for normal batch or -10000000..10000000 and != 0 for void batch, <= 10000000) - quantity received/reversed
 //   - cost: number (required, >= 0, <= 100000000) - batch unit/total cost
 //   - note: string (optional, 0..1000 chars) - optional remarks
 //   - terminalId: string (optional, 0..50 chars) - terminal code (e.g. 'POS-1', 'BACKOFFICE')
 //   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'P-20261220-001')
+//   - isVoid: bool (optional, default false) - true for admin-only red reversal/void batches
+//   - voidOf: string (optional, 0..128 chars) - original batch document ID or receipt reference
+//   - voidReason: string (optional, 0..300 chars) - reason for void/reversal batch
 //   - payStatus: string (optional, enum: ['unpaid', 'paid']) - supplier payment status
 //   - paidAt: timestamp | ISO date string (optional) - supplier payment timestamp
 //   - paidBy: string (optional, 1..128 chars) - admin UID who marked batch paid/unpaid
@@ -56,6 +59,9 @@ rules_version = '2';
 //   - payment: string (required, enum: ['現金', '轉帳', '記帳']) - payment method
 //   - total: number (required, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - sale total amount
 //   - profit: number (required, >= -100000000, <= 100000000) - net profit
+//   - subtotal: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - pre-discount subtotal
+//   - orderDiscount: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - order-level discount amount
+//   - discountReason: string (optional, 0..200 chars) - reason for order-level discount
 //   - received: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - cash received
 //   - change: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - change returned
 //   - terminalId: string (optional, 0..50 chars) - terminal code
@@ -327,19 +333,26 @@ service cloud.firestore {
       let requiredFields = ['productId', 'productName', 'supplier', 'qty', 'cost'];
       let allowedFields = [
         'productId', 'productName', 'supplier', 'qty', 'cost',
-        'note', 'terminalId', 'receiptNo', 'payStatus', 'paidAt',
-        'paidBy', 'createdAt', 'createdBy'
+        'note', 'terminalId', 'receiptNo', 'isVoid', 'voidOf', 'voidReason',
+        'payStatus', 'paidAt', 'paidBy', 'createdAt', 'createdBy'
       ];
+      let isVoidBatch = data.get('isVoid', false) == true;
       return hasRequiredFields(requiredFields) &&
         hasOnlyAllowedFields(allowedFields) &&
         isValidString(data.productId, 1, 128) &&
         isValidString(data.productName, 1, 200) &&
         isValidString(data.supplier, 0, 200) &&
-        data.qty is number && data.qty > 0 && data.qty <= 10000000 &&
+        (!('isVoid' in data) || data.isVoid is bool) &&
+        data.qty is number && (
+          (isVoidBatch && data.qty >= -10000000 && data.qty <= 10000000 && data.qty != 0) ||
+          (!isVoidBatch && data.qty > 0 && data.qty <= 10000000)
+        ) &&
         data.cost is number && data.cost >= 0 && data.cost <= 100000000 &&
         isValidOptionalString(data, 'note', 0, 1000) &&
         isValidOptionalString(data, 'terminalId', 0, 50) &&
         isValidOptionalString(data, 'receiptNo', 0, 60) &&
+        isValidOptionalString(data, 'voidOf', 0, 128) &&
+        isValidOptionalString(data, 'voidReason', 0, 300) &&
         (!('payStatus' in data) || (data.payStatus is string && data.payStatus in ['unpaid', 'paid'])) &&
         isValidOptionalTimestampOrDateString(data, 'paidAt') &&
         isValidOptionalString(data, 'paidBy', 1, 128) &&
@@ -350,10 +363,11 @@ service cloud.firestore {
     function isValidSale(data) {
       let requiredFields = ['payment', 'total', 'profit', 'items'];
       let allowedFields = [
-        'payment', 'total', 'profit', 'received', 'change',
-        'terminalId', 'cashierName', 'receiptNo', 'isVoid', 'voidOf',
-        'voidReason', 'creditCustomer', 'creditStatus', 'creditPaidAt',
-        'creditPaidBy', 'items', 'createdAt', 'createdBy'
+        'payment', 'total', 'profit', 'subtotal', 'orderDiscount',
+        'discountReason', 'received', 'change', 'terminalId', 'cashierName',
+        'receiptNo', 'isVoid', 'voidOf', 'voidReason', 'creditCustomer',
+        'creditStatus', 'creditPaidAt', 'creditPaidBy', 'items', 'createdAt',
+        'createdBy'
       ];
       let isVoidSale = data.get('isVoid', false) == true;
       return hasRequiredFields(requiredFields) &&
@@ -364,6 +378,9 @@ service cloud.firestore {
           data.total >= (isVoidSale ? -100000000 : 0) &&
           data.total <= 100000000 &&
         data.profit is number && data.profit >= -100000000 && data.profit <= 100000000 &&
+        isValidOptionalNumberRange(data, 'subtotal', isVoidSale ? -100000000 : 0, 100000000) &&
+        isValidOptionalNumberRange(data, 'orderDiscount', isVoidSale ? -100000000 : 0, 100000000) &&
+        isValidOptionalString(data, 'discountReason', 0, 200) &&
         isValidOptionalNumberRange(data, 'received', isVoidSale ? -100000000 : 0, 100000000) &&
         isValidOptionalNumberRange(data, 'change', isVoidSale ? -100000000 : 0, 100000000) &&
         isValidOptionalString(data, 'terminalId', 0, 50) &&
@@ -532,12 +549,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Stock-in batches: audit trail (admin/warehouse read and create; admin-only payment status update; delete denied).
+    // Stock-in batches: audit trail (admin/warehouse read and create normal batches;
+    // admin-only red reversal/void batch create and payment status update; delete denied).
     match /batches/{batchId} {
       allow read: if canManageStock();
-      allow create: if canManageStock() &&
-        isValidBatch(request.resource.data) &&
-        isValidCreatedBy(request.resource.data);
+      allow create: if isValidBatch(request.resource.data) &&
+        isValidCreatedBy(request.resource.data) && (
+          (request.resource.data.get('isVoid', false) == false && canManageStock()) ||
+          (request.resource.data.get('isVoid', false) == true && isAdmin())
+        );
       allow update: if isAdmin() &&
         isValidBatch(request.resource.data) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&

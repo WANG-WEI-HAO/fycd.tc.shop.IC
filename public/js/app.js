@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.7.0';
+} from './config.js?v=1.8.0';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.7.0';
+} from './firebase.js?v=1.8.0';
 import {
   $,
   fmtTime,
@@ -53,9 +53,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.7.0';
-import { initPWA } from './pwa.js?v=1.7.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.7.0';
+} from './utils.js?v=1.8.0';
+import { initPWA } from './pwa.js?v=1.8.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.8.0';
 
 let initialRoutePending = parseRoute();
 
@@ -627,6 +627,22 @@ function updateStockBadge() {
   badge.className = 'stock-badge tabular-nums ' + (p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : '');
 }
 
+function getCartItemPricing(item, p) {
+  const origPrice = Number(p?.price || 0);
+  const hasDisc = typeof item.discountPrice === 'number' && Number.isFinite(item.discountPrice) && item.discountPrice >= 0 && item.discountPrice !== origPrice;
+  const unitPrice = hasDisc ? item.discountPrice : origPrice;
+  const unitDiscount = Math.max(0, origPrice - unitPrice);
+  const lineSubtotal = Math.round(unitPrice * item.qty * 100) / 100;
+  const lineDiscount = Math.round(unitDiscount * item.qty * 100) / 100;
+  return { origPrice, unitPrice, unitDiscount, lineSubtotal, lineDiscount, hasDisc, note: item.discountNote || '' };
+}
+
+function getOrderDiscountAmount(subtotal) {
+  const raw = Number($('order-discount-input')?.value || 0);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(Math.max(0, subtotal), Math.round(raw));
+}
+
 function renderPOS() {
   const filter = $('product-filter').value.trim().toLowerCase();
   const sel = $('product-select');
@@ -649,22 +665,28 @@ function renderPOS() {
   });
 
   const ul = $('cart-items');
-  let total = 0;
+  let subtotal = 0;
+  let itemDiscTotal = 0;
   if (!cart.length) {
     ul.innerHTML = `<li class="list-group-item text-center text-muted py-5">購物車是空的</li>`;
   } else {
     ul.innerHTML = cart.map((item, idx) => {
       const p = productById.get(item.id);
       if (!p) return '';
-      const sub = Number(p.price) * item.qty;
-      total += sub;
+      const pr = getCartItemPricing(item, p);
+      subtotal += pr.lineSubtotal;
+      itemDiscTotal += pr.lineDiscount;
+      const priceLine = pr.hasDisc
+        ? `<span class="text-muted" style="text-decoration:line-through;font-size:0.75rem;">$${pr.origPrice}</span> <span class="text-danger font-weight-bold">NT$ ${pr.unitPrice}</span> × ${item.qty} = <strong>NT$ ${pr.lineSubtotal}</strong>${pr.note ? ` <span class="badge badge-danger py-0 px-1">${pr.note}</span>` : ''}`
+        : `NT$ ${pr.unitPrice} × ${item.qty} = <strong>NT$ ${pr.lineSubtotal}</strong>`;
       return `
         <li class="list-group-item d-flex justify-content-between align-items-center">
           <div style="min-width:0;flex:1;" class="mr-2">
             <div class="font-weight-bold text-truncate">${p.name}</div>
-            <div class="small text-muted tabular-nums">NT$ ${p.price} × ${item.qty} = <strong>NT$ ${sub}</strong></div>
+            <div class="small text-muted tabular-nums">${priceLine}</div>
           </div>
-          <div class="d-flex align-items-center" style="gap:4px;">
+          <div class="d-flex align-items-center flex-shrink-0" style="gap:4px;">
+            <button data-disc="${idx}" type="button" class="btn ${pr.hasDisc ? 'btn-danger' : 'btn-outline-info'} btn-sm py-0 px-2" title="單品折扣／改價">折</button>
             <button data-dec="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">−</button>
             <span class="px-1 small tabular-nums">${item.qty}</span>
             <button data-inc="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">+</button>
@@ -672,6 +694,7 @@ function renderPOS() {
           </div>
         </li>`;
     }).join('');
+    ul.querySelectorAll('[data-disc]').forEach(b => b.onclick = () => openDiscountModal(Number(b.dataset.disc)));
     ul.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => {
       const i = Number(b.dataset.dec);
       if (cart[i].qty > 1) cart[i].qty -= 1; else cart.splice(i, 1);
@@ -685,6 +708,20 @@ function renderPOS() {
       cart.splice(Number(b.dataset.rm), 1);
       renderPOS();
     });
+  }
+  const orderDiscount = cart.length ? getOrderDiscountAmount(subtotal) : 0;
+  const total = Math.max(0, Math.round((subtotal - orderDiscount) * 100) / 100);
+  const discSumEl = $('order-discount-summary');
+  if (discSumEl) {
+    if (cart.length && (orderDiscount > 0 || itemDiscTotal > 0)) {
+      const parts = [];
+      if (itemDiscTotal > 0) parts.push(`單品已折 NT$ ${itemDiscTotal.toLocaleString('zh-TW')}`);
+      if (orderDiscount > 0) parts.push(`小計 NT$ ${subtotal.toLocaleString('zh-TW')} − 整單折讓 NT$ ${orderDiscount.toLocaleString('zh-TW')}`);
+      discSumEl.textContent = parts.join(' ｜ ');
+      discSumEl.classList.remove('hidden');
+    } else {
+      discSumEl.classList.add('hidden');
+    }
   }
   const countQty = cart.reduce((s, x) => s + x.qty, 0);
   const totalStr = total.toLocaleString('zh-TW');
@@ -710,12 +747,12 @@ function renderPOS() {
       sUl.innerHTML = cart.map((item, idx) => {
         const p = productById.get(item.id);
         if (!p) return '';
-        const sub = Number(p.price) * item.qty;
+        const pr = getCartItemPricing(item, p);
         return `
           <li class="list-group-item py-2 px-2 d-flex justify-content-between align-items-center" style="gap:6px;">
             <div style="min-width:0;flex:1;">
               <div class="small font-weight-bold text-truncate">${p.name}</div>
-              <div class="text-muted tabular-nums" style="font-size:0.74rem;">NT$${p.price} × ${item.qty} = <strong>NT$${sub}</strong></div>
+              <div class="text-muted tabular-nums" style="font-size:0.74rem;">${pr.hasDisc ? `<span class="text-danger">折後NT$${pr.unitPrice}</span>` : `NT$${pr.unitPrice}`} × ${item.qty} = <strong>NT$${pr.lineSubtotal}</strong></div>
             </div>
             <div class="d-flex align-items-center flex-shrink-0" style="gap:3px;">
               <button data-sdec="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="min-height:26px;">−</button>
@@ -780,11 +817,18 @@ function showReceiptModal(rcpt) {
   if (!modal) return;
   $('rcpt-no').textContent = rcpt.receiptNo || rcpt.id?.slice(0, 8) || '—';
   $('rcpt-meta').textContent = `${fmtTime(rcpt.createdAt)} · ${rcpt.terminalId} · ${rcpt.cashierName}`;
-  $('rcpt-items').innerHTML = (rcpt.items || []).map(i => `
+  $('rcpt-items').innerHTML = (rcpt.items || []).map(i => {
+    const origP = Number(i.origPrice ?? i.price);
+    const curP = Number(i.price);
+    const hasD = origP > curP;
+    return `
     <div class="d-flex justify-content-between py-1 border-bottom">
-      <span>${i.name} × ${i.qty}</span>
-      <span class="tabular-nums font-weight-bold">NT$ ${(Number(i.price) * Number(i.qty)).toLocaleString('zh-TW')}</span>
-    </div>`).join('');
+      <span>${i.name} × ${i.qty}${hasD ? ` <small class="text-danger">(${i.discountNote || `折$${origP - curP}`})</small>` : ''}</span>
+      <span class="tabular-nums font-weight-bold">${hasD ? `<small class="text-muted mr-1" style="text-decoration:line-through;">$${origP * Number(i.qty)}</small>` : ''}NT$ ${(curP * Number(i.qty)).toLocaleString('zh-TW')}</span>
+    </div>`;
+  }).join('') + (Number(rcpt.orderDiscount || 0) > 0
+    ? `<div class="d-flex justify-content-between py-1 border-bottom text-danger small"><span>整單折讓${rcpt.discountReason ? `（${rcpt.discountReason}）` : ''}</span><span class="tabular-nums">-NT$ ${Number(rcpt.orderDiscount).toLocaleString('zh-TW')}</span></div>`
+    : '');
   $('rcpt-pay').textContent = rcpt.payment;
   $('rcpt-total').textContent = `NT$ ${Number(rcpt.total).toLocaleString('zh-TW')}`;
   const isCash = rcpt.payment === '現金';
@@ -805,12 +849,20 @@ async function checkout() {
     const cashierName = getOperatorName();
     const terminalId = activeTerminalCode || 'POS-1';
     const creditCustomer = (payment === '記帳') ? ($('credit-customer')?.value.trim() || '') : '';
+    const discountReason = ($('order-discount-reason')?.value.trim() || '').slice(0, 200);
+    const rawOrderDisc = Number($('order-discount-input')?.value || 0);
+    const reqOrderDisc = (Number.isFinite(rawOrderDisc) && rawOrderDisc > 0) ? Math.round(rawOrderDisc) : 0;
     const rawCashInput = (payment === '現金' && $('cash-received')?.value.trim()) ? Number($('cash-received').value) : null;
     if (rawCashInput !== null && !Number.isFinite(rawCashInput)) {
       showMsg('error', '實收金額格式錯誤');
       return;
     }
-    const cartSnapshot = cart.map(ci => ({ id: ci.id, qty: ci.qty }));
+    const cartSnapshot = cart.map(ci => ({
+      id: ci.id,
+      qty: ci.qty,
+      discountPrice: (typeof ci.discountPrice === 'number' && Number.isFinite(ci.discountPrice) && ci.discountPrice >= 0) ? ci.discountPrice : null,
+      discountNote: ci.discountNote ? String(ci.discountNote).slice(0, 60) : ''
+    }));
 
     const result = await runTransaction(db, async tx => {
       // 1. 先讀取所有商品與當日序號（Firestore 交易規定：所有讀取必須在寫入前）
@@ -820,19 +872,35 @@ async function checkout() {
         const pRef = doc(db, 'products', ci.id);
         const pSnap = await tx.get(pRef);
         if (!pSnap.exists()) throw new Error('購物車內有商品已被刪除，請重新確認');
-        prodSnaps.push({ ref: pRef, snap: pSnap, qty: ci.qty });
+        prodSnaps.push({ ref: pRef, snap: pSnap, qty: ci.qty, discountPrice: ci.discountPrice, discountNote: ci.discountNote });
       }
 
-      let total = 0, profit = 0;
+      let subtotal = 0, totalCost = 0;
       const items = [];
       for (const entry of prodSnaps) {
         const pd = entry.snap.data();
-        const price = Number(pd.price || 0);
+        const origPrice = Number(pd.price || 0);
         const cost = Number(pd.cost || 0);
-        total += price * entry.qty;
-        profit += (price - cost) * entry.qty;
-        items.push({ productId: entry.ref.id, name: pd.name, qty: entry.qty, price, cost });
+        const hasDisc = entry.discountPrice !== null && entry.discountPrice !== origPrice;
+        const unitPrice = hasDisc ? entry.discountPrice : origPrice;
+        const discount = Math.max(0, Math.round((origPrice - unitPrice) * 100) / 100);
+        subtotal += unitPrice * entry.qty;
+        totalCost += cost * entry.qty;
+        items.push({
+          productId: entry.ref.id,
+          name: pd.name,
+          qty: entry.qty,
+          origPrice,
+          price: unitPrice,
+          cost,
+          ...(discount > 0 ? { discount } : {}),
+          ...(hasDisc && entry.discountNote ? { discountNote: entry.discountNote } : {})
+        });
       }
+      subtotal = Math.round(subtotal * 100) / 100;
+      const orderDiscount = Math.min(subtotal, reqOrderDisc);
+      const total = Math.max(0, Math.round((subtotal - orderDiscount) * 100) / 100);
+      const profit = Math.round((total - totalCost) * 100) / 100;
 
       let received = total;
       let change = 0;
@@ -877,6 +945,9 @@ async function checkout() {
         isVoid: false,
         payment,
         ...(payment === '記帳' ? { creditCustomer, creditStatus: 'unpaid' } : {}),
+        subtotal,
+        ...(orderDiscount > 0 ? { orderDiscount } : {}),
+        ...(orderDiscount > 0 && discountReason ? { discountReason } : {}),
         total,
         profit,
         received,
@@ -894,6 +965,8 @@ async function checkout() {
     cart = [];
     if ($('cash-received')) $('cash-received').value = '';
     if ($('credit-customer')) $('credit-customer').value = '';
+    if ($('order-discount-input')) $('order-discount-input').value = '';
+    if ($('order-discount-reason')) $('order-discount-reason').value = '';
     renderPOS();
     showReceiptModal(result);
     const chgText = (result.payment === '現金' && result.change > 0) ? `，應找 NT$ ${result.change.toLocaleString('zh-TW')}` : '';
@@ -1193,6 +1266,7 @@ function renderAdmin() {
   // 1. Overview
   renderDailyClose();
   renderMonthlyAndARAP();
+  if (typeof renderTrendChart === 'function') renderTrendChart();
   const totalRev = sales.reduce((s, o) => s + Number(o.total || 0), 0);
   const totalProfit = sales.reduce((s, o) => s + Number(o.profit || 0), 0);
   const invValue = products.reduce((s, p) => s + Math.max(0, Number(p.stock || 0)) * Number(p.cost || 0), 0);
@@ -1308,21 +1382,35 @@ function renderAdmin() {
   const curBP = products.find(p => p.id === bp.value);
   if (curBP && !$('batch-cost').value) $('batch-cost').value = curBP.cost;
 
-  $('batches-tbody').innerHTML = batches.length ? batches.map(b => `
-    <tr>
+  const voidedBatches = new Set(batches.filter(b => b.isVoid && b.voidOf).map(b => b.voidOf));
+  $('batches-tbody').innerHTML = batches.length ? batches.map(b => {
+    const isVoid = b.isVoid === true;
+    const hasVoid = voidedBatches.has(b.id);
+    const qtyNum = Number(b.qty || 0);
+    const payCell = isVoid
+      ? '<span class="badge badge-danger">紅字沖銷</span>'
+      : hasVoid
+        ? '<span class="badge badge-secondary">已作廢</span>'
+        : b.payStatus === 'paid'
+          ? '<span class="badge badge-success">已付</span>'
+          : (currentUserProfile?.role === 'admin'
+            ? `<button type="button" data-paybatch="${b.id}" class="btn btn-outline-warning btn-sm py-0 px-2">未付→標記</button>`
+            : '<span class="badge badge-warning">未付</span>');
+    const voidBtn = (!isVoid && !hasVoid && currentUserProfile?.role === 'admin')
+      ? ` <button type="button" data-voidbatch="${b.id}" class="btn btn-outline-danger btn-sm py-0 px-2">作廢</button>`
+      : '';
+    return `
+    <tr class="${isVoid ? 'table-danger' : hasVoid ? 'text-muted' : ''}">
       <td class="small text-muted tabular-nums">${fmtTime(b.createdAt)}</td>
-      <td class="font-weight-bold">${b.productName}</td>
+      <td class="font-weight-bold">${b.productName}${b.receiptNo ? `<div class="small text-muted font-weight-normal">${b.receiptNo}</div>` : ''}</td>
       <td>${b.supplier}</td>
-      <td class="text-right text-success font-weight-bold tabular-nums">+${b.qty}</td>
+      <td class="text-right ${isVoid ? 'text-danger' : 'text-success'} font-weight-bold tabular-nums">${qtyNum > 0 ? '+' : ''}${qtyNum}</td>
       <td class="text-right tabular-nums">NT$${b.cost}</td>
-      <td class="text-right font-weight-bold tabular-nums">${fmtMoney(Number(b.qty) * Number(b.cost))}</td>
-      <td class="small text-muted">${b.note || '—'}</td>
-      <td class="small text-nowrap">${b.payStatus === 'paid'
-        ? '<span class="badge badge-success">已付</span>'
-        : (currentUserProfile?.role === 'admin'
-          ? `<button type="button" data-paybatch="${b.id}" class="btn btn-outline-warning btn-sm py-0 px-2">未付→標記</button>`
-          : '<span class="badge badge-warning">未付</span>')}</td>
-    </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無進貨紀錄</td></tr>`;
+      <td class="text-right font-weight-bold tabular-nums">${fmtMoney(qtyNum * Number(b.cost))}</td>
+      <td class="small text-muted">${isVoid ? (b.voidReason || '作廢沖銷') : (b.note || '—')}</td>
+      <td class="small text-nowrap">${payCell}${voidBtn}</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無進貨紀錄</td></tr>`;
   $('batches-tbody').querySelectorAll('[data-paybatch]').forEach(btn => {
     btn.onclick = async () => {
       try {
@@ -1333,6 +1421,9 @@ function renderAdmin() {
       } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); }
     };
   });
+  $('batches-tbody').querySelectorAll('[data-voidbatch]').forEach(btn => {
+    btn.onclick = () => voidBatch(btn.dataset.voidbatch);
+  });
 
   $('suppliers-tbody').innerHTML = suppliers.length ? suppliers.map(s => `
     <tr>
@@ -1340,11 +1431,26 @@ function renderAdmin() {
         <div class="font-weight-bold small">${s.name}</div>
         <div class="text-muted" style="font-size:0.75rem;">${[s.contact, s.phone].filter(Boolean).join(' · ') || '—'}</div>
       </td>
-      <td class="text-right">${currentUserProfile?.role === 'admin' ? `<button data-delsup="${s.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}</td>
+      <td class="text-right text-nowrap">
+        <button data-editsup="${s.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">編輯</button>
+        ${currentUserProfile?.role === 'admin' ? `<button data-delsup="${s.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
+      </td>
     </tr>`).join('') : `<tr><td colspan="2" class="text-center text-muted py-3 small">尚未建立供應商</td></tr>`;
+  $('suppliers-tbody').querySelectorAll('[data-editsup]').forEach(b => b.onclick = () => {
+    const s = suppliers.find(x => x.id === b.dataset.editsup);
+    if (!s) return;
+    $('sup-edit-id').value = s.id;
+    $('sup-name').value = s.name || '';
+    $('sup-contact').value = s.contact || '';
+    $('sup-phone').value = s.phone || '';
+    $('sup-submit-btn').textContent = '儲存修改';
+    $('sup-cancel-btn').classList.remove('hidden');
+    $('sup-name').focus();
+  });
   $('suppliers-tbody').querySelectorAll('[data-delsup]').forEach(b => b.onclick = async () => {
     if (!confirm('確定刪除此供應商？')) return;
     await deleteDoc(doc(db, 'suppliers', b.dataset.delsup));
+    showToast('success', '已刪除供應商');
   });
 
   // 4. Sales
@@ -2182,6 +2288,8 @@ document.addEventListener('keydown', e => {
     if ($('ai-purchase-modal')) $('ai-purchase-modal').classList.add('hidden');
     if ($('receipt-modal')) $('receipt-modal').classList.add('hidden');
     if ($('held-orders-modal')) $('held-orders-modal').classList.add('hidden');
+    if ($('discount-modal')) $('discount-modal').classList.add('hidden');
+    if ($('restock-modal')) $('restock-modal').classList.add('hidden');
     closeCameraScanner();
   }
 });
@@ -2268,20 +2376,38 @@ $('terminal-form').onsubmit = async e => {
   } catch (err) { showToast('error', '儲存機台失敗：' + (err.message || err)); }
 };
 
+function resetSupplierForm() {
+  $('supplier-form').reset();
+  if ($('sup-edit-id')) $('sup-edit-id').value = '';
+  if ($('sup-submit-btn')) $('sup-submit-btn').textContent = '+ 新增供應商';
+  if ($('sup-cancel-btn')) $('sup-cancel-btn').classList.add('hidden');
+}
+if ($('sup-cancel-btn')) $('sup-cancel-btn').onclick = resetSupplierForm;
 $('supplier-form').onsubmit = async e => {
   e.preventDefault();
   if (!currentUser) return;
+  const name = $('sup-name').value.trim();
+  const contact = $('sup-contact').value.trim();
+  const phone = $('sup-phone').value.trim();
+  if (!name) return;
+  const editId = $('sup-edit-id')?.value.trim();
   try {
-    await addDoc(collection(db, 'suppliers'), {
-      name: $('sup-name').value.trim(),
-      contact: $('sup-contact').value.trim(),
-      phone: $('sup-phone').value.trim(),
-      note: '',
-      createdAt: new Date().toISOString(),
-      createdBy: currentUser.uid
-    });
-    $('supplier-form').reset();
-  } catch (err) { showToast('error', '新增供應商失敗：' + (err.message || err)); }
+    if (editId) {
+      await updateDoc(doc(db, 'suppliers', editId), { name, contact, phone });
+      showToast('success', `已更新供應商「${name}」`);
+    } else {
+      await addDoc(collection(db, 'suppliers'), {
+        name,
+        contact,
+        phone,
+        note: '',
+        createdAt: new Date().toISOString(),
+        createdBy: currentUser.uid
+      });
+      showToast('success', `已新增供應商「${name}」`);
+    }
+    resetSupplierForm();
+  } catch (err) { showToast('error', '儲存供應商失敗：' + (err?.message || err)); }
 };
 
 $('batch-product').addEventListener('change', e => {
@@ -2429,8 +2555,14 @@ if ($('receipt-copy-btn')) $('receipt-copy-btn').onclick = async () => {
     `單號：${r.receiptNo || r.id?.slice(0,8)}`,
     `時間：${fmtTime(r.createdAt)}｜機台：${r.terminalId}`,
     '----------------',
-    ...(r.items || []).map(i => `${i.name} × ${i.qty}  NT${Number(i.price) * Number(i.qty)}`),
+    ...(r.items || []).map(i => {
+      const origP = Number(i.origPrice ?? i.price);
+      const curP = Number(i.price);
+      const discTag = origP > curP ? `（原價$${origP}，${i.discountNote || `折$${origP - curP}`}）` : '';
+      return `${i.name} × ${i.qty}${discTag}  NT$ ${(curP * Number(i.qty)).toLocaleString('zh-TW')}`;
+    }),
     '----------------',
+    ...(Number(r.orderDiscount || 0) > 0 ? [`整單折讓${r.discountReason ? `（${r.discountReason}）` : ''}：-NT$ ${Number(r.orderDiscount).toLocaleString('zh-TW')}`] : []),
     `總金額：NT$ ${Number(r.total).toLocaleString('zh-TW')}（${r.payment}）`,
     ...(r.payment === '現金' ? [`實收：NT$ ${Number(r.received).toLocaleString('zh-TW')}｜找零：NT$ ${Number(r.change).toLocaleString('zh-TW')}`] : [])
   ].join('\n');
@@ -2892,6 +3024,448 @@ if ($('ai-result-form')) {
     }
   };
 }
+
+// ---------------- v1.8.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+let discTargetIdx = -1;
+let discMode = 'percent'; // 'percent' | 'amount' | 'price'
+
+function computeDiscountUnitPrice(origPrice, mode, rawVal) {
+  const val = Number(rawVal);
+  if (!Number.isFinite(val) || val < 0) return origPrice;
+  if (mode === 'percent') return Math.max(0, Math.round(origPrice * (Math.min(100, val) / 100)));
+  if (mode === 'amount') return Math.max(0, Math.round(origPrice - val));
+  return Math.max(0, Math.round(val));
+}
+
+function updateDiscountPreview() {
+  if (discTargetIdx < 0 || !cart[discTargetIdx]) return;
+  const item = cart[discTargetIdx];
+  const p = productById.get(item.id);
+  if (!p) return;
+  const orig = Number(p.price || 0);
+  const cost = Number(p.cost || 0);
+  const rawVal = $('disc-value').value.trim();
+  const nextPrice = rawVal === '' ? orig : computeDiscountUnitPrice(orig, discMode, rawVal);
+  const diff = orig - nextPrice;
+  const estProfit = (nextPrice - cost) * item.qty;
+  $('disc-preview').innerHTML = `折後單價：<strong class="${nextPrice < orig ? 'text-danger' : 'text-dark'}">NT$ ${nextPrice}</strong>（${diff >= 0 ? `省 NT$ ${diff}` : `加價 NT$ ${-diff}`}）· 本項預估毛利：<strong class="${estProfit < 0 ? 'text-danger' : 'text-success'}">NT$ ${Math.round(estProfit)}</strong>`;
+}
+
+function setDiscountMode(mode) {
+  discMode = mode;
+  document.querySelectorAll('.disc-mode-btn').forEach(b => {
+    const act = b.dataset.dmode === mode;
+    b.className = 'btn disc-mode-btn ' + (act ? 'btn-primary' : 'btn-outline-secondary');
+  });
+  if ($('disc-quick-chips')) $('disc-quick-chips').classList.toggle('hidden', mode !== 'percent');
+  const lbl = $('disc-val-label');
+  const inp = $('disc-value');
+  if (mode === 'percent') { lbl.textContent = '折扣百分比（例如 90 代表 9 折）'; inp.placeholder = '例如：90'; }
+  else if (mode === 'amount') { lbl.textContent = '單件折價金額 (NT$)'; inp.placeholder = '例如：10'; }
+  else { lbl.textContent = '直接輸入折後單價 (NT$)'; inp.placeholder = '例如：100'; }
+  updateDiscountPreview();
+}
+
+function openDiscountModal(idx) {
+  const item = cart[idx];
+  const p = item ? productById.get(item.id) : null;
+  if (!item || !p) return;
+  discTargetIdx = idx;
+  $('disc-product-name').textContent = p.name;
+  $('disc-orig-info').textContent = `原價：NT$ ${p.price} · 成本：NT$ ${p.cost || 0} · 數量：${item.qty}`;
+  $('disc-note').value = item.discountNote || '';
+  if (typeof item.discountPrice === 'number') {
+    $('disc-value').value = String(item.discountPrice);
+    setDiscountMode('price');
+  } else {
+    $('disc-value').value = '';
+    setDiscountMode('percent');
+  }
+  $('discount-modal').classList.remove('hidden');
+  setTimeout(() => $('disc-value')?.focus(), 40);
+}
+
+if ($('close-discount-btn')) $('close-discount-btn').onclick = () => $('discount-modal').classList.add('hidden');
+if ($('cancel-discount-btn')) $('cancel-discount-btn').onclick = () => $('discount-modal').classList.add('hidden');
+document.querySelectorAll('.disc-mode-btn').forEach(b => b.onclick = () => setDiscountMode(b.dataset.dmode));
+document.querySelectorAll('[data-dquick]').forEach(b => b.onclick = () => {
+  setDiscountMode('percent');
+  $('disc-value').value = b.dataset.dquick;
+  const pct = Number(b.dataset.dquick);
+  if (!$('disc-note').value.trim()) {
+    $('disc-note').value = pct === 50 ? '半價' : `${pct % 10 === 0 ? pct / 10 : pct}折`;
+  }
+  updateDiscountPreview();
+});
+if ($('disc-value')) $('disc-value').addEventListener('input', updateDiscountPreview);
+if ($('disc-clear-btn')) $('disc-clear-btn').onclick = () => {
+  if (discTargetIdx >= 0 && cart[discTargetIdx]) {
+    delete cart[discTargetIdx].discountPrice;
+    delete cart[discTargetIdx].discountNote;
+    renderPOS();
+  }
+  $('discount-modal').classList.add('hidden');
+};
+if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
+  if (discTargetIdx < 0 || !cart[discTargetIdx]) return;
+  const item = cart[discTargetIdx];
+  const p = productById.get(item.id);
+  if (!p) return;
+  const rawVal = $('disc-value').value.trim();
+  const orig = Number(p.price || 0);
+  if (rawVal === '') {
+    delete item.discountPrice;
+    delete item.discountNote;
+  } else {
+    const nextPrice = computeDiscountUnitPrice(orig, discMode, rawVal);
+    if (nextPrice === orig) {
+      delete item.discountPrice;
+      delete item.discountNote;
+    } else {
+      item.discountPrice = nextPrice;
+      const customNote = $('disc-note').value.trim();
+      item.discountNote = customNote || (discMode === 'percent' ? `${Number(rawVal) % 10 === 0 ? Number(rawVal) / 10 : rawVal}折` : discMode === 'amount' ? `折$${orig - nextPrice}` : '特價');
+    }
+  }
+  $('discount-modal').classList.add('hidden');
+  renderPOS();
+};
+if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
+
+// ---------------- v1.8.0: 進貨單紅字作廢沖銷 ----------------
+async function voidBatch(batchId) {
+  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  const orig = batches.find(b => b.id === batchId);
+  if (!orig || orig.isVoid) return;
+  if (batches.some(b => b.isVoid && b.voidOf === batchId)) {
+    return showToast('error', '此進貨單已作廢沖銷過');
+  }
+  const reason = prompt(`確定要作廢進貨單「${orig.productName} (+${orig.qty})」並扣回庫存？\n請輸入作廢原因：`, '進貨數量誤填');
+  if (reason === null) return;
+  try {
+    const now = new Date().toISOString();
+    const opName = getOperatorName();
+    await runTransaction(db, async tx => {
+      const seqInfo = await allocateSeqTx(tx, 'P', now);
+      const pRef = doc(db, 'products', orig.productId);
+      const pSnap = await tx.get(pRef);
+      if (!pSnap.exists()) throw new Error('找不到對應商品');
+      const pd = pSnap.data();
+      const beforeStock = Number(pd.stock || 0);
+      const delta = -Math.abs(Number(orig.qty || 0));
+      const afterStock = beforeStock + delta;
+
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+      tx.set(doc(collection(db, 'batches')), {
+        productId: orig.productId,
+        productName: orig.productName,
+        supplier: orig.supplier || '未指定',
+        qty: delta,
+        cost: Number(orig.cost || 0),
+        isVoid: true,
+        voidOf: batchId,
+        voidReason: (reason.trim() || '進貨作廢沖銷').slice(0, 300),
+        receiptNo: seqInfo.receiptNo,
+        terminalId: activeTerminalCode || 'BACKOFFICE',
+        createdAt: now,
+        createdBy: currentUser.uid
+      });
+      tx.set(doc(collection(db, 'inventory_adjustments')), {
+        productId: orig.productId,
+        productName: orig.productName,
+        type: '盤點調整',
+        beforeStock,
+        delta,
+        afterStock,
+        unitCost: Number(orig.cost || 0),
+        amount: Math.round(delta * Number(orig.cost || 0)),
+        reason: `進貨單作廢沖銷：${reason.trim() || '進貨誤填'}`.slice(0, 500),
+        refNo: seqInfo.receiptNo,
+        operatorName: opName,
+        terminalId: activeTerminalCode || 'BACKOFFICE',
+        createdAt: now,
+        createdBy: currentUser.uid
+      });
+    });
+    showToast('success', '進貨單已作廢並產生紅字沖銷紀錄');
+  } catch (err) {
+    showToast('error', '作廢進貨單失敗：' + (err?.message || err));
+  }
+}
+
+// ---------------- v1.8.0: 低庫存叫貨清單 ----------------
+let restockQtyMap = new Map();
+function getLowStockItems() {
+  return products
+    .filter(p => p.active !== false && Number(p.stock || 0) <= Number(p.lowStock ?? 5))
+    .sort((a, b) => Number(a.stock || 0) - Number(b.stock || 0));
+}
+function renderRestockModal() {
+  const list = getLowStockItems();
+  const tb = $('restock-tbody');
+  if (!tb) return;
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">目前所有商品庫存充足 🎉</td></tr>';
+    $('restock-summary').textContent = '共 0 項低庫存';
+    return;
+  }
+  tb.innerHTML = list.map(p => {
+    const defQty = Math.max(1, Number(p.lowStock ?? 5) * 2 - Math.max(0, Number(p.stock || 0)));
+    const val = restockQtyMap.has(p.id) ? restockQtyMap.get(p.id) : defQty;
+    restockQtyMap.set(p.id, val);
+    return `
+      <tr>
+        <td class="font-weight-bold small">${p.name}<div class="text-muted font-weight-normal" style="font-size:0.72rem;">${p.barcode || '無條碼'}</div></td>
+        <td class="small">${p.supplier || '未指定'}</td>
+        <td class="text-right tabular-nums small"><span class="${Number(p.stock) <= 0 ? 'text-danger font-weight-bold' : 'text-warning font-weight-bold'}">${p.stock}</span> / ${p.lowStock ?? 5}</td>
+        <td class="text-right"><input type="number" min="0" data-rqty="${p.id}" value="${val}" class="form-control form-control-sm text-right tabular-nums" style="height:28px;" /></td>
+      </tr>`;
+  }).join('');
+  const totalQty = [...restockQtyMap.values()].reduce((s, n) => s + (Number(n) || 0), 0);
+  $('restock-summary').textContent = `共 ${list.length} 項低庫存，建議叫貨總數：${totalQty} 件`;
+  tb.querySelectorAll('[data-rqty]').forEach(inp => inp.addEventListener('input', () => {
+    restockQtyMap.set(inp.dataset.rqty, Math.max(0, Number(inp.value) || 0));
+    const t = list.reduce((s, p) => s + (restockQtyMap.get(p.id) || 0), 0);
+    $('restock-summary').textContent = `共 ${list.length} 項低庫存，建議叫貨總數：${t} 件`;
+  }));
+}
+if ($('open-restock-btn')) $('open-restock-btn').onclick = () => {
+  restockQtyMap = new Map();
+  renderRestockModal();
+  $('restock-modal').classList.remove('hidden');
+};
+if ($('close-restock-btn')) $('close-restock-btn').onclick = () => $('restock-modal').classList.add('hidden');
+if ($('done-restock-btn')) $('done-restock-btn').onclick = () => $('restock-modal').classList.add('hidden');
+if ($('restock-copy-btn')) $('restock-copy-btn').onclick = async () => {
+  const list = getLowStockItems().filter(p => (restockQtyMap.get(p.id) || 0) > 0);
+  if (!list.length) return showToast('error', '目前沒有需要叫貨的品項');
+  const bySup = new Map();
+  list.forEach(p => {
+    const sup = p.supplier || '未指定供應商';
+    if (!bySup.has(sup)) bySup.set(sup, []);
+    bySup.get(sup).push(p);
+  });
+  const lines = [`【崇元福利社智慧核】叫貨清單（${getTaipeiDateISO()}）`, '----------------'];
+  for (const [sup, items] of bySup.entries()) {
+    lines.push(`▸ 供應商：${sup}`);
+    items.forEach(p => lines.push(`  - ${p.name} × ${restockQtyMap.get(p.id)} 件（現存 ${p.stock}）`));
+  }
+  const text = lines.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('success', '已複製叫貨單，可直接貼到 LINE 給供應商');
+  } catch {
+    prompt('請手動複製叫貨清單：', text);
+  }
+};
+if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
+  const list = getLowStockItems();
+  if (!list.length) return showToast('error', '目前沒有低庫存品項');
+  const rows = [['供應商', '條碼', '商品名稱', '現存庫存', '安全庫存', '建議叫貨量']];
+  list.forEach(p => rows.push([p.supplier || '未指定', p.barcode || '', p.name, p.stock, p.lowStock ?? 5, restockQtyMap.get(p.id) || 0]));
+  downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
+};
+
+// ---------------- v1.8.0: 批次實盤模式 ----------------
+const batchStocktakeMap = new Map();
+function renderBatchStocktake() {
+  const tb = $('bst-tbody');
+  if (!tb) return;
+  const q = ($('bst-search')?.value || '').trim().toLowerCase();
+  const list = (q ? products.filter(p => (p.name || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q)) : products).slice(0, 80);
+  tb.innerHTML = list.map(p => {
+    const hasVal = batchStocktakeMap.has(p.id);
+    const val = hasVal ? batchStocktakeMap.get(p.id) : '';
+    const diff = hasVal ? Number(val) - Number(p.stock || 0) : null;
+    const diffHtml = diff === null ? '—' : `<span class="${diff > 0 ? 'text-success' : diff < 0 ? 'text-danger' : 'text-muted'} font-weight-bold">${diff > 0 ? '+' : ''}${diff}</span>`;
+    return `
+      <tr>
+        <td class="small"><strong>${p.name}</strong><div class="text-muted" style="font-size:0.72rem;">${p.barcode || '無條碼'}</div></td>
+        <td class="text-right small tabular-nums">${p.stock}</td>
+        <td class="text-right"><input type="number" data-bst="${p.id}" value="${val}" placeholder="填實盤" class="form-control form-control-sm text-right tabular-nums" style="height:26px;" /></td>
+        <td class="text-right small tabular-nums">${diffHtml}</td>
+      </tr>`;
+  }).join('') || '<tr><td colspan="4" class="text-center text-muted py-3 small">查無符合商品</td></tr>';
+  const changedCount = [...batchStocktakeMap.entries()].filter(([pid, v]) => {
+    const prod = productById.get(pid);
+    return prod && Number(v) !== Number(prod.stock || 0);
+  }).length;
+  $('bst-diff-count').textContent = `已修改 ${changedCount} 項`;
+  $('bst-commit-btn').disabled = changedCount === 0;
+  tb.querySelectorAll('[data-bst]').forEach(inp => inp.addEventListener('input', () => {
+    const pid = inp.dataset.bst;
+    if (inp.value.trim() === '') batchStocktakeMap.delete(pid);
+    else batchStocktakeMap.set(pid, Number(inp.value));
+    const count = [...batchStocktakeMap.entries()].filter(([id, v]) => {
+      const prod = productById.get(id);
+      return prod && Number(v) !== Number(prod.stock || 0);
+    }).length;
+    $('bst-diff-count').textContent = `已修改 ${count} 項`;
+    $('bst-commit-btn').disabled = count === 0;
+    const row = inp.closest('tr');
+    const prod = productById.get(pid);
+    if (row && prod) {
+      const d = inp.value.trim() === '' ? null : Number(inp.value) - Number(prod.stock || 0);
+      row.cells[3].innerHTML = d === null ? '—' : `<span class="${d > 0 ? 'text-success' : d < 0 ? 'text-danger' : 'text-muted'} font-weight-bold">${d > 0 ? '+' : ''}${d}</span>`;
+    }
+  }));
+}
+if ($('toggle-batch-stocktake-btn')) $('toggle-batch-stocktake-btn').onclick = () => {
+  const card = $('batch-stocktake-card');
+  const open = card.classList.toggle('hidden') === false;
+  $('toggle-batch-stocktake-btn').textContent = open ? '收合批次實盤' : '批次實盤模式';
+  if (open) renderBatchStocktake();
+};
+if ($('bst-search')) $('bst-search').addEventListener('input', debounce(renderBatchStocktake, 120));
+if ($('bst-clear-btn')) $('bst-clear-btn').onclick = () => { batchStocktakeMap.clear(); renderBatchStocktake(); };
+if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
+  const targets = [...batchStocktakeMap.entries()].filter(([pid, v]) => {
+    const p = productById.get(pid);
+    return p && Number.isFinite(Number(v)) && Number(v) !== Number(p.stock || 0);
+  });
+  if (!targets.length) return;
+  if (!confirm(`確定一次套用 ${targets.length} 項商品的實盤調整？`)) return;
+  const btn = $('bst-commit-btn');
+  btn.disabled = true;
+  try {
+    const now = new Date().toISOString();
+    const reason = ($('bst-reason')?.value.trim() || '批次實盤調整').slice(0, 300);
+    const opName = getOperatorName();
+    await runTransaction(db, async tx => {
+      const snaps = [];
+      for (const [pid, actual] of targets) {
+        const ref = doc(db, 'products', pid);
+        const snap = await tx.get(ref);
+        if (snap.exists()) snaps.push({ ref, snap, actual: Number(actual) });
+      }
+      for (const entry of snaps) {
+        const pd = entry.snap.data();
+        const beforeStock = Number(pd.stock || 0);
+        const delta = entry.actual - beforeStock;
+        if (delta === 0) continue;
+        const unitCost = Number(pd.cost || 0);
+        tx.update(entry.ref, { stock: entry.actual, updatedAt: now, updatedBy: currentUser.uid });
+        tx.set(doc(collection(db, 'inventory_adjustments')), {
+          productId: entry.ref.id,
+          productName: pd.name,
+          type: '盤點調整',
+          beforeStock,
+          delta,
+          afterStock: entry.actual,
+          unitCost,
+          amount: Math.round(delta * unitCost),
+          reason,
+          operatorName: opName,
+          terminalId: activeTerminalCode || 'BACKOFFICE',
+          createdAt: now,
+          createdBy: currentUser.uid
+        });
+      }
+    });
+    batchStocktakeMap.clear();
+    if ($('bst-reason')) $('bst-reason').value = '';
+    renderBatchStocktake();
+    showToast('success', `已完成 ${targets.length} 項批次實盤調整`);
+  } catch (err) {
+    showToast('error', '批次實盤失敗：' + (err?.message || err));
+  } finally {
+    btn.disabled = batchStocktakeMap.size === 0;
+  }
+};
+
+// ---------------- v1.8.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+function renderTrendChart() {
+  const wrap = $('revenue-trend-svg');
+  const mixEl = $('payment-mix-bar');
+  const sumEl = $('trend-summary-inline');
+  if (!wrap) return;
+  const days = [];
+  const now = new Date();
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 86400 * 1000);
+    const key = getTaipeiDateISO(d.toISOString());
+    days.push({ key, label: key.slice(5).replace('-', '/'), rev: 0 });
+  }
+  const dayMap = new Map(days.map(d => [d.key, d]));
+  let cashSum = 0, transferSum = 0, creditSum = 0;
+  sales.forEach(s => {
+    const amt = Number(s.total || 0);
+    const dk = getTaipeiDateISO(s.createdAt);
+    const slot = dayMap.get(dk);
+    if (slot) slot.rev += amt;
+    if (s.payment === '現金') cashSum += amt;
+    else if (s.payment === '轉帳') transferSum += amt;
+    else if (s.payment === '記帳') creditSum += amt;
+  });
+  const total14 = days.reduce((s, d) => s + d.rev, 0);
+  const maxRev = Math.max(100, ...days.map(d => d.rev));
+  if (sumEl) sumEl.textContent = `14 日淨額：${fmtMoney(total14)}`;
+
+  const W = 700, H = 148, padL = 10, padR = 10, padT = 18, padB = 26;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const bw = innerW / days.length;
+  const bars = days.map((d, idx) => {
+    const h = Math.max(d.rev > 0 ? 4 : 1, (Math.max(0, d.rev) / maxRev) * innerH);
+    const x = padL + idx * bw + bw * 0.18;
+    const y = padT + innerH - h;
+    const w = bw * 0.64;
+    return `
+      <g>
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${d.rev > 0 ? 'url(#revGrad)' : '#e2e8f0'}">
+          <title>${d.key}: ${fmtMoney(d.rev)}</title>
+        </rect>
+        ${d.rev > 0 ? `<text x="${(x + w / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="#334155">${d.rev >= 1000 ? `${(d.rev / 1000).toFixed(1)}k` : d.rev}</text>` : ''}
+        <text x="${(x + w / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9.5" fill="#64748b">${d.label}</text>
+      </g>`;
+  }).join('');
+  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:460px;height:auto;display:block;">
+    <defs><linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs>
+    <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="#cbd5e1" stroke-width="1"/>
+    ${bars}
+  </svg>`;
+
+  if (mixEl) {
+    const payTot = Math.max(1, cashSum + transferSum + creditSum);
+    const pc = Math.max(0, Math.round((cashSum / payTot) * 100));
+    const pt = Math.max(0, Math.round((transferSum / payTot) * 100));
+    const pk = Math.max(0, 100 - pc - pt);
+    mixEl.innerHTML = `
+      <div class="d-flex rounded overflow-hidden" style="height:8px;background:#e2e8f0;">
+        <div style="width:${pc}%;background:#10b981;" title="現金 ${pc}%"></div>
+        <div style="width:${pt}%;background:#0ea5e9;" title="轉帳 ${pt}%"></div>
+        <div style="width:${pk}%;background:#f59e0b;" title="記帳 ${pk}%"></div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-between small text-muted mt-1 tabular-nums" style="gap:8px;">
+        <span><span style="color:#10b981;">●</span> 現金 ${fmtMoney(cashSum)}（${pc}%）</span>
+        <span><span style="color:#0ea5e9;">●</span> 轉帳 ${fmtMoney(transferSum)}（${pt}%）</span>
+        <span><span style="color:#f59e0b;">●</span> 記帳 ${fmtMoney(creditSum)}（${pk}%）</span>
+      </div>`;
+  }
+}
+
+if ($('export-backup-btn')) $('export-backup-btn').onclick = () => {
+  const payload = {
+    app: '崇元福利社智慧核',
+    appVersion: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    products,
+    suppliers,
+    batches,
+    sales,
+    adjustments,
+    terminals,
+    dailyCloses: [...dailyCloses.entries()].map(([k, v]) => ({ id: k, ...v }))
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fycd-backup-${getTaipeiDateISO()}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('success', '已匯出完整 JSON 備份檔');
+};
 
 // 初始化 PWA 安裝與版本自動更新偵測
 initPWA({ isCartEmpty: () => !Array.isArray(cart) || cart.length === 0 });
