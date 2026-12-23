@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.2';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.3';
 import {
   auth,
   db,
@@ -14,17 +14,17 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.2';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.2';
-import { parseBtwFile } from './btw-parser.js?v=1.9.2';
+} from '../firebase.js?v=1.9.3';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.3';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.3';
+import { parseBtwFile } from './btw-parser.js?v=1.9.3';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.2';
+} from './tspl-webusb.js?v=1.9.3';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -389,10 +389,36 @@ function renderRulers() {
   leftR.innerHTML = leftHtml;
 }
 
+function getGuideStageOrigin() {
+  const mount = $('bt-guides-mount');
+  const stage = $('bt-label-stage');
+  if (!mount || !stage) return { ox: 0, oy: 0 };
+  const mr = mount.getBoundingClientRect();
+  const sr = stage.getBoundingClientRect();
+  return {
+    ox: sr.width > 0 ? (sr.left - mr.left) : 32,
+    oy: sr.height > 0 ? (sr.top - mr.top) : 34
+  };
+}
+
+function syncGuidesPosition() {
+  const mount = $('bt-guides-mount');
+  if (!mount) return;
+  const ppm = pxPerMm();
+  const { ox, oy } = getGuideStageOrigin();
+  mount.querySelectorAll('.bt-guide-x[data-mm]').forEach(el => {
+    el.style.left = `${ox + Number(el.dataset.mm) * ppm}px`;
+  });
+  mount.querySelectorAll('.bt-guide-y[data-mm]').forEach(el => {
+    el.style.top = `${oy + Number(el.dataset.mm) * ppm}px`;
+  });
+}
+
 function renderGuides() {
   const mount = $('bt-guides-mount');
   if (!mount) return;
   const ppm = pxPerMm();
+  const { ox, oy } = getGuideStageOrigin();
   const { guidesX, guidesY } = ensureGuides();
   mount.innerHTML = '';
 
@@ -406,7 +432,8 @@ function renderGuides() {
   guidesX.forEach((gx, idx) => {
     const el = document.createElement('div');
     el.className = 'bt-guide-x';
-    el.style.left = `${gx * ppm}px`;
+    el.dataset.mm = String(gx);
+    el.style.left = `${ox + gx * ppm}px`;
     el.title = `垂直參考線 X = ${gx.toFixed(1)} mm（拖曳移動 · 點兩下或拖回左側尺規移除）`;
     el.innerHTML = `<span class="bt-guide-badge">X ${gx.toFixed(1)}</span>`;
     attachExistingGuideInteractions(el, 'x', idx);
@@ -416,7 +443,8 @@ function renderGuides() {
   guidesY.forEach((gy, idx) => {
     const el = document.createElement('div');
     el.className = 'bt-guide-y';
-    el.style.top = `${gy * ppm}px`;
+    el.dataset.mm = String(gy);
+    el.style.top = `${oy + gy * ppm}px`;
     el.title = `水平參考線 Y = ${gy.toFixed(1)} mm（拖曳移動 · 點兩下或拖回上方尺規移除）`;
     el.innerHTML = `<span class="bt-guide-badge">Y ${gy.toFixed(1)}</span>`;
     attachExistingGuideInteractions(el, 'y', idx);
@@ -433,6 +461,7 @@ function attachExistingGuideInteractions(el, axis, idx) {
     const stageRect = $('bt-label-stage').getBoundingClientRect();
     const topRect = $('bt-ruler-top').getBoundingClientRect();
     const leftRect = $('bt-ruler-left').getBoundingClientRect();
+    const { ox, oy } = getGuideStageOrigin();
     const tip = $('bt-snap-tooltip');
     const badge = el.querySelector('.bt-guide-badge');
     const arr = axis === 'x' ? template.page.guidesX : template.page.guidesY;
@@ -449,14 +478,16 @@ function attachExistingGuideInteractions(el, axis, idx) {
       if (axis === 'x') {
         willRemove = ev.clientX <= leftRect.right + 2;
         curVal = Number(roundMm((ev.clientX - stageRect.left) / ppm, step).toFixed(1));
-        el.style.left = `${curVal * ppm}px`;
+        el.dataset.mm = String(curVal);
+        el.style.left = `${ox + curVal * ppm}px`;
         el.style.opacity = willRemove ? '0.35' : '1';
         if (badge) badge.textContent = willRemove ? '✕ 移除' : `X ${curVal.toFixed(1)}`;
         tip.textContent = willRemove ? '放開滑鼠以移除此垂直參考線' : `垂直參考線 X: ${curVal.toFixed(1)} mm（拖回左側尺規移除）`;
       } else {
         willRemove = ev.clientY <= topRect.bottom + 2;
         curVal = Number(roundMm((ev.clientY - stageRect.top) / ppm, step).toFixed(1));
-        el.style.top = `${curVal * ppm}px`;
+        el.dataset.mm = String(curVal);
+        el.style.top = `${oy + curVal * ppm}px`;
         el.style.opacity = willRemove ? '0.35' : '1';
         if (badge) badge.textContent = willRemove ? '✕ 移除' : `Y ${curVal.toFixed(1)}`;
         tip.textContent = willRemove ? '放開滑鼠以移除此水平參考線' : `水平參考線 Y: ${curVal.toFixed(1)} mm（拖回上方尺規移除）`;
@@ -1877,7 +1908,7 @@ document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
   $('view-design').classList.toggle('hidden', activeView !== 'design');
   $('view-form').classList.toggle('hidden', activeView !== 'form');
   $('view-preview').classList.toggle('hidden', activeView !== 'preview');
-  if (activeView === 'design') renderRulers();
+  if (activeView === 'design') { renderRulers(); syncGuidesPosition(); }
   if (activeView === 'form') renderDataEntryForm();
   if (activeView === 'preview') renderBackingPreviewView();
 });
@@ -1959,6 +1990,7 @@ function startNewGuideDrag(e, source) {
   const stageRect = stage.getBoundingClientRect();
   const topRect = topR.getBoundingClientRect();
   const leftRect = leftR.getBoundingClientRect();
+  const { ox, oy } = getGuideStageOrigin();
   const tip = $('bt-snap-tooltip');
 
   let previewEl = null;
@@ -2000,14 +2032,14 @@ function startNewGuideDrag(e, source) {
     if (axis === 'x') {
       canceled = source !== 'top-ruler' && ev.clientX <= leftRect.right;
       curVal = Number(roundMm((ev.clientX - stageRect.left) / ppm, step).toFixed(1));
-      previewEl.style.left = `${curVal * ppm}px`;
+      previewEl.style.left = `${ox + curVal * ppm}px`;
       previewEl.style.opacity = canceled ? '0.35' : '1';
       if (badge) badge.textContent = canceled ? '✕ 取消' : `X ${curVal.toFixed(1)}`;
       tip.textContent = canceled ? '放開以取消建立參考線' : `新增垂直參考線 X: ${curVal.toFixed(1)} mm`;
     } else {
       canceled = source !== 'left-ruler' && ev.clientY <= topRect.bottom;
       curVal = Number(roundMm((ev.clientY - stageRect.top) / ppm, step).toFixed(1));
-      previewEl.style.top = `${curVal * ppm}px`;
+      previewEl.style.top = `${oy + curVal * ppm}px`;
       previewEl.style.opacity = canceled ? '0.35' : '1';
       if (badge) badge.textContent = canceled ? '✕ 取消' : `Y ${curVal.toFixed(1)}`;
       tip.textContent = canceled ? '放開以取消建立參考線' : `新增水平參考線 Y: ${curVal.toFixed(1)} mm`;
@@ -2078,7 +2110,7 @@ $('bt-ruler-left').addEventListener('pointerdown', e => {
   startNewGuideDrag(e, 'left-ruler');
 });
 
-// 3) 尺規游標即時紅線追蹤 & 捲動/視窗縮放同步尺規 0 mm 原點
+// 3) 尺規游標即時紅線追蹤 & 捲動/視窗縮放同步尺規與全幅參考線
 $('view-design').addEventListener('pointermove', e => {
   const topR = $('bt-ruler-top');
   const leftR = $('bt-ruler-left');
@@ -2101,8 +2133,19 @@ $('view-design').addEventListener('pointerleave', () => {
   $('bt-ruler-hair-x')?.classList.add('hidden');
   $('bt-ruler-hair-y')?.classList.add('hidden');
 });
-$('bt-canvas-scroll')?.addEventListener('scroll', renderRulers, { passive: true });
-window.addEventListener('resize', () => { if (activeView === 'design') renderRulers(); });
+$('bt-guides-mount')?.addEventListener('wheel', e => {
+  $('bt-canvas-scroll')?.scrollBy(e.deltaX, e.deltaY);
+}, { passive: true });
+$('bt-canvas-scroll')?.addEventListener('scroll', () => {
+  renderRulers();
+  syncGuidesPosition();
+}, { passive: true });
+window.addEventListener('resize', () => {
+  if (activeView === 'design') {
+    renderRulers();
+    syncGuidesPosition();
+  }
+});
 
 // 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊（含觸控連點兩下）空白開啟頁面設定
 const isCanvasBlankTarget = t =>

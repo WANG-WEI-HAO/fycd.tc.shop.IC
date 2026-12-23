@@ -240,6 +240,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   position: relative;
 }
 .bt-design-shell {
+  --bt-ruler-w: 24px;
+  --bt-ruler-h: 22px;
   flex: 1;
   min-height: 0;
   position: relative;
@@ -249,8 +251,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   position: absolute;
   top: 0;
   left: 0;
-  width: 24px;
-  height: 22px;
+  width: var(--bt-ruler-w);
+  height: var(--bt-ruler-h);
   background: #e2e8f0;
   border-right: 1px solid #94a3b8;
   border-bottom: 1px solid #94a3b8;
@@ -268,9 +270,9 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .bt-ruler-top {
   position: absolute;
   top: 0;
-  left: 24px;
+  left: var(--bt-ruler-w);
   right: 0;
-  height: 22px;
+  height: var(--bt-ruler-h);
   background: #f8fafc;
   border-bottom: 1px solid #94a3b8;
   z-index: 16;
@@ -284,9 +286,9 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .bt-ruler-top:hover { background: #f0f9ff; }
 .bt-ruler-left {
   position: absolute;
-  top: 22px;
+  top: var(--bt-ruler-h);
   left: 0;
-  width: 24px;
+  width: var(--bt-ruler-w);
   bottom: 0;
   background: #f8fafc;
   border-right: 1px solid #94a3b8;
@@ -337,8 +339,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
 }
 .bt-canvas-viewport {
   position: absolute;
-  top: 22px;
-  left: 24px;
+  top: var(--bt-ruler-h);
+  left: var(--bt-ruler-w);
   right: 0;
   bottom: 0;
   overflow: auto;
@@ -396,12 +398,16 @@ input, select, textarea { font-family: inherit; user-select: text; }
   z-index: 1;
 }
 
-/* 尺規參考線 (CAD Guide Lines) */
+/* 全幅尺規參考線：橫跨整個中央設計工作區 (Full-Viewport CAD Guide Lines) */
 .bt-guides-mount {
   position: absolute;
-  inset: 0;
+  top: var(--bt-ruler-h);
+  left: var(--bt-ruler-w);
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
   pointer-events: none;
-  z-index: 26;
+  z-index: 15;
 }
 .bt-guide-x,
 .bt-guide-y {
@@ -411,15 +417,15 @@ input, select, textarea { font-family: inherit; user-select: text; }
   user-select: none;
 }
 .bt-guide-x {
-  top: -22px;
-  bottom: -22px;
+  top: 0;
+  bottom: 0;
   width: 9px;
   margin-left: -4px;
   cursor: ew-resize;
 }
 .bt-guide-y {
-  left: -22px;
-  right: -22px;
+  left: 0;
+  right: 0;
   height: 9px;
   margin-top: -4px;
   cursor: ns-resize;
@@ -428,22 +434,21 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .bt-guide-y::before {
   content: "";
   position: absolute;
-  background: #06b6d4;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45);
 }
 .bt-guide-x::before {
   left: 4px;
   top: 0;
   bottom: 0;
   width: 1px;
-  background: repeating-linear-gradient(to bottom, #0891b2 0 5px, rgba(6, 182, 212, 0.25) 5px 8px);
+  background: repeating-linear-gradient(to bottom, #06b6d4 0 6px, rgba(6, 182, 212, 0.35) 6px 9px);
 }
 .bt-guide-y::before {
   top: 4px;
   left: 0;
   right: 0;
   height: 1px;
-  background: repeating-linear-gradient(to right, #0891b2 0 5px, rgba(6, 182, 212, 0.25) 5px 8px);
+  background: repeating-linear-gradient(to right, #06b6d4 0 6px, rgba(6, 182, 212, 0.35) 6px 9px);
 }
 .bt-guide-x:hover::before,
 .bt-guide-x.active::before {
@@ -462,21 +467,21 @@ input, select, textarea { font-family: inherit; user-select: text; }
   font-size: 9.5px;
   font-weight: 700;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border-radius: 3px;
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
   opacity: 0.92;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 .bt-guide-x .bt-guide-badge {
-  top: 0;
+  top: 4px;
   left: 7px;
 }
 .bt-guide-y .bt-guide-badge {
-  left: 0;
-  top: -14px;
+  left: 4px;
+  top: 7px;
 }
 .bt-guide-x:hover .bt-guide-badge,
 .bt-guide-x.active .bt-guide-badge,
@@ -773,10 +778,10 @@ input, select, textarea { font-family: inherit; user-select: text; }
   .bt-main { grid-template-columns: 200px minmax(0, 1fr) 250px; }
 }
 @media (pointer: coarse) {
-  .bt-ruler-corner { width: 28px; height: 28px; font-size: 9.5px; }
-  .bt-ruler-top { left: 28px; height: 28px; font-size: 10px; }
-  .bt-ruler-left { top: 28px; width: 28px; font-size: 9.5px; }
-  .bt-canvas-viewport { top: 28px; left: 28px; }
+  .bt-design-shell { --bt-ruler-w: 28px; --bt-ruler-h: 28px; }
+  .bt-ruler-corner { font-size: 9.5px; }
+  .bt-ruler-top { font-size: 10px; }
+  .bt-ruler-left { font-size: 9.5px; }
   .bt-guide-x { width: 18px; margin-left: -9px; }
   .bt-guide-x::before { left: 8px; }
   .bt-guide-y { height: 18px; margin-top: -9px; }
