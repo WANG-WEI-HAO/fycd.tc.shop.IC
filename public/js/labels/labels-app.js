@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.0';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.1';
 import {
   auth,
   db,
@@ -14,17 +14,17 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.0';
-import { parseBtwFile } from './btw-parser.js?v=1.9.0';
+} from '../firebase.js?v=1.9.1';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.1';
+import { parseBtwFile } from './btw-parser.js?v=1.9.1';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.0';
+} from './tspl-webusb.js?v=1.9.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -290,36 +290,188 @@ export function resolveObjectValue(obj, record, serialIdx = 0) {
   }).join('');
 }
 
-// ---------------- 尺規與畫布渲染 (Region 3) ----------------
+// ---------------- 尺規、參考線與畫布渲染 (Region 3) ----------------
+function roundMm(val, step = 0.1) {
+  return Math.round(val / step) * step;
+}
+
+function ensureGuides() {
+  if (!template.page) template.page = {};
+  if (!Array.isArray(template.page.guidesX)) template.page.guidesX = [];
+  if (!Array.isArray(template.page.guidesY)) template.page.guidesY = [];
+  template.page.guidesX = [...new Set(template.page.guidesX.map(v => Number(Number(v).toFixed(1))).filter(Number.isFinite))].sort((a, b) => a - b);
+  template.page.guidesY = [...new Set(template.page.guidesY.map(v => Number(Number(v).toFixed(1))).filter(Number.isFinite))].sort((a, b) => a - b);
+  return { guidesX: template.page.guidesX, guidesY: template.page.guidesY };
+}
+
 function renderRulers() {
   const ppm = pxPerMm();
   const topR = $('bt-ruler-top');
   const leftR = $('bt-ruler-left');
-  if (!topR || !leftR) return;
-  const maxW = Math.max(120, Math.ceil(Number(template.page.pageWidth) + 20));
-  const maxH = Math.max(80, Math.ceil(Number(template.page.pageHeight) + 20));
+  const stage = $('bt-label-stage');
+  if (!topR || !leftR || !stage) return;
+
+  const topRect = topR.getBoundingClientRect();
+  const leftRect = leftR.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+
+  // 以單張標籤左上角 (0, 0) 為尺規 0 mm 原點，捲動與縮放皆 1:1 對齊
+  const originX = stageRect.width > 0 ? (stageRect.left - topRect.left) : 32;
+  const originY = stageRect.height > 0 ? (stageRect.top - leftRect.top) : 34;
+
+  const minMmX = Math.floor(-originX / ppm) - 1;
+  const maxMmX = Math.ceil(((topRect.width || 900) - originX) / ppm) + 1;
+  const minMmY = Math.floor(-originY / ppm) - 1;
+  const maxMmY = Math.ceil(((leftRect.height || 640) - originY) / ppm) + 1;
+
+  const { guidesX, guidesY } = ensureGuides();
 
   let topHtml = '';
-  for (let mm = 0; mm <= maxW; mm += 1) {
-    const x = Math.round(mm * ppm);
+  for (let mm = minMmX; mm <= maxMmX; mm += 1) {
+    const x = Math.round(originX + mm * ppm);
     const is10 = mm % 10 === 0;
     const is5 = mm % 5 === 0;
     const h = is10 ? 12 : is5 ? 8 : 4;
-    topHtml += `<div style="position:absolute;left:${x}px;bottom:0;width:1px;height:${h}px;background:#64748b;"></div>`;
-    if (is10) topHtml += `<span style="position:absolute;left:${x + 2}px;top:1px;">${mm}</span>`;
+    const col = mm === 0 ? '#0284c7' : '#64748b';
+    topHtml += `<div style="position:absolute;left:${x}px;bottom:0;width:1px;height:${h}px;background:${col};pointer-events:none;"></div>`;
+    if (is10) topHtml += `<span style="position:absolute;left:${x + 2}px;top:1px;pointer-events:none;${mm === 0 ? 'color:#0284c7;font-weight:700;' : ''}">${mm}</span>`;
   }
+  for (const gx of guidesX) {
+    const x = Math.round(originX + gx * ppm);
+    topHtml += `<div class="bt-ruler-guide-tick-x" style="left:${x}px;"></div>`;
+  }
+  topHtml += `<div id="bt-ruler-hair-x" class="bt-ruler-hair-x hidden"></div>`;
   topR.innerHTML = topHtml;
 
   let leftHtml = '';
-  for (let mm = 0; mm <= maxH; mm += 1) {
-    const y = Math.round(mm * ppm);
+  for (let mm = minMmY; mm <= maxMmY; mm += 1) {
+    const y = Math.round(originY + mm * ppm);
     const is10 = mm % 10 === 0;
     const is5 = mm % 5 === 0;
     const w = is10 ? 12 : is5 ? 8 : 4;
-    leftHtml += `<div style="position:absolute;top:${y}px;right:0;height:1px;width:${w}px;background:#64748b;"></div>`;
-    if (is10) leftHtml += `<span style="position:absolute;top:${y + 1}px;left:1px;">${mm}</span>`;
+    const col = mm === 0 ? '#0284c7' : '#64748b';
+    leftHtml += `<div style="position:absolute;top:${y}px;right:0;height:1px;width:${w}px;background:${col};pointer-events:none;"></div>`;
+    if (is10) leftHtml += `<span style="position:absolute;top:${y + 1}px;left:1px;pointer-events:none;${mm === 0 ? 'color:#0284c7;font-weight:700;' : ''}">${mm}</span>`;
   }
+  for (const gy of guidesY) {
+    const y = Math.round(originY + gy * ppm);
+    leftHtml += `<div class="bt-ruler-guide-tick-y" style="top:${y}px;"></div>`;
+  }
+  leftHtml += `<div id="bt-ruler-hair-y" class="bt-ruler-hair-y hidden"></div>`;
   leftR.innerHTML = leftHtml;
+}
+
+function renderGuides() {
+  const mount = $('bt-guides-mount');
+  if (!mount) return;
+  const ppm = pxPerMm();
+  const { guidesX, guidesY } = ensureGuides();
+  mount.innerHTML = '';
+
+  const totalGuides = guidesX.length + guidesY.length;
+  const clearBtn = $('tb-clear-guides');
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', totalGuides === 0);
+    if (totalGuides > 0) clearBtn.textContent = `📏 清除參考線 (${totalGuides})`;
+  }
+
+  guidesX.forEach((gx, idx) => {
+    const el = document.createElement('div');
+    el.className = 'bt-guide-x';
+    el.style.left = `${gx * ppm}px`;
+    el.title = `垂直參考線 X = ${gx.toFixed(1)} mm（拖曳移動 · 點兩下或拖回左側尺規移除）`;
+    el.innerHTML = `<span class="bt-guide-badge">X ${gx.toFixed(1)}</span>`;
+    attachExistingGuideInteractions(el, 'x', idx);
+    mount.appendChild(el);
+  });
+
+  guidesY.forEach((gy, idx) => {
+    const el = document.createElement('div');
+    el.className = 'bt-guide-y';
+    el.style.top = `${gy * ppm}px`;
+    el.title = `水平參考線 Y = ${gy.toFixed(1)} mm（拖曳移動 · 點兩下或拖回上方尺規移除）`;
+    el.innerHTML = `<span class="bt-guide-badge">Y ${gy.toFixed(1)}</span>`;
+    attachExistingGuideInteractions(el, 'y', idx);
+    mount.appendChild(el);
+  });
+}
+
+function attachExistingGuideInteractions(el, axis, idx) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ppm = pxPerMm();
+    const stageRect = $('bt-label-stage').getBoundingClientRect();
+    const topRect = $('bt-ruler-top').getBoundingClientRect();
+    const leftRect = $('bt-ruler-left').getBoundingClientRect();
+    const tip = $('bt-snap-tooltip');
+    const badge = el.querySelector('.bt-guide-badge');
+    const arr = axis === 'x' ? template.page.guidesX : template.page.guidesY;
+    let curVal = arr[idx];
+    let moved = false;
+    let undoSaved = false;
+    let willRemove = false;
+    el.classList.add('active');
+
+    const onMove = ev => {
+      if (!undoSaved) { pushUndo(); undoSaved = true; }
+      moved = true;
+      const step = ev.shiftKey ? 0.5 : 0.1;
+      if (axis === 'x') {
+        willRemove = ev.clientX <= leftRect.right + 2;
+        curVal = Number(roundMm((ev.clientX - stageRect.left) / ppm, step).toFixed(1));
+        el.style.left = `${curVal * ppm}px`;
+        el.style.opacity = willRemove ? '0.35' : '1';
+        if (badge) badge.textContent = willRemove ? '✕ 移除' : `X ${curVal.toFixed(1)}`;
+        tip.textContent = willRemove ? '放開滑鼠以移除此垂直參考線' : `垂直參考線 X: ${curVal.toFixed(1)} mm（拖回左側尺規移除）`;
+      } else {
+        willRemove = ev.clientY <= topRect.bottom + 2;
+        curVal = Number(roundMm((ev.clientY - stageRect.top) / ppm, step).toFixed(1));
+        el.style.top = `${curVal * ppm}px`;
+        el.style.opacity = willRemove ? '0.35' : '1';
+        if (badge) badge.textContent = willRemove ? '✕ 移除' : `Y ${curVal.toFixed(1)}`;
+        tip.textContent = willRemove ? '放開滑鼠以移除此水平參考線' : `水平參考線 Y: ${curVal.toFixed(1)} mm（拖回上方尺規移除）`;
+      }
+      tip.style.left = `${ev.clientX + 12}px`;
+      tip.style.top = `${ev.clientY + 12}px`;
+      tip.classList.remove('hidden');
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      el.classList.remove('active');
+      tip.classList.add('hidden');
+      if (!moved) return;
+      if (willRemove) {
+        arr.splice(idx, 1);
+      } else {
+        arr[idx] = curVal;
+      }
+      ensureGuides();
+      renderGuides();
+      renderRulers();
+      saveLocalDraft();
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  const removeSelf = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    const arr = axis === 'x' ? template.page.guidesX : template.page.guidesY;
+    arr.splice(idx, 1);
+    ensureGuides();
+    renderGuides();
+    renderRulers();
+    saveLocalDraft();
+  };
+  el.addEventListener('dblclick', removeSelf);
+  el.addEventListener('contextmenu', removeSelf);
 }
 
 function renderObjectDOM(obj, record, ppm, interactive = true) {
@@ -429,8 +581,6 @@ function renderCanvas() {
   $('prop-tpl-cat').value = template.categoryMap || '';
   $('prop-page-summary').textContent = `底紙：${pageW} × ${pageH} mm（${p.rows || 1}×${cols}，單張 ${labelW}×${labelH} mm，${template.dpi || 300} dpi）`;
 
-  renderRulers();
-
   const backing = $('bt-stock-backing');
   backing.style.width = `${pageW * ppm}px`;
   backing.style.height = `${pageH * ppm}px`;
@@ -482,6 +632,8 @@ function renderCanvas() {
     mount.appendChild(el);
   });
 
+  renderGuides();
+  renderRulers();
   renderLeftTrees();
   renderInspector();
   updateRecNavUI();
@@ -551,6 +703,7 @@ function attachObjectInteractions(el, obj) {
   let clickWasAlreadySelected = false;
 
   el.addEventListener('pointerdown', e => {
+    if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
     e.stopPropagation();
     const handle = e.target.dataset?.handle;
     clickWasAlreadySelected = (selectedObjId === obj.id) && !handle;
@@ -573,6 +726,7 @@ function attachObjectInteractions(el, obj) {
     const tip = $('bt-snap-tooltip');
     const snapXEl = $('bt-snap-x');
     const snapYEl = $('bt-snap-y');
+    const { guidesX, guidesY } = ensureGuides();
 
     const onMove = ev => {
       const dxMm = (ev.clientX - startClientX) / ppm;
@@ -586,7 +740,7 @@ function attachObjectInteractions(el, obj) {
         let ny = Math.round((origY + dyMm) * 10) / 10;
         let snappedX = null, snappedY = null;
 
-        // 智慧吸附：標籤中心與其他物件邊緣 (0.35mm 吸附半徑)
+        // 智慧吸附：標籤中心、其他物件邊緣與尺規參考線 (0.35mm 吸附半徑)
         const labelCenterX = (Number(template.page.labelWidth) || 31) / 2;
         if (Math.abs((nx + origW / 2) - labelCenterX) < 0.35) {
           nx = Math.round((labelCenterX - origW / 2) * 10) / 10;
@@ -596,6 +750,16 @@ function attachObjectInteractions(el, obj) {
           if (other.id === obj.id) continue;
           if (Math.abs(nx - other.x) < 0.35) { nx = other.x; snappedX = other.x; }
           if (Math.abs(ny - other.y) < 0.35) { ny = other.y; snappedY = other.y; }
+        }
+        for (const gx of guidesX) {
+          if (Math.abs(nx - gx) < 0.35) { nx = gx; snappedX = gx; break; }
+          if (Math.abs((nx + origW / 2) - gx) < 0.35) { nx = Math.round((gx - origW / 2) * 10) / 10; snappedX = gx; break; }
+          if (Math.abs((nx + origW) - gx) < 0.35) { nx = Math.round((gx - origW) * 10) / 10; snappedX = gx; break; }
+        }
+        for (const gy of guidesY) {
+          if (Math.abs(ny - gy) < 0.35) { ny = gy; snappedY = gy; break; }
+          if (Math.abs((ny + origH / 2) - gy) < 0.35) { ny = Math.round((gy - origH / 2) * 10) / 10; snappedY = gy; break; }
+          if (Math.abs((ny + origH) - gy) < 0.35) { ny = Math.round((gy - origH) * 10) / 10; snappedY = gy; break; }
         }
         obj.x = nx;
         obj.y = ny;
@@ -608,16 +772,44 @@ function attachObjectInteractions(el, obj) {
         else snapYEl.classList.add('hidden');
       } else {
         let nx = origX, ny = origY, nw = origW, nh = origH;
-        if (handle.includes('e')) nw = Math.max(1, Math.round((origW + dxMm) * 10) / 10);
-        if (handle.includes('s')) nh = Math.max(0.8, Math.round((origH + dyMm) * 10) / 10);
-        if (handle.includes('w')) { nw = Math.max(1, Math.round((origW - dxMm) * 10) / 10); nx = Math.round((origX + origW - nw) * 10) / 10; }
-        if (handle.includes('n')) { nh = Math.max(0.8, Math.round((origH - dyMm) * 10) / 10); ny = Math.round((origY + origH - nh) * 10) / 10; }
+        let snappedX = null, snappedY = null;
+        if (handle.includes('e')) {
+          nw = Math.max(1, Math.round((origW + dxMm) * 10) / 10);
+          for (const gx of guidesX) {
+            if (Math.abs((nx + nw) - gx) < 0.35) { nw = Math.max(1, Math.round((gx - nx) * 10) / 10); snappedX = gx; break; }
+          }
+        }
+        if (handle.includes('s')) {
+          nh = Math.max(0.8, Math.round((origH + dyMm) * 10) / 10);
+          for (const gy of guidesY) {
+            if (Math.abs((ny + nh) - gy) < 0.35) { nh = Math.max(0.8, Math.round((gy - ny) * 10) / 10); snappedY = gy; break; }
+          }
+        }
+        if (handle.includes('w')) {
+          nw = Math.max(1, Math.round((origW - dxMm) * 10) / 10);
+          nx = Math.round((origX + origW - nw) * 10) / 10;
+          for (const gx of guidesX) {
+            if (Math.abs(nx - gx) < 0.35) { nx = gx; nw = Math.max(1, Math.round((origX + origW - gx) * 10) / 10); snappedX = gx; break; }
+          }
+        }
+        if (handle.includes('n')) {
+          nh = Math.max(0.8, Math.round((origH - dyMm) * 10) / 10);
+          ny = Math.round((origY + origH - nh) * 10) / 10;
+          for (const gy of guidesY) {
+            if (Math.abs(ny - gy) < 0.35) { ny = gy; nh = Math.max(0.8, Math.round((origY + origH - gy) * 10) / 10); snappedY = gy; break; }
+          }
+        }
         obj.x = nx; obj.y = ny; obj.w = nw; obj.h = nh;
         if (obj.type === 'barcode') obj.barHeightMm = Math.max(1.5, Math.round((nh - 2.2) * 10) / 10);
         el.style.left = `${nx * ppm}px`;
         el.style.top = `${ny * ppm}px`;
         el.style.width = `${nw * ppm}px`;
         el.style.height = `${nh * ppm}px`;
+
+        if (snappedX !== null) { snapXEl.style.left = `${snappedX * ppm}px`; snapXEl.classList.remove('hidden'); }
+        else snapXEl.classList.add('hidden');
+        if (snappedY !== null) { snapYEl.style.top = `${snappedY * ppm}px`; snapYEl.classList.remove('hidden'); }
+        else snapYEl.classList.add('hidden');
       }
 
       tip.textContent = `X: ${obj.x.toFixed(1)} mm, Y: ${obj.y.toFixed(1)} mm (${obj.w.toFixed(1)}×${obj.h.toFixed(1)})`;
@@ -1648,6 +1840,7 @@ document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
   $('view-design').classList.toggle('hidden', activeView !== 'design');
   $('view-form').classList.toggle('hidden', activeView !== 'form');
   $('view-preview').classList.toggle('hidden', activeView !== 'preview');
+  if (activeView === 'design') renderRulers();
   if (activeView === 'form') renderDataEntryForm();
   if (activeView === 'preview') renderBackingPreviewView();
 });
@@ -1699,15 +1892,198 @@ $('img-file-input').onchange = e => {
   e.target.value = '';
 };
 
-// 畫布拖放欄位與點擊空白取消選取／雙擊空白開啟頁面設定
-$('view-design').addEventListener('pointerdown', e => {
-  if (e.target === $('view-design') || e.target === $('bt-stock-backing') || e.target === $('bt-label-stage')) {
+// 尺規點兩下 / Ctrl+滑鼠拖曳建立參考線、游標紅線追蹤與畫布空白點擊
+function clearAllGuides() {
+  const { guidesX, guidesY } = ensureGuides();
+  if (!guidesX.length && !guidesY.length) return;
+  pushUndo();
+  template.page.guidesX = [];
+  template.page.guidesY = [];
+  renderGuides();
+  renderRulers();
+  saveLocalDraft();
+  toast('ok', '已清除所有參考線（可按 Ctrl+Z 復原）');
+}
+
+if ($('tb-clear-guides')) $('tb-clear-guides').onclick = clearAllGuides;
+if ($('bt-ruler-corner')) $('bt-ruler-corner').onclick = clearAllGuides;
+
+function startNewGuideDrag(e, source) {
+  if (e.button !== 0) return;
+  const mount = $('bt-guides-mount');
+  const stage = $('bt-label-stage');
+  const topR = $('bt-ruler-top');
+  const leftR = $('bt-ruler-left');
+  if (!mount || !stage || !topR || !leftR) return;
+
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const ppm = pxPerMm();
+  const stageRect = stage.getBoundingClientRect();
+  const topRect = topR.getBoundingClientRect();
+  const leftRect = leftR.getBoundingClientRect();
+  const tip = $('bt-snap-tooltip');
+
+  let previewEl = null;
+  let axis = null; // 'x' (垂直參考線) | 'y' (水平參考線)
+  let curVal = 0;
+  let canceled = false;
+
+  const ensurePreview = nextAxis => {
+    if (previewEl && axis === nextAxis) return;
+    if (previewEl) previewEl.remove();
+    axis = nextAxis;
+    previewEl = document.createElement('div');
+    previewEl.className = axis === 'x' ? 'bt-guide-x active' : 'bt-guide-y active';
+    previewEl.innerHTML = `<span class="bt-guide-badge"></span>`;
+    mount.appendChild(previewEl);
+  };
+
+  const onMove = ev => {
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    if (!previewEl && Math.hypot(dx, dy) < 4) return;
+
+    let targetAxis = axis;
+    if (source === 'top-ruler') {
+      // 從上方尺規往下拉入畫布 → 水平參考線 (Y)；在上方尺規內橫向拖曳 → 垂直參考線 (X)
+      targetAxis = ev.clientY > topRect.bottom + 3 ? 'y' : 'x';
+    } else if (source === 'left-ruler') {
+      // 從左側尺規往右拉入畫布 → 垂直參考線 (X)；在左側尺規內縱向拖曳 → 水平參考線 (Y)
+      targetAxis = ev.clientX > leftRect.right + 3 ? 'x' : 'y';
+    } else if (!targetAxis) {
+      // 在畫布按住 Ctrl + 滑鼠拖曳：依拖曳方向拉出水平或垂直參考線
+      targetAxis = Math.abs(dx) >= Math.abs(dy) ? 'y' : 'x';
+    }
+
+    ensurePreview(targetAxis);
+    const step = ev.shiftKey ? 0.5 : 0.1;
+    const badge = previewEl.querySelector('.bt-guide-badge');
+
+    if (axis === 'x') {
+      canceled = source !== 'top-ruler' && ev.clientX <= leftRect.right;
+      curVal = Number(roundMm((ev.clientX - stageRect.left) / ppm, step).toFixed(1));
+      previewEl.style.left = `${curVal * ppm}px`;
+      previewEl.style.opacity = canceled ? '0.35' : '1';
+      if (badge) badge.textContent = canceled ? '✕ 取消' : `X ${curVal.toFixed(1)}`;
+      tip.textContent = canceled ? '放開以取消建立參考線' : `新增垂直參考線 X: ${curVal.toFixed(1)} mm`;
+    } else {
+      canceled = source !== 'left-ruler' && ev.clientY <= topRect.bottom;
+      curVal = Number(roundMm((ev.clientY - stageRect.top) / ppm, step).toFixed(1));
+      previewEl.style.top = `${curVal * ppm}px`;
+      previewEl.style.opacity = canceled ? '0.35' : '1';
+      if (badge) badge.textContent = canceled ? '✕ 取消' : `Y ${curVal.toFixed(1)}`;
+      tip.textContent = canceled ? '放開以取消建立參考線' : `新增水平參考線 Y: ${curVal.toFixed(1)} mm`;
+    }
+    tip.style.left = `${ev.clientX + 12}px`;
+    tip.style.top = `${ev.clientY + 12}px`;
+    tip.classList.remove('hidden');
+  };
+
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    tip.classList.add('hidden');
+    if (!previewEl) return;
+    previewEl.remove();
+    if (canceled) return;
+    pushUndo();
+    ensureGuides();
+    if (axis === 'x') template.page.guidesX.push(curVal);
+    else template.page.guidesY.push(curVal);
+    ensureGuides();
+    renderGuides();
+    renderRulers();
+    saveLocalDraft();
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
+// 1) 上方水平尺規：點兩下新增垂直參考線 (X)，或 (Ctrl+)滑鼠拖曳拉出參考線
+$('bt-ruler-top').addEventListener('dblclick', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  const ppm = pxPerMm();
+  const stageRect = $('bt-label-stage').getBoundingClientRect();
+  const xMm = Number(roundMm((e.clientX - stageRect.left) / ppm, e.shiftKey ? 0.5 : 0.1).toFixed(1));
+  pushUndo();
+  ensureGuides();
+  template.page.guidesX.push(xMm);
+  ensureGuides();
+  renderGuides();
+  renderRulers();
+  saveLocalDraft();
+});
+$('bt-ruler-top').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  startNewGuideDrag(e, 'top-ruler');
+});
+
+// 2) 左側垂直尺規：點兩下新增水平參考線 (Y)，或 (Ctrl+)滑鼠拖曳拉出參考線
+$('bt-ruler-left').addEventListener('dblclick', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  const ppm = pxPerMm();
+  const stageRect = $('bt-label-stage').getBoundingClientRect();
+  const yMm = Number(roundMm((e.clientY - stageRect.top) / ppm, e.shiftKey ? 0.5 : 0.1).toFixed(1));
+  pushUndo();
+  ensureGuides();
+  template.page.guidesY.push(yMm);
+  ensureGuides();
+  renderGuides();
+  renderRulers();
+  saveLocalDraft();
+});
+$('bt-ruler-left').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  startNewGuideDrag(e, 'left-ruler');
+});
+
+// 3) 尺規游標即時紅線追蹤 & 捲動/視窗縮放同步尺規 0 mm 原點
+$('view-design').addEventListener('pointermove', e => {
+  const topR = $('bt-ruler-top');
+  const leftR = $('bt-ruler-left');
+  const hx = $('bt-ruler-hair-x');
+  const hy = $('bt-ruler-hair-y');
+  if (topR && hx) {
+    const tr = topR.getBoundingClientRect();
+    const x = e.clientX - tr.left;
+    if (x >= 0 && x <= tr.width) { hx.style.left = `${x}px`; hx.classList.remove('hidden'); }
+    else hx.classList.add('hidden');
+  }
+  if (leftR && hy) {
+    const lr = leftR.getBoundingClientRect();
+    const y = e.clientY - lr.top;
+    if (y >= 0 && y <= lr.height) { hy.style.top = `${y}px`; hy.classList.remove('hidden'); }
+    else hy.classList.add('hidden');
+  }
+});
+$('view-design').addEventListener('pointerleave', () => {
+  $('bt-ruler-hair-x')?.classList.add('hidden');
+  $('bt-ruler-hair-y')?.classList.add('hidden');
+});
+$('bt-canvas-scroll')?.addEventListener('scroll', renderRulers, { passive: true });
+window.addEventListener('resize', () => { if (activeView === 'design') renderRulers(); });
+
+// 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊空白開啟頁面設定
+const isCanvasBlankTarget = t =>
+  t === $('view-design') || t === $('bt-canvas-scroll') || t === $('bt-stock-backing') || t === $('bt-label-stage');
+
+$('bt-canvas-scroll').addEventListener('pointerdown', e => {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    startNewGuideDrag(e, 'canvas-ctrl');
+    return;
+  }
+  if (isCanvasBlankTarget(e.target)) {
     selectedObjId = null;
     renderCanvas();
   }
 });
-$('view-design').addEventListener('dblclick', e => {
-  if (e.target === $('view-design') || e.target === $('bt-stock-backing') || e.target === $('bt-label-stage')) {
+$('bt-canvas-scroll').addEventListener('dblclick', e => {
+  if (isCanvasBlankTarget(e.target)) {
     openPageSetupModal();
   }
 });

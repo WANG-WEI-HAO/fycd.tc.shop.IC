@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.9.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.9.1" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -93,6 +93,7 @@
           <option value="4">400%</option>
           <option value="5">500%</option>
         </select>
+        <button type="button" class="bt-btn bt-btn-outline hidden" id="tb-clear-guides" title="清除畫布上所有尺規參考線">📏 清除參考線</button>
         <label id="tb-ref-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#0369a1;margin-left:6px;">
           <input type="checkbox" id="tb-show-ref" checked /> 原版 .btw 底圖對位
           <input type="range" id="tb-ref-opacity" min="10" max="90" value="42" style="width:58px;" />
@@ -136,19 +137,23 @@
       <!-- 【區域 3：中央 WYSIWYG 設計畫布 / 資料輸入表 / 1x3 列印預覽】 -->
       <section class="bt-center-pane">
         <!-- 檢視 1：範本設計畫布 -->
-        <div id="view-design" class="bt-canvas-viewport">
-          <div id="bt-ruler-top" class="bt-ruler-top"></div>
-          <div id="bt-ruler-left" class="bt-ruler-left"></div>
-          <div style="font-size:11.5px;color:#475569;text-align:center;margin-bottom:6px;">
-            提示：可直接拖曳原版 <strong>.btw</strong> 或 <strong>.xlsx</strong> 至畫面任意處匯入 · 雙擊空白處開「頁面設定」 · 雙擊物件開「完整屬性對話框」
-          </div>
-          <div id="bt-stock-backing" class="bt-stock-backing">
-            <div id="bt-label-stage" class="bt-label-stage">
-              <div id="bt-stage-grid" class="bt-stage-grid"></div>
-              <img id="bt-ref-backdrop" class="bt-ref-backdrop hidden" alt="原版 .btw 預覽對位底圖" />
-              <div id="bt-snap-x" class="bt-snap-line-x hidden"></div>
-              <div id="bt-snap-y" class="bt-snap-line-y hidden"></div>
-              <div id="bt-objects-mount"></div>
+        <div id="view-design" class="bt-design-shell">
+          <div id="bt-ruler-corner" class="bt-ruler-corner" title="單位：毫米 (mm) · 點擊可一鍵清除參考線">mm</div>
+          <div id="bt-ruler-top" class="bt-ruler-top" title="點兩下新增垂直參考線，或按住 Ctrl 拖曳拉出參考線"></div>
+          <div id="bt-ruler-left" class="bt-ruler-left" title="點兩下新增水平參考線，或按住 Ctrl 拖曳拉出參考線"></div>
+          <div id="bt-canvas-scroll" class="bt-canvas-viewport">
+            <div class="bt-canvas-tip">
+              提示：尺規<strong>點兩下</strong>或 <strong>Ctrl+滑鼠拖曳</strong>拉出參考線（雙擊參考線或拖回尺規移除） · 可直接拖曳 <strong>.btw / .xlsx</strong> 匯入 · 雙擊空白處開「頁面設定」
+            </div>
+            <div id="bt-stock-backing" class="bt-stock-backing">
+              <div id="bt-label-stage" class="bt-label-stage">
+                <div id="bt-stage-grid" class="bt-stage-grid"></div>
+                <img id="bt-ref-backdrop" class="bt-ref-backdrop hidden" alt="原版 .btw 預覽對位底圖" />
+                <div id="bt-guides-mount" class="bt-guides-mount"></div>
+                <div id="bt-snap-x" class="bt-snap-line-x hidden"></div>
+                <div id="bt-snap-y" class="bt-snap-line-y hidden"></div>
+                <div id="bt-objects-mount"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -619,6 +624,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.9.0"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.9.1"></script>
 </body>
 </html>
