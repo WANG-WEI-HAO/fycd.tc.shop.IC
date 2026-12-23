@@ -45,6 +45,40 @@ input, select, textarea { font-family: inherit; user-select: text; }
   flex-shrink: 0;
 }
 .bt-color-swatch:hover { transform: scale(1.1); }
+.bt-shelf-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+.bt-shelf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s;
+}
+.bt-shelf-card:hover {
+  border-color: #0284c7;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.15);
+  transform: translateY(-1px);
+}
+.bt-shelf-card strong { font-size: 12.5px; color: #0f172a; }
+.bt-shelf-card span { font-size: 11px; color: #64748b; }
+.bt-shelf-preview {
+  width: 100%;
+  min-height: 76px;
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
 .bt-only-xs { display: none; }
 
 /* 頂部標題與選單列 (Region 1) */

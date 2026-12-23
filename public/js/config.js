@@ -1,5 +1,5 @@
 // 全域常數與角色／設定（崇元福利社智慧核）
-export const APP_VERSION = '1.14.1';
+export const APP_VERSION = '1.15.0';
 
 export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCb6Fb0bOPXVUFFaZ9zG5uGbRrVycMvhd8",

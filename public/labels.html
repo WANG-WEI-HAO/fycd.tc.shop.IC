@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.14.1" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.15.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.14.1</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.15.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -78,6 +78,7 @@
           <option value="__custom__">📐 自訂／貨架卡排版…</option>
         </select>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="開啟完整頁面設定、A4/A5 貨架卡自動排版計算器與印表機設定">📐 設定</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-shelf-templates" style="border-color:#f59e0b;color:#92400e;background:#fffbeb;font-weight:700;" title="一鍵套用內建貨架標籤套板（標價卡 / 特價牌 / 表格卡 / A4·A5 海報）">🧩 套板</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-flip-orient" title="一鍵切換直印 (Portrait) ／ 橫印 (Landscape)">🔄 直/橫印</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-scale-fit" title="將目前條碼與文字一鍵等比放大／縮放至鋪滿紙張（適合放大成 A5/A4 參照單）">🔍 等比放大</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
@@ -149,11 +150,12 @@
           <div class="bt-toolbox-grid">
             <div class="bt-tool-card" data-add-obj="text">🔤 文字物件</div>
             <div class="bt-tool-card" data-add-obj="barcode">║█║ 條碼物件</div>
+            <div class="bt-tool-card" data-add-obj="table">▦ 表格</div>
             <div class="bt-tool-card" data-add-obj="rect">▭ 矩形外框</div>
             <div class="bt-tool-card" data-add-obj="line">─ 線條</div>
             <div class="bt-tool-card" data-add-obj="image">🖼 插入圖片</div>
-            <div class="bt-tool-card" id="btn-load-sys-products">📦 載入商品庫</div>
           </div>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-load-sys-products" style="width:100%;margin-top:6px;">📦 載入智慧核商品庫</button>
         </div>
 
         <div class="bt-pane-sec">
@@ -299,9 +301,16 @@
                 <option value="270">270°</option>
               </select>
             </div>
-            <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-bottom:6px;">
               <input type="checkbox" id="insp-donotprint" /> 列印時不印出此物件
             </label>
+            <div class="bt-quick-pills" style="border-top:1px dashed #e2e8f0;padding-top:6px;">
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-obj-dup" title="複製選取物件 (Ctrl+D / 一鍵建立複本)">⧉ 複製</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-obj-front" title="移至最上層">⤒ 置頂</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-obj-up" title="上移一層">↑</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-obj-down" title="下移一層">↓</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-obj-back" title="移至最底層">⤓ 置底</button>
+            </div>
           </div>
 
           <!-- 文字專屬 -->
@@ -441,6 +450,60 @@
             </div>
             <div id="insp-line-only" class="hidden" style="margin-top:4px;">
               <button type="button" class="bt-btn bt-btn-outline" id="insp-line-flip" style="width:100%;">↻ 切換橫線 ／ 直線</button>
+            </div>
+          </div>
+
+          <!-- 表格專屬 -->
+          <div id="insp-table-sec" class="bt-prop-group hidden">
+            <div class="bt-pane-title"><span>表格設定與儲存格內容</span></div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;color:#64748b;">列數 (Rows)</label><input id="insp-tbl-rows" type="number" min="1" max="12" value="3" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">欄數 (Cols)</label><input id="insp-tbl-cols" type="number" min="1" max="8" value="2" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;color:#64748b;">格線粗細 (mm)</label><input id="insp-tbl-stroke" type="number" step="0.05" min="0.1" max="4" value="0.25" class="bt-input-sm" style="width:100%;" /></div>
+              <div>
+                <label style="font-size:11px;color:#64748b;">格線樣式</label>
+                <select id="insp-tbl-style" class="bt-select-sm" style="width:100%;">
+                  <option value="solid">實線</option>
+                  <option value="dashed">虛線</option>
+                  <option value="dotted">點線</option>
+                </select>
+              </div>
+            </div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;color:#64748b;">格線色</label><input id="insp-tbl-color" type="color" value="#334155" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">文字大小 (pt)</label><input id="insp-tbl-pt" type="number" step="0.5" min="4" max="72" value="8" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
+              <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="insp-tbl-header" checked /> 首列標題色塊</label>
+              <div style="display:inline-flex;align-items:center;gap:4px;">
+                <input id="insp-tbl-hbg" type="color" value="#1e293b" class="bt-input-sm" style="width:30px;height:22px;padding:1px;" title="標題底色" />
+                <input id="insp-tbl-hfg" type="color" value="#ffffff" class="bt-input-sm" style="width:30px;height:22px;padding:1px;" title="標題文字色" />
+              </div>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-bottom:4px;">支援動態欄位：<code>{{product_name}}</code>、<code>{{price}}</code>、<code>{{barcode}}</code>、<code>{{supplier}}</code></div>
+            <div id="insp-tbl-cells" style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;"></div>
+          </div>
+
+          <!-- 圖片專屬 -->
+          <div id="insp-image-sec" class="bt-prop-group hidden">
+            <div class="bt-pane-title"><span>圖片顯示、圓角與透明度</span></div>
+            <div class="bt-prop-row">
+              <label>顯示方式</label>
+              <select id="insp-img-fit" class="bt-select-sm">
+                <option value="contain">完整顯示（不裁切）</option>
+                <option value="cover">填滿裁切（置中滿版）</option>
+                <option value="fill">拉伸填滿</option>
+              </select>
+            </div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;color:#64748b;">圓角 (mm)</label><input id="insp-img-radius" type="number" step="0.5" min="0" max="40" value="0" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">不透明度 (%)</label><input id="insp-img-opacity" type="number" step="5" min="10" max="100" value="100" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div class="bt-prop-2col">
+              <div><label style="font-size:11px;color:#64748b;">外框粗細 (mm)</label><input id="insp-img-border-mm" type="number" step="0.1" min="0" max="5" value="0" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">外框色</label><input id="insp-img-border-color" type="color" value="#000000" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" /></div>
             </div>
           </div>
 
@@ -887,6 +950,90 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.14.1"></script>
+  <!-- ================= 對話框：內建套板貨架標籤庫 ================= -->
+  <div id="modal-shelf-presets" class="bt-modal-backdrop hidden">
+    <div class="bt-dialog" style="max-width:680px;">
+      <div class="bt-dialog-head">
+        <span>🧩 內建貨架標籤與促銷卡套板（一鍵套用，可再自由編輯與存雲端）</span>
+        <button type="button" class="bt-btn" data-close-modal="modal-shelf-presets" style="color:#fff;">✕</button>
+      </div>
+      <div class="bt-dialog-body">
+        <div style="font-size:12px;color:#475569;margin-bottom:10px;">
+          選擇一套版面後，系統會自動設定紙張尺寸（A4 多格或滿版單張）並放入排版好的文字、條碼、框線與表格，接著點左側 <strong>「📦 載入智慧核商品庫」</strong> 即可整批套印！
+        </div>
+        <div id="shelf-preset-grid" class="bt-shelf-preset-grid">
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="classic_90x38">
+            <div class="bt-shelf-preview" style="border:1.5px dashed #64748b;background:#fff;">
+              <div style="background:#162847;color:#fff;font-size:9px;padding:2px 4px;font-weight:700;">崇元福利社</div>
+              <div style="padding:4px;text-align:left;">
+                <div style="font-size:10px;font-weight:700;color:#0f172a;">示範商品名稱</div>
+                <div style="font-size:16px;font-weight:900;color:#0f172a;text-align:right;">NT$ 45</div>
+                <div style="height:8px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 6px);"></div>
+              </div>
+            </div>
+            <strong>經典標價卡（A4 14格）</strong>
+            <span>90×38 mm · 2×7 虛線裁切 · 白底專業款</span>
+          </button>
+
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="promo_90x38">
+            <div class="bt-shelf-preview" style="border:2px solid #dc2626;background:#fef9c3;">
+              <div style="background:#dc2626;color:#fff;font-size:9px;padding:2px 4px;font-weight:700;text-align:center;">★ 特價優惠 ★</div>
+              <div style="padding:4px;text-align:left;">
+                <div style="font-size:10px;font-weight:700;color:#7f1d1d;">示範商品名稱</div>
+                <div style="font-size:16px;font-weight:900;color:#dc2626;text-align:right;">$39</div>
+                <div style="height:8px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 6px);"></div>
+              </div>
+            </div>
+            <strong>促銷特價牌（A4 14格）</strong>
+            <span>90×38 mm · 2×7 黃底紅框 · 醒目特價</span>
+          </button>
+
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="table_90x48">
+            <div class="bt-shelf-preview" style="border:1.5px dashed #64748b;background:#fff;padding:3px;">
+              <table style="width:100%;border-collapse:collapse;font-size:8px;">
+                <tr style="background:#0f172a;color:#fff;"><th style="padding:1px 3px;text-align:left;">商品資訊</th><th style="padding:1px 3px;text-align:right;">售價</th></tr>
+                <tr><td style="border:1px solid #475569;padding:1px 3px;">示範品名</td><td style="border:1px solid #475569;padding:1px 3px;text-align:right;font-weight:700;">$45</td></tr>
+                <tr><td style="border:1px solid #475569;padding:1px 3px;">供應商</td><td style="border:1px solid #475569;padding:1px 3px;text-align:right;">條碼</td></tr>
+              </table>
+              <div style="height:9px;margin-top:3px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 6px);"></div>
+            </div>
+            <strong>表格資訊卡（A4 10格）</strong>
+            <span>90×48 mm · 2×5 內建真表格＋條碼</span>
+          </button>
+
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="poster_a4_l">
+            <div class="bt-shelf-preview" style="border:2px solid #0284c7;background:#fff;">
+              <div style="background:#0284c7;color:#fff;font-size:9px;padding:2px 4px;font-weight:700;text-align:center;">A4 橫式貨架海報</div>
+              <div style="padding:5px;text-align:center;">
+                <div style="font-size:11px;font-weight:800;">示範商品名稱</div>
+                <div style="font-size:14px;font-weight:900;color:#dc2626;">NT$ 45</div>
+                <div style="height:9px;width:80%;margin:2px auto 0;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 6px);"></div>
+              </div>
+            </div>
+            <strong>A4 橫式大字參照牌</strong>
+            <span>297×210 mm · 1×1 滿版大字＋大條碼</span>
+          </button>
+
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="poster_a5_l">
+            <div class="bt-shelf-preview" style="border:2px solid #d97706;background:#fffbeb;">
+              <div style="background:#d97706;color:#fff;font-size:9px;padding:2px 4px;font-weight:700;text-align:center;">端架推薦 A5</div>
+              <div style="padding:5px;text-align:center;">
+                <div style="font-size:11px;font-weight:800;">示範商品名稱</div>
+                <div style="font-size:14px;font-weight:900;color:#b45309;">NT$ 45</div>
+                <div style="height:9px;width:80%;margin:2px auto 0;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 3px,#000 3px 4px,#fff 4px 6px);"></div>
+              </div>
+            </div>
+            <strong>A5 橫式特價插卡</strong>
+            <span>210×148 mm · 1×1 端架／花車牌</span>
+          </button>
+        </div>
+      </div>
+      <div class="bt-dialog-foot">
+        <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-shelf-presets">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/labels/labels-app.js?v=1.15.0"></script>
 </body>
 </html>

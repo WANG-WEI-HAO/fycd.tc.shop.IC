@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.14.1-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.15.0-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.14.1`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.15.0`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -41,6 +41,7 @@
 - **貼紙耗材 ＋ A4 / A5 / B5 一般文件雙用途（直印／橫印／貨架卡自動排版／框線色彩編輯）**：
   - 工具列內建醒目 **紙張下拉選單**，直接一鍵切換 `1×3` 三排小貼（`99×15mm`、`100×15mm`）、單排大貼（`71.3×50mm`、`100×80mm`）、**A4 / A5 / B5 滿版放大單張與多格參照表（`2×5=10格`、`3×7=21格`、`2×4=8格`）**及自訂尺寸（精確至 `0.01 mm`），並提供 **`🔄 直/橫印`** 與 **`🔍 等比放大`**。
   - 內建 **「貨架標籤／插卡一鍵自動排滿計算器」**（輸入卡槽寬高自動算出最大欄列數、置中邊距與可選虛線裁切外框），以及專屬 **框線／線條與彩印色彩屬性面板**（`0.1–10 mm` 粗細、實線／虛線／點線／雙線、顏色色票、圓角、底色填滿、橫線↔直線切換，文字物件亦支援選配色彩、背景色與外框）。
+  - 內建 **「🧩 貨架標籤套板庫」**（經典標價卡 A4 14格、促銷特價牌 A4 14格、表格資訊卡 A4 10格、A4/A5 橫式海報）、**「▦ 表格」元件**（支援 `{{product_name}}` / `{{price}}` / `{{barcode}}` / `{{supplier}}` 動態欄位與標題列底色）、**⧉ 複製／圖層順序（置頂／上移／下移／置底）** 與 **圖片圓角／透明度／裁切／外框** 編輯。
 - **多廠牌條碼機支援（預設 `TSC TTP-345`）與四大列印通道**：
   - 預設 **`TSC TTP-345`（`300 dpi · TSPL2`）**，同時相容 TSC、Zebra（`ZPL II`）、Godex、Argox、Xprinter／Gprinter／HPRT（`203 dpi · TSPL2`）、`ESC/POS` 熱感機與一般雷射／噴墨印表機。
   - 支援 **① 驅動 / Wi-Fi / AirPrint / PDF 列印（`@page`）**、**② Chrome/Edge/Android WebUSB 直連列印**、**③ `📡 店內列印主機` 雲端無線中繼列印（手機／平板無線驅動櫃台條碼機）**、**④ Wi-Fi IP 直傳與 `.tspl / .zpl / .prn` 指令檔下載**，並內建歷史重印主控台（Reprint Console）。
