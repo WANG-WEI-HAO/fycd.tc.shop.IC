@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.11.0';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.11.1';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;
@@ -162,6 +162,29 @@ export async function sendRawBytesToWifiHttp(endpointUrl, uint8Data) {
   });
 }
 
+const decodedImageCache = new Map();
+
+/**
+ * 預先解碼範本內的圖片／Logo 物件（供 1-bit 點陣圖同步繪製於 TSPL2 / ZPL II / ESC-POS）
+ */
+export async function preloadTemplateImages(template) {
+  const imgs = (template?.objects || []).filter(o => !o.doNotPrint && o.type === 'image' && o.dataUrl);
+  if (!imgs.length) return;
+  await Promise.all(imgs.map(o => {
+    if (decodedImageCache.has(o.dataUrl)) return Promise.resolve();
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        if (decodedImageCache.size > 60) decodedImageCache.clear();
+        decodedImageCache.set(o.dataUrl, img);
+        resolve();
+      };
+      img.onerror = () => resolve();
+      img.src = o.dataUrl;
+    });
+  }));
+}
+
 /**
  * 將單排底紙（如 1x3 共 3 格貼紙，或 1x1 單張大貼）渲染為對應 DPI (203/300/600dpi) 之 1-bit 點陣圖
  */
@@ -243,6 +266,16 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
         ctx.fillStyle = '#000000';
         const thick = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
         ctx.fillRect(ox, oy, ow, thick);
+      } else if (obj.type === 'image' && obj.dataUrl) {
+        const cachedImg = decodedImageCache.get(obj.dataUrl);
+        if (cachedImg && cachedImg.naturalWidth > 0 && cachedImg.naturalHeight > 0) {
+          const ratio = Math.min(ow / cachedImg.naturalWidth, oh / cachedImg.naturalHeight);
+          const dw = Math.round(cachedImg.naturalWidth * ratio);
+          const dh = Math.round(cachedImg.naturalHeight * ratio);
+          const dx = ox + Math.round((ow - dw) / 2);
+          const dy = oy + Math.round((oh - dh) / 2);
+          ctx.drawImage(cachedImg, dx, dy, dw, dh);
+        }
       } else if (obj.type === 'text') {
         const scaleX = Math.max(0.1, Math.min(2.0, (Number(obj.widthScale) || 100) / 100));
         let fontPx = Math.max(7, Math.round(((Number(obj.fontPt) || 8) / 72) * dpi));

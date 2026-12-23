@@ -1,4 +1,4 @@
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   '/',
@@ -6,19 +6,19 @@ const STATIC_ASSETS = [
   '/labels.html',
   '/guide.html',
   '/manifest.json',
-  '/css/app.css?v=1.11.0',
-  '/css/labels.css?v=1.11.0',
-  '/js/app.js?v=1.11.0',
-  '/js/config.js?v=1.11.0',
-  '/js/firebase.js?v=1.11.0',
-  '/js/utils.js?v=1.11.0',
-  '/js/pwa.js?v=1.11.0',
-  '/js/router.js?v=1.11.0',
-  '/js/numpad.js?v=1.11.0',
-  '/js/labels/barcode-engine.js?v=1.11.0',
-  '/js/labels/btw-parser.js?v=1.11.0',
-  '/js/labels/tspl-webusb.js?v=1.11.0',
-  '/js/labels/labels-app.js?v=1.11.0',
+  '/css/app.css?v=1.11.1',
+  '/css/labels.css?v=1.11.1',
+  '/js/app.js?v=1.11.1',
+  '/js/config.js?v=1.11.1',
+  '/js/firebase.js?v=1.11.1',
+  '/js/utils.js?v=1.11.1',
+  '/js/pwa.js?v=1.11.1',
+  '/js/router.js?v=1.11.1',
+  '/js/numpad.js?v=1.11.1',
+  '/js/labels/barcode-engine.js?v=1.11.1',
+  '/js/labels/btw-parser.js?v=1.11.1',
+  '/js/labels/tspl-webusb.js?v=1.11.1',
+  '/js/labels/labels-app.js?v=1.11.1',
   '/icons/icon-192.png?v=3',
   '/icons/icon-512.png?v=3'
 ];
@@ -49,8 +49,8 @@ self.addEventListener('fetch', event => {
   // Skip cross-origin requests (Firebase Auth/Firestore, CDNs)
   if (url.origin !== self.location.origin) return;
 
-  // Always fetch version.json directly from network without caching
-  if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') {
+  // Always fetch version.json and emergency reset.html directly from network without caching
+  if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json' || url.pathname === '/reset.html') {
     event.respondWith(fetch(req, { cache: 'no-store' }));
     return;
   }
@@ -76,8 +76,16 @@ self.addEventListener('fetch', event => {
         .catch(() =>
           caches.match(req).then(m => {
             if (m) return m;
-            // Only fall back to index.html for navigation requests (never for JS/CSS!)
-            if (isNavigate) return caches.match('/index.html');
+            // Route-aware offline fallback for navigation requests (never for JS/CSS!)
+            if (isNavigate) {
+              if (url.pathname === '/labels' || url.pathname.startsWith('/labels/') || url.pathname === '/labels.html') {
+                return caches.match('/labels.html');
+              }
+              if (url.pathname === '/guide.html') {
+                return caches.match('/guide.html');
+              }
+              return caches.match('/index.html');
+            }
             return new Response('Offline', { status: 503, statusText: 'Offline' });
           })
         )

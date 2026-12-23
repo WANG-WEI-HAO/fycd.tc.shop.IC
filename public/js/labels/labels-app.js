@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.11.0';
+} from '../config.js?v=1.11.1';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.11.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.0';
-import { initPWA } from '../pwa.js?v=1.11.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.0';
-import { parseBtwFile } from './btw-parser.js?v=1.11.0';
+} from '../firebase.js?v=1.11.1';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.1';
+import { initPWA } from '../pwa.js?v=1.11.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.1';
+import { parseBtwFile } from './btw-parser.js?v=1.11.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -34,9 +34,11 @@ import {
   getConnectedUSBVendorLangHint,
   sendRawBytesToUSB,
   sendRawBytesToWifiHttp,
+  preloadTemplateImages,
+  buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.11.0';
+} from './tspl-webusb.js?v=1.11.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1804,6 +1806,7 @@ async function executeWebUSBPrint() {
     ? (getConnectedUSBVendorLangHint() || DEFAULT_PRINTER_LANG)
     : (template.printerLang || DEFAULT_PRINTER_LANG);
   try {
+    await preloadTemplateImages(template);
     for (const rowCells of pack.rows) {
       const payload = buildPrinterRowPayload(template, rowCells, resolveObjectValue, activeLang);
       await sendRawBytesToUSB(payload);
@@ -1832,6 +1835,7 @@ async function executeWifiHttpPrint() {
   if (!url) return toast('err', '請先於「Wi-Fi IP 網址」填入印表機接收網址');
   const activeLang = template.printerLang === 'DRIVER' ? DEFAULT_PRINTER_LANG : (template.printerLang || DEFAULT_PRINTER_LANG);
   try {
+    await preloadTemplateImages(template);
     for (const rowCells of pack.rows) {
       const payload = buildPrinterRowPayload(template, rowCells, resolveObjectValue, activeLang);
       await sendRawBytesToWifiHttp(url, payload);
@@ -1973,6 +1977,7 @@ async function toggleRelayHostMode() {
           updatedAt: new Date().toISOString()
         });
         const snapTpl = job.templateSnapshot || template;
+        await preloadTemplateImages(snapTpl);
         const outLang = getConnectedUSBVendorLangHint()
           || (['TSPL', 'ZPL', 'ESCPOS'].includes(template.printerLang) ? template.printerLang : '')
           || job.printerLang
@@ -2025,7 +2030,7 @@ async function saveTemplateToCloud() {
     sourceFileName: (template.sourceFileName || '').slice(0, 200),
     printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
     printerLang: lang,
-    ...(template.wifiEndpoint ? { wifiEndpoint: String(template.wifiEndpoint).slice(0, 250) } : {}),
+    wifiEndpoint: String(template.wifiEndpoint || '').slice(0, 250),
     dpi: Number(template.dpi) || DEFAULT_PRINTER_DPI,
     page: template.page,
     objects: template.objects || [],
@@ -2870,19 +2875,28 @@ $('btn-pr-browser').onclick = executeBrowserPrint;
 $('btn-pr-webusb').onclick = executeWebUSBPrint;
 if ($('btn-pr-wifi-http')) $('btn-pr-wifi-http').onclick = executeWifiHttpPrint;
 if ($('btn-pr-relay')) $('btn-pr-relay').onclick = executeRelayQueuePrint;
-$('btn-pr-download-tspl').onclick = () => {
+$('btn-pr-download-tspl').onclick = async () => {
   const pack = buildPhysicalRows();
   if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的商品');
   syncPrintModalSettingsToTemplate();
+  saveLocalDraft();
   const lang = String(template.printerLang || DEFAULT_PRINTER_LANG).toUpperCase();
   const ext = lang === 'ZPL' ? 'zpl' : lang === 'TSPL' ? 'tspl' : 'prn';
-  const txt = generateReadableTSPL2(template, pack.rows, resolveObjectValue);
-  const blob = new Blob([txt], { type: 'text/plain;charset=utf-8;' });
+  await preloadTemplateImages(template);
+  let blob;
+  if (lang === 'ESCPOS') {
+    const chunks = pack.rows.map(r => buildESCPOSRowPayload(template, r, resolveObjectValue));
+    blob = new Blob(chunks, { type: 'application/octet-stream' });
+  } else {
+    const txt = generateReadableTSPL2(template, pack.rows, resolveObjectValue);
+    blob = new Blob([txt], { type: 'text/plain;charset=utf-8;' });
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${template.name || 'labels'}_${getTaipeiDateISO()}.${ext}`;
   a.click();
   URL.revokeObjectURL(a.href);
+  await recordPrintJob('tspl', pack);
 };
 
 // 關閉對話框與原版鍵盤快捷鍵 (Ctrl+O / Ctrl+S / Ctrl+D / Ctrl+P / Ctrl+Z / 方向鍵 0.1mm 微調)
@@ -2934,6 +2948,32 @@ try {
 renderCanvas();
 initPWA();
 
+let pendingUrlProductId = new URLSearchParams(window.location.search).get('productId') || '';
+let cloudTemplatesLoaded = false;
+
+function tryConsumeUrlProductHandoff() {
+  if (!pendingUrlProductId || !sysProducts.length || !cloudTemplatesLoaded) return;
+  const p = sysProducts.find(x => x.id === pendingUrlProductId);
+  if (!p) return;
+  pendingUrlProductId = '';
+  window.history.replaceState({}, '', window.location.pathname);
+  setActiveRecords(`單品套印：${p.name}`, [{
+    porduct_name: p.name,
+    product_name: p.name,
+    barcode: p.barcode || '',
+    price: normalizeCellValue(p.price),
+    valid_date: '',
+    category: p.category || '',
+    print: 3
+  }]);
+  const matched = cloudTemplates.find(t => t.categoryMap && t.categoryMap === p.category);
+  if (matched) {
+    template = clone(matched);
+    renderCanvas();
+  }
+  openPrintDialog();
+}
+
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   if (!user) {
@@ -2943,14 +2983,27 @@ onAuthStateChanged(auth, async user => {
   const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
   try {
     const uSnap = await getDoc(doc(db, 'users', user.uid));
-    currentUserProfile = uSnap.exists() ? uSnap.data() : { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'] };
+    currentUserProfile = uSnap.exists()
+      ? uSnap.data()
+      : { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
     if (isBoot) {
       currentUserProfile.role = 'admin';
       currentUserProfile.roles = Array.from(new Set(['admin', ...(Array.isArray(currentUserProfile.roles) ? currentUserProfile.roles : [])]));
+      currentUserProfile.status = 'approved';
+      currentUserProfile.active = true;
     }
   } catch {
-    currentUserProfile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'] };
+    currentUserProfile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
   }
+
+  // 未核准或已停用帳號防護：不觸發受保護集合監聽，並引導回首頁查看審核狀態
+  if (!isBoot && (currentUserProfile.status !== 'approved' || currentUserProfile.active !== true)) {
+    $('menu-save-cloud')?.classList.add('hidden');
+    $('tb-save-cloud')?.classList.add('hidden');
+    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">帳號待管理員開通（點此回首頁查看狀態）</a>`;
+    return;
+  }
+
   const labelAcc = computeEffectiveAccess(currentUserProfile);
   $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${formatProfileRolesText(currentUserProfile)})`;
   $('menu-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
@@ -2958,22 +3011,8 @@ onAuthStateChanged(auth, async user => {
 
   onSnapshot(collection(db, 'products'), snap => {
     sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    // 支援 URL ?productId=xxx 單品快速開啟
-    const params = new URLSearchParams(window.location.search);
-    const pid = params.get('productId');
-    if (pid) {
-      const p = sysProducts.find(x => x.id === pid);
-      if (p) {
-        window.history.replaceState({}, '', window.location.pathname);
-        setActiveRecords(`單品套印：${p.name}`, [{
-          porduct_name: p.name, product_name: p.name, barcode: p.barcode || '', price: normalizeCellValue(p.price), valid_date: '', category: p.category || '', print: 3
-        }]);
-        const matched = cloudTemplates.find(t => t.categoryMap && t.categoryMap === p.category);
-        if (matched) { template = clone(matched); renderCanvas(); }
-        openPrintDialog();
-      }
-    }
-  });
+    tryConsumeUrlProductHandoff();
+  }, () => {});
 
   if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
     onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
@@ -2984,13 +3023,19 @@ onAuthStateChanged(auth, async user => {
   onSnapshot(collection(db, 'label_templates'), snap => {
     cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    cloudTemplatesLoaded = true;
     // 若本機還是預設空白範本且雲端已有儲存的範本，自動載入最近一筆雲端範本
     if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
       template = clone(cloudTemplates[0]);
       renderCanvas();
     }
+    tryConsumeUrlProductHandoff();
     consumeInboundHandoffIfPresent();
-  }, () => { consumeInboundHandoffIfPresent(); });
+  }, () => {
+    cloudTemplatesLoaded = true;
+    tryConsumeUrlProductHandoff();
+    consumeInboundHandoffIfPresent();
+  });
 
   onSnapshot(query(collection(db, 'label_print_jobs'), orderBy('createdAt', 'desc')), snap => {
     printJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));

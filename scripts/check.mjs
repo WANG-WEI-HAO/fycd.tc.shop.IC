@@ -79,6 +79,10 @@ const labelsHtml = fs.readFileSync(path.join(root, 'public/labels.html'), 'utf8'
 if (!labelsHtml.includes(`/js/labels/labels-app.js?v=${ver}`)) {
   fail(`labels.html ?v= query does not match ${ver}`);
 } else ok(`labels.html cache-bust matches v${ver}`);
+const lblBadges = [...labelsHtml.matchAll(/data-app-version-label>v([^<]+)</g)].map(m => m[1]);
+if (!lblBadges.length || lblBadges.some(l => l !== ver)) {
+  fail(`labels.html [data-app-version-label] mismatch: ${JSON.stringify(lblBadges)} vs ${ver}`);
+} else ok(`labels.html labels match v${ver}`);
 
 // 4. Critical contract checks (prevent modularization regressions)
 if (!/ROLE_ACCESS[\s\S]*pos:\s*true[\s\S]*admin:\s*true[\s\S]*tabs:\s*\[/.test(cfg)) {
@@ -91,7 +95,7 @@ if (!/return\s*\{\s*cRef,\s*next,\s*receiptNo:/.test(utils)) {
 } else ok('utils.js allocateSeqTx contract OK');
 
 // 5. Terminology check (AGENTS.md: always use 崇元福利社智慧核 without 系統 suffix)
-if (idx.includes('崇元福利社智慧核系統') || labelsHtml.includes('崇元福利社智慧核系統')) {
+if (idx.includes('崇元福利社智慧核系統') || labelsHtml.includes('崇元福利社智慧核系統') || guide.includes('崇元福利社智慧核系統')) {
   fail('HTML contains forbidden suffix 崇元福利社智慧核系統');
 } else ok('Naming convention OK');
 
