@@ -94,9 +94,20 @@ if (!/return\s*\{\s*cRef,\s*next,\s*receiptNo:/.test(utils)) {
   fail('utils.js allocateSeqTx must return { cRef, next, receiptNo }!');
 } else ok('utils.js allocateSeqTx contract OK');
 
-// 5. Terminology check (AGENTS.md: always use 崇元福利社智慧核 without 系統 suffix)
-if (idx.includes('崇元福利社智慧核系統') || labelsHtml.includes('崇元福利社智慧核系統') || guide.includes('崇元福利社智慧核系統')) {
-  fail('HTML contains forbidden suffix 崇元福利社智慧核系統');
+// 5. README.md version & terminology check
+const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+if (!readme.includes(`version-v${ver}-`) || !readme.includes(`目前版本：\`v${ver}\``)) {
+  fail(`README.md version badge/header does not match v${ver}`);
+} else ok(`README.md version matches v${ver}`);
+
+// 6. Terminology check (AGENTS.md: always use 崇元福利社智慧核 without 系統 suffix)
+if (
+  idx.includes('崇元福利社智慧核系統') ||
+  labelsHtml.includes('崇元福利社智慧核系統') ||
+  guide.includes('崇元福利社智慧核系統') ||
+  readme.includes('崇元福利社智慧核系統')
+) {
+  fail('HTML/README contains forbidden suffix 崇元福利社智慧核系統');
 } else ok('Naming convention OK');
 
 if (errors.length) {

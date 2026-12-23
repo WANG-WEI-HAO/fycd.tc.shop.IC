@@ -1,79 +1,140 @@
-# Google Site PWA Wrapper
+# 崇元福利社智慧核
 
-🚀 This is a **Progressive Web App (PWA)** wrapper that redirects users to a Google Sites page. It allows the site to be installed on home screens like a native app, while avoiding iframe restrictions imposed by Google Sites.
+[![Version](https://img.shields.io/badge/version-v1.13.0-0284c7)](./public/version.json)
+[![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
+[![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-## 🧩 Features
+> **目前版本：`v1.13.0`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
-- ✅ Installable on mobile and desktop (via Chrome, Edge, Safari, etc.)
-- ✅ Custom app name, icon, and splash screen
-- ✅ Auto-redirect to your Google Site URL
-- ✅ Deployable via GitHub Pages or any static hosting
-- ⚠️ Cannot use offline caching for Google Sites content (due to browser restrictions)
-
-## 📁 Project Structure
-
-```
-google-site-pwa/
-├── index.html              # Redirects to your Google Site
-├── manifest.json           # PWA configuration
-├── service-worker.js       # Basic service worker registration
-├── .nojekyll               # Disables Jekyll processing on GitHub Pages
-└── icons/
-    ├── icon-192.png
-    └── icon-512.png
-```
-
-## 🔧 Setup Instructions
-
-### 1. Replace Your Google Sites URL
-
-Open `index.html` and update the redirect URL:
-
-```html
-<meta http-equiv="refresh" content="0; URL='https://sites.google.com/view/your-site'" />
-```
-
-Replace `your-site` with the actual path to your published Google Site.
+**崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
 ---
 
-### 2. Upload to GitHub
+## 核心功能模組
 
+### 1. 高併發 POS 收銀台（`/pos`）
+- **5 台以上 POS 同步併發防撞單**：採用 Firestore `runTransaction` 原子交易扣減庫存與配發流水單號（銷售 `S-YYYYMMDD-NNN`、進貨 `P-YYYYMMDD-NNN`、退貨 `R-YYYYMMDD-NNN`）。
+- **極速掃碼與防誤觸快速選單**：記憶體 `Map` `O(1)` 條碼索引、USB 掃碼槍／手機相機掃碼、支援單品折扣（打折 `%`／折價 `NT$`／自訂價）與整單折讓。
+- **跨機台保留訂單（`held_orders`）**：一鍵暫存未結帳購物車，任一收銀機台皆可即時叫回結帳（原子交易防重複取單）。
+- **多元付款與結帳憑證**：支援現金（自動找零與自訂毛玻璃數字鍵盤）、轉帳、記帳（綁定記帳對象與應收未結核銷），結帳後可一鍵 **複製明細（傳 LINE）** 或 **列印 80mm 小票**。
+- **Vertex AI 拍照智慧辨識**：整合 Firebase AI Logic（Vertex AI Gemini 模型 + App Check 防護），拍照即可自動辨識商品或進貨單明細。
+
+### 2. 進銷存管理與財務內控（`/admin/*`）
+- **營運總覽與日結關帳（`/admin/overview`）**：即時毛利、近 14 日營收趨勢 SVG 圖表、付款佔比、月份報表與熱銷 Top 10、開班備用金／實點現金長短款核對與關帳存檔。
+- **產品管理（`/admin/products`）**：移動加權平均成本、安全庫存警示、低庫存叫貨清單（一鍵複製傳 LINE／匯出 CSV）、掃碼補綁條碼、單品一鍵拋轉印標籤。
+- **整批進貨與應付管理（`/admin/purchases`）**：多品項整批原子入庫、供應商應付未結彙總與核銷、進貨單紅字作廢沖銷、入庫完成一鍵套印條碼標籤並回寫列印狀態。
+- **銷售明細與退貨沖銷（`/admin/sales`）**：整單或單品部分退貨（自動產生 `R-` 紅字沖銷單並回補庫存）、記帳應收彙總與核銷、CSV／完整 JSON 備份匯出。
+- **盤點調整（`/admin/inventory`）**：單品盤點與多品項批次實盤模式，自動記錄盤盈虧流水帳與盤損成本合計。
+
+### 3. 「一人多角」五角色權限與預先指派白名單（`/admin/staff`）
+- **五種標準職能角色**：
+  - `admin`（管理員）：全權限、人員審核／預先指派、單據作廢與主檔刪除。
+  - `accountant`（財務 / 會計）：管帳不管貨（營運毛利、日結關帳、應收／應付核銷、唯讀查閱進貨與盤損）。
+  - `inventory`（倉管 / 進貨）：商品增修、進貨入庫、盤點與雲端條碼範本設計（隱藏全店營收毛利）。
+  - `cashier`（POS 收銀員）：POS 收銀、單品折扣／記帳、保留訂單與條碼套印。
+  - `staff`（機動志工）：防誤觸原價收銀（鎖定現金／轉帳原價結帳）與現場條碼套印。
+- **複合多角色聯集 ＋ 個人細項微調**：支援一人複選多角色（權限自動取聯集），並可個別微調 `+支援 POS 收銀`、`+改價／折扣／記帳`、`+辦理銷售退貨`、`+儲存雲端條碼範本`。
+- **信箱白名單預先指派**：管理員可事先登錄 Google 信箱、角色與預設機台；人員首次登入即自動原子認領開通，免停留在待審核畫面（前後端與 `firestore.rules` 雙重驗證）。
+
+### 4. 條碼標籤設計與列印工作台（`/labels`，相容 BarTender `.btw`）
+- **純前端 `.btw` 解包與毫米級 CAD 畫布**：單一精簡工具列，支援 `📄 開新空白（Alt+N）`、`🧹 清空`、拖曳匯入 `.btw`（擷取紙張規格、內嵌欄位與半透明原版預覽底圖校準）、尺規雙擊／拖曳全幅參考線與物件磁吸對齊、字寬比例（如 `69.2%` 窄體）與多子字串串接（Multi-SubStrings）。
+- **貼紙耗材 ＋ A4 / A5 / B5 一般文件雙用途（直印／橫印／一鍵等比放大）**：
+  - 內建 `1×3` 三排小貼（`99×15mm`、`100×15mm`，支援指定起始第 `1~3` 格省紙續印）、單排大貼（`71.3×50mm`、`100×80mm`）與自訂尺寸（精確至 `0.01 mm`，可自訂貨架插卡／標價牌）。
+  - 內建 **A4 / A5 / B5 滿版放大單張（`1×1`）與多格條碼參照表（`2×5=10格`、`3×7=21格`、`2×4=8格`）**，提供工具列 **`🔄 直/橫印`** 一鍵切換與 **`🔍 等比放大`**（自動放大條碼窄條寬度、高度與最高 `300pt` 字級，亦支援畫布直接拖曳條碼控制點縮放）。
+- **多廠牌條碼機支援（預設 `TSC TTP-345`）與四大列印通道**：
+  - 預設 **`TSC TTP-345`（`300 dpi · TSPL2`）**，同時相容 TSC、Zebra（`ZPL II`）、Godex、Argox、Xprinter／Gprinter／HPRT（`203 dpi · TSPL2`）、`ESC/POS` 熱感機與一般雷射／噴墨印表機。
+  - 支援 **① 驅動 / Wi-Fi / AirPrint / PDF 列印（`@page`）**、**② Chrome/Edge/Android WebUSB 直連列印**、**③ `📡 店內列印主機` 雲端無線中繼列印（手機／平板無線驅動櫃台條碼機）**、**④ Wi-Fi IP 直傳與 `.tspl / .zpl / .prn` 指令檔下載**，並內建歷史重印主控台（Reprint Console）。
+- **全畫面 RWD 觸控體驗**：電腦三欄工作台、平板左右滑出抽屜、手機底部抽屜與懸浮操作膠囊，並針對 Android 系統底部導覽列自動計算安全距離防遮擋。
+
+---
+
+## 網址路由一覽
+
+| 路由路徑 | 功能畫面 |
+| :--- | :--- |
+| `/pos` | POS 收銀台（掃碼、快速選單、折扣、保留訂單、結帳收據） |
+| `/labels` | 條碼標籤設計與列印工作台（相容 `.btw`、貼紙與 A4/A5 參照單） |
+| `/admin/overview` | 進銷存管理 — 營運總覽、日結關帳與月份報表 |
+| `/admin/products` | 進銷存管理 — 產品管理、低庫存叫貨清單與單品印標籤 |
+| `/admin/purchases` | 進銷存管理 — 整批進貨單、供應商應付核銷與進貨套印 |
+| `/admin/sales` | 進銷存管理 — 銷售明細、退貨沖銷與記帳應收核銷 |
+| `/admin/inventory` | 進銷存管理 — 單品／批次實盤調整與盤損紀錄 |
+| `/admin/staff` | 進銷存管理 — 人員多角色權限、預先指派白名單與機台設定 |
+| `/guide.html` | 內建圖文操作說明書與完整版本更新紀錄（支援關鍵字搜尋與離線閱讀） |
+| `/reset.html` | 緊急清除 Service Worker 快取與重新載入工具頁 |
+
+---
+
+## 專案目錄結構
+
+```text
+fycd.tc.shop.IC/
+├── public/                        # Firebase Hosting 靜態部署根目錄
+│   ├── index.html                 # 主應用入口（POS 收銀 + 進銷存管理 SPA）
+│   ├── labels.html                # 條碼標籤設計與列印工作台（/labels）
+│   ├── guide.html                 # 內建圖文操作說明書與版本更新紀錄
+│   ├── reset.html                 # PWA 快取緊急重設頁
+│   ├── service-worker.js          # PWA 離線快取與智慧更新 Service Worker
+│   ├── manifest.json              # PWA 安裝設定與捷徑
+│   ├── version.json               # 線上版本號對照檔（SemVer）
+│   ├── css/
+│   │   ├── app.css                # POS 與進銷存管理樣式（含毛玻璃細滾動條與 80mm 小票列印）
+│   │   └── labels.css             # 條碼工作台 CAD 畫布、RWD 抽屜與列印樣式
+│   └── js/
+│       ├── config.js              # 版本常數、Firebase 設定與多角色權限矩陣（ROLE_ACCESS）
+│       ├── firebase.js            # Firebase Auth / Firestore / App Check / Vertex AI 初始化
+│       ├── router.js              # History API 前端路由管理
+│       ├── utils.js               # 原子流水單號交易、加權平均成本、台北時區工具
+│       ├── pwa.js                 # Service Worker 註冊與非侵入式更新橫幅
+│       ├── numpad.js              # 自訂觸控數字鍵盤
+│       ├── app.js                 # POS 收銀與進銷存管理核心業務邏輯
+│       └── labels/
+│           ├── barcode-engine.js  # Code 128 Auto/A/B/C、EAN/UPC/Code39/ITF14、QR/DataMatrix SVG 引擎
+│           ├── btw-parser.js      # BarTender .btw Compound File 解包與欄位／底圖擷取器
+│           ├── tspl-webusb.js     # TSPL2 / ZPL II / ESC-POS 1-bit 點陣指令編譯與 WebUSB 通訊
+│           └── labels-app.js      # 條碼工作台 CAD 畫布、A4/A5 拼版縮放、Excel JOIN 與雲端列印佇列
+├── scripts/
+│   ├── bump.mjs                   # 一鍵同步升級全站 SemVer 版本號腳本
+│   └── check.mjs                  # JS/ESM 語法、版本一致性、關鍵介面契約與命名規範自動檢查
+├── docs/
+│   └── label-studio-spec.md       # 條碼標籤工作台與 .btw 相容規格書
+├── firestore.rules                # Cloud Firestore 安全性規則（多角色 RBAC 與原子交易驗證）
+├── firebase.json                  # Firebase Hosting 路由重寫與 Cache-Control 設定
+├── AGENTS.md                      # 儲存庫開發規範與維護守則
+└── package.json                   # 專案資訊與檢查／升版指令
+```
+
+---
+
+## 開發、檢查與部署流程
+
+### 1. 執行語法與版本一致性檢查
+每次修改後請執行自動檢查（驗證所有 Classic JS / ES Modules 語法、全站 SemVer 版本號同步、核心資料契約與品牌用語規範）：
 ```bash
-git init
-git add .
-git commit -m "Initial commit - Google Site PWA"
-git remote add origin https://github.com/YOUR_USERNAME/google-site-pwa.git
-git push -u origin main
+npm run check
+```
+
+### 2. 升級版本號（SemVer）
+發布新功能或修正時，請先更新 [`public/guide.html`](./public/guide.html)（功能章節與 `#sec-changelog`）及本 `README.md`（若新增模組或路由），再執行一鍵升版：
+```bash
+npm run bump -- <MAJOR.MINOR.PATCH>
+npm run check
+```
+> `npm run bump` 會自動同步更新 `package.json`、`public/version.json`、`public/service-worker.js`、`public/index.html`、`public/labels.html`、`public/guide.html`、`README.md` 及所有前端模組的快取參數。
+
+### 3. 部署至 Firebase
+```bash
+# 部署前端靜態網站（Firebase Hosting）
+npx -y firebase-tools@latest deploy --only hosting --project fycd-tc-shop-ic --non-interactive
+
+# 若有修改 firestore.rules，先執行 dry-run 驗證再部署規則
+npx -y firebase-tools@latest deploy --only firestore:rules --project fycd-tc-shop-ic --dry-run --non-interactive
+npx -y firebase-tools@latest deploy --only firestore:rules --project fycd-tc-shop-ic --non-interactive
 ```
 
 ---
 
-### 3. Enable GitHub Pages
-
-- Go to your GitHub repository
-- Settings → Pages
-- Select `main` branch and root (`/`)
-- GitHub will provide a public URL like:  
-  `https://your-username.github.io/google-site-pwa/`
-
----
-
-### 4. Test PWA Installation
-
-Open the site on Chrome or Edge. You should see an install prompt:
-
-- 💻 Desktop: address bar → install icon
-- 📱 Mobile: Chrome menu → "Add to Home screen"
-
----
-
-## 📦 Credits
-
-Built using [PWABuilder](https://www.pwabuilder.com) principles with manual customization.
-
----
-
-## 📬 Questions?
-
-If you'd like to support offline caching, add additional features, or build a more dynamic app, feel free to contact me or open an issue!
+## 維護規範摘要（詳見 [`AGENTS.md`](./AGENTS.md)）
+1. **文件同步**：新增功能或變更流程時，務必同步更新內建操作說明書 [`public/guide.html`](./public/guide.html)（含 `#sec-changelog`）與本 [`README.md`](./README.md)。
+2. **版本一致**：全站嚴格採用 `MAJOR.MINOR.PATCH` SemVer，並透過 `npm run bump` 與 `npm run check` 確保版本一致。
+3. **名稱與術語**：品牌名稱一律使用 **「崇元福利社智慧核」**（不加「系統」二字）；交易術語一律使用 **「銷售」**（不使用「銷貨」）。

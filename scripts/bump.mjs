@@ -58,4 +58,13 @@ guide = guide.replace(`<span class="ver-pill">v${oldVer}</span>`, `<span class="
 guide = guide.replace(`（如 <span class="code">v${oldVer}</span>）`, `（如 <span class="code">v${nextVer}</span>）`);
 fs.writeFileSync(guidePath, guide, 'utf8');
 
-console.log(`Bumped version ${oldVer} -> ${nextVer} (${today}). Remember to prepend a changelog entry to public/guide.html #sec-changelog!`);
+// 5. README.md version badge and current version header
+const readmePath = path.join(root, 'README.md');
+if (fs.existsSync(readmePath)) {
+  let readme = fs.readFileSync(readmePath, 'utf8');
+  readme = readme.replace(`version-v${oldVer}-`, `version-v${nextVer}-`);
+  readme = readme.replace(`目前版本：\`v${oldVer}\``, `目前版本：\`v${nextVer}\``);
+  fs.writeFileSync(readmePath, readme, 'utf8');
+}
+
+console.log(`Bumped version ${oldVer} -> ${nextVer} (${today}). Remember to update public/guide.html #sec-changelog (and README.md if modules/routes changed)!`);
