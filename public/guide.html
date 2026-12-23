@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.13.0</span>
+        <span class="ver-pill">v1.14.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -733,10 +733,12 @@
         </div>
         <ul>
           <li><strong>單一精簡工具列、開新空白頁（<span class="code">Alt+N</span>）、一鍵清空畫布與 <span class="code">.btw</span> 匯入</strong>：頂部整併為單排工具列（檔案、復原、版面／A4、直橫印、等比放大、資料與列印一目了然；「歷史重印紀錄、連接 USB 標籤機、店內列印主機、匯出 JSON」收納於右側 <strong>「⚙ 更多 ▾」</strong>）。點擊 <strong>「📄 開新空白」</strong>（<span class="code">Alt+N</span>）即可建立<strong>純空白頁面</strong>（亦可選帶入基礎 4 欄範例）；點擊 <strong>「🧹 清空」</strong> 則可在保留目前紙張規格下，一鍵清空畫布上所有文字、條碼與底圖（支援 <span class="code">Ctrl+Z</span> / <span class="code">↩</span> 復原）。亦可將 <span class="code">.btw</span> 檔拖曳進畫面（<span class="code">Ctrl+O</span>）解包擷取紙張規格、欄位與<strong>原版預覽底圖</strong>，按 <strong><span class="code">Ctrl+S</span> 儲存雲端範本</strong>。</li>
-          <li><strong>一般 A4 / A5 / B5 文件與放大條碼參照單（直印／橫印＋一鍵等比放大）</strong>：
+          <li><strong>一般 A4 / A5 / B5 文件、貨架插卡自動排版與放大條碼參照單（直印／橫印＋框線與色彩樣式）</strong>：
             <ul>
-              <li><strong>貼紙與 A4 / A5 雙用途規格庫</strong>：點選工具列 <strong>「📐 頁面/A4」</strong>，除了熱感貼紙耗材（<span class="code">99×15</span>、<span class="code">100×80</span> 等）外，可直接點選 <strong>「A4 直印 (<span class="code">210×297mm</span>)」、「A4 橫印 (<span class="code">297×210mm</span>)」、「A5 直印 (<span class="code">148×210mm</span>)」、「A5 橫印 (<span class="code">210×148mm</span>)」、「B5 橫印」</strong> 滿版單張海報／貨架參照單，或 <strong>「A4 雙欄 10 格 (<span class="code">2×5</span>)」、「A4 三欄 21 格 (<span class="code">3×7</span>)」、「A5 雙欄 8 格 (<span class="code">2×4</span>)」</strong> 條碼對照表（點選一般紙張時自動切換為「一般印表機／PDF 輸出」模式，並輸出原生 CSS <span class="code">@page { size: A4 landscape / portrait }</span> 自動對齊印表機紙向）。</li>
-              <li><strong>一鍵直印／橫印與等比放大條碼</strong>：工具列提供 <strong>「🔄 直/橫印」</strong>（一鍵對調紙張長寬切換直向／橫向）與 <strong>「🔍 等比放大」</strong>（將原本小貼紙上的條碼窄條寬度、條碼高度與文字字級一鍵自動等比放大鋪滿 A5 / A4 單格，也可在「頁面設定」勾選套用新尺寸時自動等比縮放，或直接在畫布拖曳條碼四邊／四角控制點自由拉大條碼寬高）。</li>
+              <li><strong>工具列直接切換紙張尺寸</strong>：工具列最醒目處提供 <strong>紙張下拉選單</strong>（<span class="code">貼紙 99×15 / 100×80</span>、<span class="code">A4 直印 / 橫印</span>、<span class="code">A5 直印 / 橫印</span>、<span class="code">B5 橫印</span>、<span class="code">A4 10格 / 21格</span>、<span class="code">A5 8格</span> 及 <span class="code">自訂／貨架卡排版…</span>），一眼即可切換，不須再進深層彈窗尋找。</li>
+              <li><strong>貨架標籤／插卡一鍵自動排滿</strong>：點選 <strong>「📐 設定」</strong>（或下拉選單最後一項）打開 <strong>「③ 貨架標籤／插卡一鍵自動排滿」</strong>，選擇底紙（<span class="code">A4 / A5 直印或橫印</span>）並輸入單格卡槽寬高（如 <span class="code">90×38 mm</span>）與裁切間距，點擊 <strong>「✨ 自動排滿」</strong> 即自動計算最大欄列數與置中邊距，並可勾選自動加上<strong>虛線裁切外框</strong>，印出即可裁切插入透明標價軌。</li>
+              <li><strong>一鍵直印／橫印與等比放大條碼</strong>：工具列提供 <strong>「🔄 直/橫印」</strong>（一鍵對調紙張長寬）與 <strong>「🔍 等比放大」</strong>（自動放大條碼窄條寬度、高度與文字字級鋪滿 A5 / A4 單格，亦支援直接拖曳條碼控制點縮放）。</li>
+              <li><strong>完整框線、線條與彩印色彩屬性面板</strong>：點選 <strong>「▭ 矩形外框」</strong> 或 <strong>「─ 線條」</strong> 即可於右側屬性面板精調<strong>粗細（<span class="code">0.1–10 mm</span> 與常用快選鈕）</strong>、<strong>線條樣式（實線／虛線裁切線／點線／雙線）</strong>、<strong>框線顏色（黑／灰／紅／藍／橘與自由色票）</strong>、<strong>圓角半徑</strong>、<strong>底色填滿</strong>及一鍵切換<strong>橫線／直線</strong>；文字物件亦支援選配<strong>文字色彩、背景色與外框粗細</strong>，方便印製促銷貨架牌。</li>
             </ul>
           </li>
           <li><strong>尺規點兩下與 <span class="code">Ctrl</span>+滑鼠／手指拖曳參考線（支援手機與平板 RWD 全畫面工作檯）</strong>：上方與左側毫米尺規以單張標籤左上角 <span class="code">(0, 0)</span> 為精準原點並即時追蹤游標紅線；在電腦與手機／平板上皆可於尺規<strong>點兩下</strong>，或直接用<strong>手指從尺規拖曳</strong>（電腦亦可在畫布按住 <span class="code">Ctrl</span>+滑鼠拖曳）拉出橫跨整個中央工作區的垂直／水平參考線（支援拖曳微調、畫布物件邊緣與中心磁吸對齊、隨雲端範本保存且列印不印出；連點兩下參考線或拖回尺規即可移除）。<strong>手機與平板版採用全畫面 App Shell 架構</strong>：預設啟用<strong>「適應畫面」智慧縮放</strong>（支援 <span class="code">18%–600%</span> 縮放，無論 <span class="code">1×3</span> 貼紙或 <span class="code">A4 / A5</span> 整頁參照單皆完整一覽無遺），左側「<span class="code">🧰 元件/欄位</span>」與右側「<span class="code">⚙ 屬性</span>」改為<strong>滑出式側邊抽屜（平板）／底部抽屜（手機）</strong>，點選畫布物件時底部即時浮出<strong>懸浮操作膠囊（調整屬性 · 完整設定 · 刪除）</strong>。</li>
@@ -766,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.13.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.14.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -784,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.14.0</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>條碼標籤工作台（<span class="code">/labels</span>）新增「工具列紙張尺寸下拉選單」、「A4/A5 貨架插卡自動排滿計算器」與「框線／線條粗細樣式＋彩印文字色彩屬性面板」</strong>：直接於工具列提供醒目 <strong>紙張下拉選單</strong>（貼紙／A4 直橫印／A5 直橫印／B5／多格參照表／自訂貨架卡）；頁面設定新增 <strong>「③ 貨架標籤／插卡一鍵自動排滿」</strong>（輸入單格寬高與裁切間距自動算出最大欄列數與置中邊距，並可一鍵插入虛線裁切外框）；右側屬性面板補齊<strong>矩形框與線條專屬編輯區</strong>（<span class="code">0.1–10 mm</span> 粗細快選、實線／虛線／點線／雙線、框線與底色色票、圓角半徑、橫線↔直線切換），並為文字物件新增選配之<strong>文字色彩、背景色與外框粗細</strong>。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.13.0</span><span class="changelog-date">2026-12-24</span></div>

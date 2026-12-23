@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.13.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.14.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.13.0</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.14.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -56,7 +56,28 @@
         <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="設定貼紙尺寸、A4/A5 一般文件、直印/橫印與印表機">📐 頁面/A4</button>
+        <select id="tb-paper-select" class="bt-select-sm" style="width:148px;font-weight:700;color:#0f172a;border-color:#93c5fd;background:#eff6ff;" title="一鍵切換貼紙尺寸、A4 / A5 / B5 一般文件或自訂貨架卡">
+          <optgroup label="① 條碼貼紙（熱感／熱轉印）">
+            <option value="99x15_1x3">🏷 貼紙 99×15 (1×3)</option>
+            <option value="100x15_1x3">🏷 貼紙 100×15 (1×3)</option>
+            <option value="71.3x50_1x1">🏷 大貼 71.3×50</option>
+            <option value="100x80_1x1">🏷 大貼 100×80</option>
+            <option value="40x30_1x1">🏷 單排 40×30</option>
+            <option value="50x30_1x1">🏷 單排 50×30</option>
+          </optgroup>
+          <optgroup label="② A4 / A5 / B5 一般文件">
+            <option value="a4_p_1x1">📄 A4 直印 (210×297)</option>
+            <option value="a4_l_1x1">📄 A4 橫印 (297×210)</option>
+            <option value="a5_p_1x1">📄 A5 直印 (148×210)</option>
+            <option value="a5_l_1x1">📄 A5 橫印 (210×148)</option>
+            <option value="b5_l_1x1">📄 B5 橫印 (250×176)</option>
+            <option value="a4_grid_2x5">📋 A4 10格 (2×5)</option>
+            <option value="a4_grid_3x7">📋 A4 21格 (3×7)</option>
+            <option value="a5_grid_2x4">📋 A5 8格 (2×4)</option>
+          </optgroup>
+          <option value="__custom__">📐 自訂／貨架卡排版…</option>
+        </select>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="開啟完整頁面設定、A4/A5 貨架卡自動排版計算器與印表機設定">📐 設定</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-flip-orient" title="一鍵切換直印 (Portrait) ／ 橫印 (Landscape)">🔄 直/橫印</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-scale-fit" title="將目前條碼與文字一鍵等比放大／縮放至鋪滿紙張（適合放大成 A5/A4 參照單）">🔍 等比放大</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
@@ -300,9 +321,23 @@
               <div><label style="font-size:11px;color:#64748b;">大小 (pt)</label><input id="insp-pt" type="number" step="0.5" min="3" max="300" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;color:#0369a1;font-weight:700;">字寬比例 (%)</label><input id="insp-wscale" type="number" step="0.1" min="10" max="200" class="bt-input-sm" style="width:100%;" /></div>
             </div>
-            <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-bottom:8px;">
               <input type="checkbox" id="insp-autofit" /> 品名過長時自動縮放符合邊界
             </label>
+            <div style="border-top:1px dashed #e2e8f0;padding-top:6px;">
+              <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:5px;">文字色彩與外框（選配・彩印促銷牌好用）</div>
+              <div class="bt-prop-2col" style="margin-bottom:5px;">
+                <div><label style="font-size:11px;color:#64748b;">文字色</label><input id="insp-text-color" type="color" value="#000000" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" /></div>
+                <div>
+                  <label style="font-size:11px;color:#64748b;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="insp-text-bg-on" /> 底色</label>
+                  <input id="insp-text-bg" type="color" value="#fef08a" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" />
+                </div>
+              </div>
+              <div class="bt-prop-2col">
+                <div><label style="font-size:11px;color:#64748b;">外框粗細 (mm)</label><input id="insp-text-border-mm" type="number" step="0.1" min="0" max="5" value="0" class="bt-input-sm" style="width:100%;" /></div>
+                <div><label style="font-size:11px;color:#64748b;">外框色</label><input id="insp-text-border-color" type="color" value="#000000" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" /></div>
+              </div>
+            </div>
           </div>
 
           <!-- 條碼專屬 -->
@@ -352,6 +387,60 @@
             <div class="bt-prop-row">
               <label>可讀字級 (pt)</label>
               <input id="insp-hr-pt" type="number" step="0.5" min="2.5" max="120" class="bt-input-sm" />
+            </div>
+          </div>
+
+          <!-- 矩形外框 / 分隔線專屬 -->
+          <div id="insp-shape-sec" class="bt-prop-group hidden">
+            <div class="bt-pane-title"><span id="insp-shape-title">框線與線條樣式</span></div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;color:#64748b;">粗細 / 線寬 (mm)</label><input id="insp-stroke-mm" type="number" step="0.05" min="0.1" max="10" value="0.3" class="bt-input-sm" style="width:100%;" /></div>
+              <div>
+                <label style="font-size:11px;color:#64748b;">線條樣式</label>
+                <select id="insp-stroke-style" class="bt-select-sm" style="width:100%;">
+                  <option value="solid">實線</option>
+                  <option value="dashed">虛線（裁切線）</option>
+                  <option value="dotted">點線</option>
+                  <option value="double">雙線（矩形框）</option>
+                </select>
+              </div>
+            </div>
+            <div class="bt-quick-pills" style="margin-bottom:7px;">
+              <button type="button" class="bt-btn bt-btn-outline" data-stroke-preset="0.15">0.15mm</button>
+              <button type="button" class="bt-btn bt-btn-outline" data-stroke-preset="0.3">0.3mm</button>
+              <button type="button" class="bt-btn bt-btn-outline" data-stroke-preset="0.6">0.6mm</button>
+              <button type="button" class="bt-btn bt-btn-outline" data-stroke-preset="1.2">1.2mm</button>
+              <button type="button" class="bt-btn bt-btn-outline" data-stroke-preset="2">2mm</button>
+            </div>
+            <div class="bt-prop-row" style="align-items:center;">
+              <label>框線顏色</label>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <input id="insp-stroke-color" type="color" value="#000000" class="bt-input-sm" style="width:36px;height:24px;padding:1px;" />
+                <button type="button" class="bt-color-swatch" data-stroke-color="#000000" style="background:#000000;" title="黑"></button>
+                <button type="button" class="bt-color-swatch" data-stroke-color="#64748b" style="background:#64748b;" title="灰"></button>
+                <button type="button" class="bt-color-swatch" data-stroke-color="#dc2626" style="background:#dc2626;" title="紅"></button>
+                <button type="button" class="bt-color-swatch" data-stroke-color="#0284c7" style="background:#0284c7;" title="藍"></button>
+                <button type="button" class="bt-color-swatch" data-stroke-color="#d97706" style="background:#d97706;" title="橘"></button>
+              </div>
+            </div>
+            <div id="insp-rect-only">
+              <div class="bt-prop-row">
+                <label>圓角半徑 (mm)</label>
+                <input id="insp-radius-mm" type="number" step="0.2" min="0" max="40" value="0.8" class="bt-input-sm" />
+              </div>
+              <div class="bt-prop-row" style="align-items:center;">
+                <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" id="insp-filled" /> 底色填滿</label>
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <input id="insp-fill-color" type="color" value="#f1f5f9" class="bt-input-sm" style="width:36px;height:24px;padding:1px;" />
+                  <button type="button" class="bt-color-swatch" data-fill-color="#f1f5f9" style="background:#f1f5f9;" title="淺灰"></button>
+                  <button type="button" class="bt-color-swatch" data-fill-color="#fef08a" style="background:#fef08a;" title="特價黃"></button>
+                  <button type="button" class="bt-color-swatch" data-fill-color="#fee2e2" style="background:#fee2e2;" title="淺紅"></button>
+                  <button type="button" class="bt-color-swatch" data-fill-color="#000000" style="background:#000000;" title="黑底"></button>
+                </div>
+              </div>
+            </div>
+            <div id="insp-line-only" class="hidden" style="margin-top:4px;">
+              <button type="button" class="bt-btn bt-btn-outline" id="insp-line-flip" style="width:100%;">↻ 切換橫線 ／ 直線</button>
             </div>
           </div>
 
@@ -481,6 +570,39 @@
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_grid_2x5">A4 刷碼參照表 (2×5=10格)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_grid_3x7">A4 貼紙/目錄表 (3×7=21格)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a5_grid_2x4">A5 刷碼參照表 (2×4=8格)</button>
+          </div>
+        </div>
+        <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:10px;margin-bottom:10px;">
+          <div style="font-weight:700;font-size:12px;color:#92400e;margin-bottom:6px;">③ 貨架標籤／插卡一鍵自動排滿（輸入卡槽尺寸，自動算欄列與置中邊距）</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;">
+            <div>
+              <label style="font-size:11px;color:#64748b;display:block;">底紙規格</label>
+              <select id="ps-shelf-base" class="bt-select-sm" style="height:28px;">
+                <option value="a4_p">A4 直 (210×297)</option>
+                <option value="a4_l">A4 橫 (297×210)</option>
+                <option value="a5_p">A5 直 (148×210)</option>
+                <option value="a5_l">A5 橫 (210×148)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;color:#64748b;display:block;">單格寬 (mm)</label>
+              <input id="ps-shelf-w" type="number" step="0.5" min="10" max="290" value="90" class="bt-input-sm" style="width:68px;height:28px;" />
+            </div>
+            <div>
+              <label style="font-size:11px;color:#64748b;display:block;">單格高 (mm)</label>
+              <input id="ps-shelf-h" type="number" step="0.5" min="10" max="290" value="38" class="bt-input-sm" style="width:68px;height:28px;" />
+            </div>
+            <div>
+              <label style="font-size:11px;color:#64748b;display:block;">裁切間距 (mm)</label>
+              <input id="ps-shelf-gap" type="number" step="0.5" min="0" max="20" value="2" class="bt-input-sm" style="width:64px;height:28px;" />
+            </div>
+            <button type="button" class="bt-btn bt-btn-primary" id="btn-ps-shelf-calc" style="height:28px;">✨ 自動排滿</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">
+            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:5px;color:#78350f;cursor:pointer;">
+              <input type="checkbox" id="ps-shelf-cutline" checked /> 自動在單格加上<strong>虛線裁切外框</strong>（印出後方便剪裁）
+            </label>
+            <span id="ps-shelf-result" style="font-size:11.5px;font-weight:700;color:#b45309;"></span>
           </div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
@@ -765,6 +887,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.13.0"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.14.0"></script>
 </body>
 </html>

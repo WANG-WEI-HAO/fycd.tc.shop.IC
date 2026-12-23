@@ -33,6 +33,18 @@ html, body {
 input, select, textarea { font-family: inherit; user-select: text; }
 
 .hidden { display: none !important; }
+.bt-quick-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.bt-quick-pills .bt-btn { height: 22px; padding: 0 6px; font-size: 11px; }
+.bt-color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.bt-color-swatch:hover { transform: scale(1.1); }
 .bt-only-xs { display: none; }
 
 /* 頂部標題與選單列 (Region 1) */

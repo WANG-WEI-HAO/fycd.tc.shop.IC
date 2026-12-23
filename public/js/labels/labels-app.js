@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.13.0';
+} from '../config.js?v=1.14.0';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.13.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.13.0';
-import { initPWA } from '../pwa.js?v=1.13.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.13.0';
-import { parseBtwFile } from './btw-parser.js?v=1.13.0';
+} from '../firebase.js?v=1.14.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.14.0';
+import { initPWA } from '../pwa.js?v=1.14.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.14.0';
+import { parseBtwFile } from './btw-parser.js?v=1.14.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -38,7 +38,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.13.0';
+} from './tspl-webusb.js?v=1.14.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -643,17 +643,30 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
     el.innerHTML = res.svg.replace(/style="[^"]*"/, `style="width:${wPx}px;height:${hPx}px;display:block;shape-rendering:crispEdges;overflow:visible;"`);
   } else if (obj.type === 'rect') {
     const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
-    el.style.border = `${strokePx}px solid #000`;
+    const strokeStyle = obj.strokeStyle || 'solid';
+    const strokeColor = obj.strokeColor || '#000000';
+    el.style.border = `${strokePx}px ${strokeStyle} ${strokeColor}`;
     el.style.borderRadius = `${(Number(obj.radiusMm) || 0) * ppm}px`;
-    if (obj.filled) el.style.background = '#000';
+    el.style.boxSizing = 'border-box';
+    el.style.background = obj.filled ? (obj.fillColor || '#000000') : 'transparent';
   } else if (obj.type === 'line') {
     const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
-    el.style.height = `${strokePx}px`;
-    el.style.background = '#000';
+    const strokeStyle = obj.strokeStyle || 'solid';
+    const strokeColor = obj.strokeColor || '#000000';
+    const isVert = obj.orientation === 'v' || (obj.orientation !== 'h' && (Number(obj.h) || 0) > (Number(obj.w) || 0) * 1.5);
+    el.style.background = 'transparent';
+    el.style.border = 'none';
+    if (isVert) {
+      el.style.width = `${strokePx}px`;
+      el.style.borderLeft = `${strokePx}px ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
+    } else {
+      el.style.height = `${strokePx}px`;
+      el.style.borderTop = `${strokePx}px ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
+    }
   } else if (obj.type === 'image' && obj.dataUrl) {
     el.innerHTML = `<img src="${obj.dataUrl}" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;" />`;
   } else {
-    // 文字物件 (支援多行、微軟正黑體、Width Scale % 如 69.2%、反白、Auto-Fit)
+    // 文字物件 (支援多行、微軟正黑體、Width Scale % 如 69.2%、反白、彩印色彩/外框、Auto-Fit)
     const ptToMm = 25.4 / 72;
     let fontPx = Math.max(6, (Number(obj.fontPt) || 8) * ptToMm * ppm);
     const scaleX = Math.max(0.1, Math.min(2.0, (Number(obj.widthScale) || 100) / 100));
@@ -675,12 +688,20 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
     inner.style.textAlign = obj.align || 'left';
     inner.style.width = `${100 / scaleX}%`;
     inner.style.transform = `scaleX(${scaleX})`;
+    el.style.boxSizing = 'border-box';
+    if (Number(obj.borderMm) > 0) {
+      el.style.border = `${Math.max(1, Number(obj.borderMm) * ppm)}px solid ${obj.borderColor || '#000000'}`;
+    }
     if (obj.inverse) {
       el.style.background = '#000';
       inner.style.color = '#fff';
       inner.style.padding = '0 2px';
     } else {
-      inner.style.color = '#000';
+      if (obj.bgColor) {
+        el.style.background = obj.bgColor;
+        inner.style.padding = '0 2px';
+      }
+      inner.style.color = obj.textColor || '#000';
     }
     inner.textContent = val;
     el.appendChild(inner);
@@ -704,6 +725,7 @@ function renderCanvas() {
   if ($('tb-zoom')) {
     $('tb-zoom').value = zoomMode === 'fit' ? 'fit' : String(zoomMode);
   }
+  syncToolbarPaperSelect();
   const ppm = pxPerMm();
   const p = template.page;
   const cols = Math.max(1, Number(p.cols) || 1);
@@ -1086,8 +1108,12 @@ function renderInspector() {
 
   const isText = obj.type === 'text';
   const isBc = obj.type === 'barcode';
+  const isRect = obj.type === 'rect';
+  const isLine = obj.type === 'line';
+  const isShape = isRect || isLine;
   $('insp-text-sec').classList.toggle('hidden', !isText);
   $('insp-bc-sec').classList.toggle('hidden', !isBc);
+  $('insp-shape-sec')?.classList.toggle('hidden', !isShape);
   $('insp-ds-sec').classList.toggle('hidden', !(isText || isBc));
 
   if (isText) {
@@ -1095,6 +1121,11 @@ function renderInspector() {
     $('insp-pt').value = obj.fontPt ?? 8;
     $('insp-wscale').value = obj.widthScale ?? 100;
     $('insp-autofit').checked = Boolean(obj.autoFit);
+    if ($('insp-text-color')) $('insp-text-color').value = obj.textColor || '#000000';
+    if ($('insp-text-bg-on')) $('insp-text-bg-on').checked = Boolean(obj.bgColor);
+    if ($('insp-text-bg')) $('insp-text-bg').value = obj.bgColor || '#fef08a';
+    if ($('insp-text-border-mm')) $('insp-text-border-mm').value = Number(obj.borderMm) || 0;
+    if ($('insp-text-border-color')) $('insp-text-border-color').value = obj.borderColor || '#000000';
     // 同步頂部工具列
     $('tb-font-family').value = obj.fontFamily || 'Microsoft JhengHei';
     $('tb-font-pt').value = obj.fontPt ?? 8;
@@ -1110,6 +1141,19 @@ function renderInspector() {
     $('insp-hr-pos').value = obj.humanPos || 'below';
     $('insp-hr-align').value = obj.humanAlign || 'center';
     $('insp-hr-pt').value = obj.humanPt ?? 5;
+  }
+  if (isShape) {
+    if ($('insp-shape-title')) $('insp-shape-title').textContent = isRect ? '矩形外框樣式與底色' : '線條粗細、樣式與方向';
+    if ($('insp-stroke-mm')) $('insp-stroke-mm').value = Number(obj.strokeMm) || 0.3;
+    if ($('insp-stroke-style')) $('insp-stroke-style').value = obj.strokeStyle || 'solid';
+    if ($('insp-stroke-color')) $('insp-stroke-color').value = obj.strokeColor || '#000000';
+    $('insp-rect-only')?.classList.toggle('hidden', !isRect);
+    $('insp-line-only')?.classList.toggle('hidden', !isLine);
+    if (isRect) {
+      if ($('insp-radius-mm')) $('insp-radius-mm').value = Number(obj.radiusMm) || 0;
+      if ($('insp-filled')) $('insp-filled').checked = Boolean(obj.filled);
+      if ($('insp-fill-color')) $('insp-fill-color').value = obj.fillColor || '#f1f5f9';
+    }
   }
 
   if (isText || isBc) {
@@ -1835,11 +1879,26 @@ async function executeBrowserPrint() {
           wrap.style.height = `${res.heightMm.toFixed(3)}mm`;
           wrap.innerHTML = res.svg;
         } else if (obj.type === 'rect') {
-          wrap.style.border = `${(Number(obj.strokeMm) || 0.25).toFixed(3)}mm solid #000`;
-          if (obj.filled) wrap.style.background = '#000';
+          const strokeMm = Number(obj.strokeMm) || 0.25;
+          const strokeStyle = obj.strokeStyle || 'solid';
+          const strokeColor = obj.strokeColor || '#000000';
+          wrap.style.boxSizing = 'border-box';
+          wrap.style.border = `${strokeMm.toFixed(3)}mm ${strokeStyle} ${strokeColor}`;
+          wrap.style.borderRadius = `${(Number(obj.radiusMm) || 0).toFixed(3)}mm`;
+          if (obj.filled) wrap.style.background = obj.fillColor || '#000000';
         } else if (obj.type === 'line') {
-          wrap.style.height = `${(Number(obj.strokeMm) || 0.25).toFixed(3)}mm`;
-          wrap.style.background = '#000';
+          const strokeMm = Number(obj.strokeMm) || 0.25;
+          const strokeStyle = obj.strokeStyle || 'solid';
+          const strokeColor = obj.strokeColor || '#000000';
+          const isVert = obj.orientation === 'v' || (obj.orientation !== 'h' && (Number(obj.h) || 0) > (Number(obj.w) || 0) * 1.5);
+          wrap.style.background = 'transparent';
+          if (isVert) {
+            wrap.style.width = `${strokeMm.toFixed(3)}mm`;
+            wrap.style.borderLeft = `${strokeMm.toFixed(3)}mm ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
+          } else {
+            wrap.style.height = `${strokeMm.toFixed(3)}mm`;
+            wrap.style.borderTop = `${strokeMm.toFixed(3)}mm ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
+          }
         } else if (obj.type === 'image' && obj.dataUrl) {
           wrap.innerHTML = `<img src="${obj.dataUrl}" style="width:100%;height:100%;object-fit:contain;" />`;
         } else {
@@ -1862,11 +1921,16 @@ async function executeBrowserPrint() {
           inner.style.width = `${100 / scaleX}%`;
           inner.style.transformOrigin = 'left top';
           inner.style.transform = `scaleX(${scaleX})`;
+          wrap.style.boxSizing = 'border-box';
+          if (Number(obj.borderMm) > 0) {
+            wrap.style.border = `${Number(obj.borderMm).toFixed(3)}mm solid ${obj.borderColor || '#000000'}`;
+          }
           if (obj.inverse) {
             wrap.style.background = '#000';
             inner.style.color = '#fff';
           } else {
-            inner.style.color = '#000';
+            if (obj.bgColor) wrap.style.background = obj.bgColor;
+            inner.style.color = obj.textColor || '#000';
           }
           inner.textContent = val;
           wrap.appendChild(inner);
@@ -2670,6 +2734,55 @@ $('insp-font').onchange = e => { const o = getSelectedObj(); if (o) { pushUndo()
 $('insp-pt').oninput = e => { const o = getSelectedObj(); if (o) { o.fontPt = Number(e.target.value) || 8; renderCanvas(); } };
 $('insp-wscale').oninput = e => { const o = getSelectedObj(); if (o) { o.widthScale = Number(e.target.value) || 100; renderCanvas(); } };
 $('insp-autofit').onchange = e => { const o = getSelectedObj(); if (o) { o.autoFit = e.target.checked; renderCanvas(); } };
+if ($('insp-text-color')) $('insp-text-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.textColor = e.target.value; renderCanvas(); } };
+if ($('insp-text-bg-on')) $('insp-text-bg-on').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'text') { pushUndo(); o.bgColor = e.target.checked ? ($('insp-text-bg')?.value || '#fef08a') : ''; renderCanvas(); } };
+if ($('insp-text-bg')) $('insp-text-bg').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.bgColor = e.target.value; if ($('insp-text-bg-on')) $('insp-text-bg-on').checked = true; renderCanvas(); } };
+if ($('insp-text-border-mm')) $('insp-text-border-mm').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
+if ($('insp-text-border-color')) $('insp-text-border-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderColor = e.target.value; renderCanvas(); } };
+
+if ($('insp-stroke-mm')) $('insp-stroke-mm').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeMm = Math.max(0.1, Number(e.target.value) || 0.3); renderCanvas(); } };
+if ($('insp-stroke-style')) $('insp-stroke-style').onchange = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { pushUndo(); o.strokeStyle = e.target.value; renderCanvas(); } };
+if ($('insp-stroke-color')) $('insp-stroke-color').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeColor = e.target.value; renderCanvas(); } };
+document.querySelectorAll('[data-stroke-preset]').forEach(btn => btn.onclick = () => {
+  const o = getSelectedObj();
+  if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
+  pushUndo();
+  o.strokeMm = Number(btn.dataset.strokePreset) || 0.3;
+  if ($('insp-stroke-mm')) $('insp-stroke-mm').value = o.strokeMm;
+  renderCanvas();
+});
+document.querySelectorAll('[data-stroke-color]').forEach(btn => btn.onclick = () => {
+  const o = getSelectedObj();
+  if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
+  pushUndo();
+  o.strokeColor = btn.dataset.strokeColor;
+  if ($('insp-stroke-color')) $('insp-stroke-color').value = o.strokeColor;
+  renderCanvas();
+});
+document.querySelectorAll('[data-fill-color]').forEach(btn => btn.onclick = () => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'rect') return;
+  pushUndo();
+  o.filled = true;
+  o.fillColor = btn.dataset.fillColor;
+  if ($('insp-filled')) $('insp-filled').checked = true;
+  if ($('insp-fill-color')) $('insp-fill-color').value = o.fillColor;
+  renderCanvas();
+});
+if ($('insp-radius-mm')) $('insp-radius-mm').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'rect') { o.radiusMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
+if ($('insp-filled')) $('insp-filled').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'rect') { pushUndo(); o.filled = e.target.checked; if (o.filled && !o.fillColor) o.fillColor = $('insp-fill-color')?.value || '#f1f5f9'; renderCanvas(); } };
+if ($('insp-fill-color')) $('insp-fill-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'rect') { o.filled = true; o.fillColor = e.target.value; if ($('insp-filled')) $('insp-filled').checked = true; renderCanvas(); } };
+if ($('insp-line-flip')) $('insp-line-flip').onclick = () => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'line') return;
+  pushUndo();
+  const currentlyVert = o.orientation === 'v' || (o.orientation !== 'h' && (Number(o.h) || 0) > (Number(o.w) || 0) * 1.5);
+  const len = Math.max(Number(o.w) || 0, Number(o.h) || 0, 10);
+  const thick = Math.max(0.2, Number(o.strokeMm) || 0.3);
+  if (currentlyVert) { o.orientation = 'h'; o.w = len; o.h = thick; }
+  else { o.orientation = 'v'; o.w = thick; o.h = len; }
+  renderCanvas();
+};
 $('insp-sym').onchange = e => { const o = getSelectedObj(); if (o) { pushUndo(); o.symbology = e.target.value; renderCanvas(); } };
 $('insp-subset').onchange = e => { const o = getSelectedObj(); if (o) { o.subset = e.target.value; renderCanvas(); } };
 $('insp-xdots').oninput = e => { const o = getSelectedObj(); if (o) { o.xDots = Math.max(1, Number(e.target.value) || 2); renderCanvas(); } };
@@ -2995,6 +3108,44 @@ $('ps-printer').oninput = e => {
   }
 };
 
+const PAPER_PRESET_MAP = {
+  '99x15_1x3':   { pw: 99.0,  ph: 15.0,  rows: 1, cols: 3, lw: 30.6,  lh: 15.0,  gaph: 3.6, gapv: 3.0, ml: 0,    mt: 0,    general: false },
+  '100x15_1x3':  { pw: 100.0, ph: 15.0,  rows: 1, cols: 3, lw: 31.6,  lh: 15.0,  gaph: 2.5, gapv: 3.0, ml: 0.1,  mt: 0,    general: false },
+  '71.3x50_1x1': { pw: 71.3,  ph: 50.0,  rows: 1, cols: 1, lw: 71.3,  lh: 50.0,  gaph: 0,   gapv: 3.0, ml: 0,    mt: 0,    general: false },
+  '100x80_1x1':  { pw: 100.0, ph: 80.0,  rows: 1, cols: 1, lw: 100.0, lh: 80.0,  gaph: 0,   gapv: 3.0, ml: 0,    mt: 0,    general: false },
+  '40x30_1x1':   { pw: 40.0,  ph: 30.0,  rows: 1, cols: 1, lw: 40.0,  lh: 30.0,  gaph: 0,   gapv: 3.0, ml: 0,    mt: 0,    general: false },
+  '50x30_1x1':   { pw: 50.0,  ph: 30.0,  rows: 1, cols: 1, lw: 50.0,  lh: 30.0,  gaph: 0,   gapv: 3.0, ml: 0,    mt: 0,    general: false },
+  'a4_p_1x1':    { pw: 210.0, ph: 297.0, rows: 1, cols: 1, lw: 194.0, lh: 281.0, gaph: 0,   gapv: 0,   ml: 8.0,  mt: 8.0,  general: true },
+  'a4_l_1x1':    { pw: 297.0, ph: 210.0, rows: 1, cols: 1, lw: 281.0, lh: 194.0, gaph: 0,   gapv: 0,   ml: 8.0,  mt: 8.0,  general: true },
+  'a5_p_1x1':    { pw: 148.0, ph: 210.0, rows: 1, cols: 1, lw: 136.0, lh: 198.0, gaph: 0,   gapv: 0,   ml: 6.0,  mt: 6.0,  general: true },
+  'a5_l_1x1':    { pw: 210.0, ph: 148.0, rows: 1, cols: 1, lw: 198.0, lh: 136.0, gaph: 0,   gapv: 0,   ml: 6.0,  mt: 6.0,  general: true },
+  'b5_l_1x1':    { pw: 250.0, ph: 176.0, rows: 1, cols: 1, lw: 236.0, lh: 162.0, gaph: 0,   gapv: 0,   ml: 7.0,  mt: 7.0,  general: true },
+  'a4_grid_2x5': { pw: 210.0, ph: 297.0, rows: 5, cols: 2, lw: 96.0,  lh: 54.0,  gaph: 6.0, gapv: 3.0, ml: 6.0,  mt: 7.5,  general: true },
+  'a4_grid_3x7': { pw: 210.0, ph: 297.0, rows: 7, cols: 3, lw: 63.5,  lh: 38.1,  gaph: 2.5, gapv: 0,   ml: 7.2,  mt: 15.1, general: true },
+  'a5_grid_2x4': { pw: 148.0, ph: 210.0, rows: 4, cols: 2, lw: 66.0,  lh: 47.0,  gaph: 6.0, gapv: 3.0, ml: 5.0,  mt: 6.5,  general: true }
+};
+
+function syncToolbarPaperSelect() {
+  const sel = $('tb-paper-select');
+  if (!sel || !template?.page) return;
+  const p = template.page;
+  const pw = Number(p.pageWidth) || 0;
+  const ph = Number(p.pageHeight) || 0;
+  const rows = Math.max(1, Number(p.rows) || 1);
+  const cols = Math.max(1, Number(p.cols) || 1);
+  const hit = Object.entries(PAPER_PRESET_MAP).find(([, spec]) =>
+    Math.abs(spec.pw - pw) < 0.3 && Math.abs(spec.ph - ph) < 0.3 && spec.rows === rows && spec.cols === cols
+  );
+  const customOpt = sel.querySelector('option[value="__custom__"]');
+  if (hit) {
+    sel.value = hit[0];
+    if (customOpt) customOpt.textContent = '📐 自訂／貨架卡排版…';
+  } else {
+    sel.value = '__custom__';
+    if (customOpt) customOpt.textContent = `📐 自訂 ${p.labelWidth}×${p.labelHeight} (${cols}×${rows})`;
+  }
+}
+
 function selectGeneralDriverPrinterInPageSetup() {
   const wifiPreset = PRINTER_PRESETS.find(p => p.id === 'wifi_driver');
   if (wifiPreset) {
@@ -3008,61 +3159,85 @@ function selectGeneralDriverPrinterInPageSetup() {
   }
 }
 
+if ($('tb-paper-select')) {
+  $('tb-paper-select').onchange = e => {
+    const key = e.target.value;
+    if (key === '__custom__') {
+      syncToolbarPaperSelect();
+      openPageSetupModal();
+      return;
+    }
+    const spec = PAPER_PRESET_MAP[key];
+    if (!spec) return;
+    pushUndo();
+    const p = template.page;
+    p.pageWidth = spec.pw; p.pageHeight = spec.ph;
+    p.rows = spec.rows; p.cols = spec.cols;
+    p.labelWidth = spec.lw; p.labelHeight = spec.lh;
+    p.gapHorz = spec.gaph; p.gapVert = spec.gapv;
+    p.marginLeft = spec.ml; p.marginTop = spec.mt;
+    if (spec.general) {
+      const wifiPreset = PRINTER_PRESETS.find(pr => pr.id === 'wifi_driver');
+      if (wifiPreset) {
+        template.printerName = wifiPreset.name;
+        template.dpi = wifiPreset.dpi;
+        template.printerLang = wifiPreset.lang;
+      }
+      if ((template.objects || []).length) scaleTemplateObjectsToFitLabel(p.labelWidth, p.labelHeight);
+    }
+    zoomMode = 'fit';
+    renderCanvas();
+    toast('ok', `已切換紙張為 ${e.target.options[e.target.selectedIndex]?.text || key}`);
+  };
+}
+
 document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () => {
   const k = btn.dataset.psPreset;
-  if (k === '99x15_1x3') {
-    $('ps-pw').value = 99.0; $('ps-ph').value = 15.0; $('ps-rows').value = 1; $('ps-cols').value = 3;
-    $('ps-lw').value = 30.6; $('ps-lh').value = 15.0; $('ps-gaph').value = 3.6; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
-  } else if (k === '100x15_1x3') {
-    $('ps-pw').value = 100.0; $('ps-ph').value = 15.0; $('ps-rows').value = 1; $('ps-cols').value = 3;
-    $('ps-lw').value = 31.6; $('ps-lh').value = 15.0; $('ps-gaph').value = 2.5; $('ps-gapv').value = 3.0; $('ps-ml').value = 0.1; $('ps-mt').value = 0;
-  } else if (k === '71.3x50_1x1') {
-    $('ps-pw').value = 71.3; $('ps-ph').value = 50.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 71.3; $('ps-lh').value = 50.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
-  } else if (k === '100x80_1x1') {
-    $('ps-pw').value = 100.0; $('ps-ph').value = 80.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 100.0; $('ps-lh').value = 80.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
-  } else if (k === '40x30_1x1') {
-    $('ps-pw').value = 40.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 40.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
-  } else if (k === '50x30_1x1') {
-    $('ps-pw').value = 50.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 50.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
-  } else if (k === 'a4_p_1x1') {
-    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 194.0; $('ps-lh').value = 281.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 8.0; $('ps-mt').value = 8.0;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a4_l_1x1') {
-    $('ps-pw').value = 297.0; $('ps-ph').value = 210.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 281.0; $('ps-lh').value = 194.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 8.0; $('ps-mt').value = 8.0;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a5_p_1x1') {
-    $('ps-pw').value = 148.0; $('ps-ph').value = 210.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 136.0; $('ps-lh').value = 198.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 6.0; $('ps-mt').value = 6.0;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a5_l_1x1') {
-    $('ps-pw').value = 210.0; $('ps-ph').value = 148.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 198.0; $('ps-lh').value = 136.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 6.0; $('ps-mt').value = 6.0;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'b5_l_1x1') {
-    $('ps-pw').value = 250.0; $('ps-ph').value = 176.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
-    $('ps-lw').value = 236.0; $('ps-lh').value = 162.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 7.0; $('ps-mt').value = 7.0;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a4_grid_2x5') {
-    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 5; $('ps-cols').value = 2;
-    $('ps-lw').value = 96.0; $('ps-lh').value = 54.0; $('ps-gaph').value = 6.0; $('ps-gapv').value = 3.0; $('ps-ml').value = 6.0; $('ps-mt').value = 7.5;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a4_grid_3x7') {
-    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 7; $('ps-cols').value = 3;
-    $('ps-lw').value = 63.5; $('ps-lh').value = 38.1; $('ps-gaph').value = 2.5; $('ps-gapv').value = 0; $('ps-ml').value = 7.2; $('ps-mt').value = 15.1;
-    selectGeneralDriverPrinterInPageSetup();
-  } else if (k === 'a5_grid_2x4') {
-    $('ps-pw').value = 148.0; $('ps-ph').value = 210.0; $('ps-rows').value = 4; $('ps-cols').value = 2;
-    $('ps-lw').value = 66.0; $('ps-lh').value = 47.0; $('ps-gaph').value = 6.0; $('ps-gapv').value = 3.0; $('ps-ml').value = 5.0; $('ps-mt').value = 6.5;
-    selectGeneralDriverPrinterInPageSetup();
-  }
+  const spec = PAPER_PRESET_MAP[k];
+  if (!spec) return;
+  $('ps-pw').value = spec.pw; $('ps-ph').value = spec.ph;
+  $('ps-rows').value = spec.rows; $('ps-cols').value = spec.cols;
+  $('ps-lw').value = spec.lw; $('ps-lh').value = spec.lh;
+  $('ps-gaph').value = spec.gaph; $('ps-gapv').value = spec.gapv;
+  $('ps-ml').value = spec.ml; $('ps-mt').value = spec.mt;
+  if (spec.general) selectGeneralDriverPrinterInPageSetup();
   syncPageSetupOrientButtons();
 });
+
+let pendingShelfCutline = false;
+if ($('btn-ps-shelf-calc')) {
+  $('btn-ps-shelf-calc').onclick = () => {
+    const base = $('ps-shelf-base')?.value || 'a4_p';
+    const sizes = { a4_p: [210, 297], a4_l: [297, 210], a5_p: [148, 210], a5_l: [210, 148] };
+    const [pw, ph] = sizes[base] || [210, 297];
+    const lw = Math.max(10, Number($('ps-shelf-w')?.value) || 90);
+    const lh = Math.max(10, Number($('ps-shelf-h')?.value) || 38);
+    const gap = Math.max(0, Number($('ps-shelf-gap')?.value) || 2);
+    const minMargin = 5;
+    const cols = Math.max(1, Math.floor((pw - minMargin * 2 + gap) / (lw + gap)));
+    const rows = Math.max(1, Math.floor((ph - minMargin * 2 + gap) / (lh + gap)));
+    const usedW = cols * lw + (cols - 1) * gap;
+    const usedH = rows * lh + (rows - 1) * gap;
+    const ml = Math.max(0, Math.round(((pw - usedW) / 2) * 100) / 100);
+    const mt = Math.max(0, Math.round(((ph - usedH) / 2) * 100) / 100);
+    if (usedW > pw || usedH > ph) {
+      if ($('ps-shelf-result')) $('ps-shelf-result').textContent = '⚠ 單格超過紙張尺寸，請改橫印或調小';
+      pendingShelfCutline = false;
+      return;
+    }
+    $('ps-pw').value = pw; $('ps-ph').value = ph;
+    $('ps-rows').value = rows; $('ps-cols').value = cols;
+    $('ps-lw').value = lw; $('ps-lh').value = lh;
+    $('ps-gaph').value = gap; $('ps-gapv').value = gap;
+    $('ps-ml').value = ml; $('ps-mt').value = mt;
+    selectGeneralDriverPrinterInPageSetup();
+    syncPageSetupOrientButtons();
+    pendingShelfCutline = Boolean($('ps-shelf-cutline')?.checked);
+    if ($('ps-shelf-result')) {
+      $('ps-shelf-result').textContent = `✓ 可排 ${cols}欄 × ${rows}列 = ${cols * rows}張/頁（置中邊距 ${ml} / ${mt} mm）`;
+    }
+  };
+}
 
 $('btn-apply-page-setup').onclick = () => {
   pushUndo();
@@ -3095,6 +3270,19 @@ $('btn-apply-page-setup').onclick = () => {
     || (pageSetupIsNewFile && newMode === 'starter' && (p.labelWidth >= 45 || p.labelHeight >= 30));
   if (shouldScale && (template.objects || []).length) {
     scaleTemplateObjectsToFitLabel(p.labelWidth, p.labelHeight);
+  }
+  if (pendingShelfCutline) {
+    pendingShelfCutline = false;
+    template.objects = template.objects || [];
+    const cutId = 'obj_cutline_frame';
+    const existing = template.objects.find(o => o.id === cutId);
+    const frame = {
+      id: cutId, type: 'rect', name: '裁切虛線框',
+      x: 0, y: 0, w: p.labelWidth, h: p.labelHeight,
+      strokeMm: 0.25, strokeStyle: 'dashed', strokeColor: '#64748b', radiusMm: 0, filled: false, fillColor: '#f1f5f9'
+    };
+    if (existing) Object.assign(existing, frame);
+    else template.objects.unshift(frame);
   }
   if (p.pageWidth >= 130 || p.pageHeight >= 130) {
     zoomMode = 'fit';
