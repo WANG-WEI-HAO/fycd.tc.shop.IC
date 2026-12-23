@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.4';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.5';
 import {
   auth,
   db,
@@ -14,17 +14,17 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.4';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.4';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.4';
-import { parseBtwFile } from './btw-parser.js?v=1.9.4';
+} from '../firebase.js?v=1.9.5';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.5';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.5';
+import { parseBtwFile } from './btw-parser.js?v=1.9.5';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.4';
+} from './tspl-webusb.js?v=1.9.5';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -144,6 +144,7 @@ let currentUser = null;
 let currentUserProfile = null;
 let template = createStarterTemplate();
 let selectedObjId = null;
+let zoomMode = window.innerWidth <= 1100 ? 'fit' : '3';
 let zoomFactor = 3; // 300%
 let activeView = 'design'; // 'design' | 'form' | 'preview'
 
@@ -201,6 +202,50 @@ function saveLocalDraft() {
 
 function pxPerMm() {
   return BASE_PX_PER_MM * zoomFactor;
+}
+
+function computeFitZoom() {
+  const scrollEl = $('bt-canvas-scroll');
+  const isPhone = window.innerWidth <= 560;
+  const padX = isPhone ? 28 : 56;
+  const padY = isPhone ? 56 : 80;
+  const availW = Math.max(220, (scrollEl?.clientWidth || (window.innerWidth - 32)) - padX);
+  const availH = Math.max(160, (scrollEl?.clientHeight || (window.innerHeight * 0.55)) - padY);
+  const p = template.page || {};
+  const cols = Math.max(1, Number(p.cols) || 1);
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const labelW = Number(p.labelWidth) || (pageW / cols);
+  const labelH = Number(p.labelHeight) || pageH;
+  // 手機窄螢幕若為多排貼紙（如 1x3 99mm），優先讓「單張編輯區 + 右側鄰格對照邊緣」放大至清晰可觸控；平板則完整容納整排底紙
+  const targetW = (isPhone && cols > 1)
+    ? Math.min(pageW, Math.max(labelW * 1.32, labelW + 10))
+    : pageW;
+  const zx = availW / (targetW * BASE_PX_PER_MM);
+  const zy = availH / (Math.max(pageH, labelH) * BASE_PX_PER_MM);
+  return Math.max(0.75, Math.min(4, Math.round(Math.min(zx, zy) * 100) / 100));
+}
+
+function openMobileDrawer(which) {
+  const left = $('bt-left-pane');
+  const right = $('bt-right-pane');
+  const bd = $('bt-drawer-backdrop');
+  if (!left || !right || !bd) return;
+  const openLeft = which === 'left' && !left.classList.contains('drawer-open');
+  const openRight = which === 'right' && !right.classList.contains('drawer-open');
+  left.classList.toggle('drawer-open', openLeft);
+  right.classList.toggle('drawer-open', openRight);
+  bd.classList.toggle('hidden', !openLeft && !openRight);
+  $('btn-toggle-left-drawer')?.classList.toggle('active', openLeft);
+  $('btn-toggle-right-drawer')?.classList.toggle('active', openRight);
+}
+
+function closeMobileDrawers() {
+  $('bt-left-pane')?.classList.remove('drawer-open');
+  $('bt-right-pane')?.classList.remove('drawer-open');
+  $('bt-drawer-backdrop')?.classList.add('hidden');
+  $('btn-toggle-left-drawer')?.classList.remove('active');
+  $('btn-toggle-right-drawer')?.classList.remove('active');
 }
 
 // 避免 Excel 數字型態日期或長條碼出現 .0 或科學記號
@@ -623,6 +668,12 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
 }
 
 function renderCanvas() {
+  if (zoomMode === 'fit') {
+    zoomFactor = computeFitZoom();
+  }
+  if ($('tb-zoom')) {
+    $('tb-zoom').value = zoomMode === 'fit' ? 'fit' : String(zoomMode);
+  }
   const ppm = pxPerMm();
   const p = template.page;
   const cols = Math.max(1, Number(p.cols) || 1);
@@ -726,6 +777,7 @@ function renderLeftTrees() {
     btn.onclick = e => {
       e.stopPropagation();
       addFieldObjectToCanvas(btn.dataset.tapAddField, 2, 2);
+      if (window.innerWidth <= 1100) closeMobileDrawers();
     };
   });
 
@@ -738,8 +790,17 @@ function renderLeftTrees() {
     </li>`;
   }).join('');
   oTree.querySelectorAll('[data-sel-obj]').forEach(li => {
-    li.onclick = () => { selectedObjId = li.dataset.selObj; renderCanvas(); };
-    li.ondblclick = () => { selectedObjId = li.dataset.selObj; renderCanvas(); openObjectPropsModal(); };
+    li.onclick = () => {
+      selectedObjId = li.dataset.selObj;
+      renderCanvas();
+      if (window.innerWidth <= 1100) closeMobileDrawers();
+    };
+    li.ondblclick = () => {
+      selectedObjId = li.dataset.selObj;
+      renderCanvas();
+      closeMobileDrawers();
+      openObjectPropsModal();
+    };
   });
 }
 
@@ -939,6 +1000,14 @@ function renderInspector() {
   const obj = getSelectedObj();
   $('prop-inspector-empty').classList.toggle('hidden', Boolean(obj));
   $('prop-inspector-body').classList.toggle('hidden', !obj);
+  const floatBar = $('bt-floating-obj-bar');
+  if (floatBar) {
+    floatBar.classList.toggle('hidden', !obj);
+    if (obj && $('bt-float-edit-btn')) {
+      const shortName = (obj.name || obj.type || '物件').slice(0, 10);
+      $('bt-float-edit-btn').textContent = `⚙ 屬性：${shortName}`;
+    }
+  }
   if (!obj) return;
 
   $('insp-name').value = obj.name || '';
@@ -1452,10 +1521,11 @@ function renderBackingPreviewView() {
 
   const strip = $('bt-preview-strip');
   strip.innerHTML = '';
-  const ppm = BASE_PX_PER_MM * 2.4;
   const p = template.page;
   const pageW = Number(p.pageWidth) || 99;
   const pageH = Number(p.pageHeight) || 15;
+  const availW = Math.max(240, ($('view-preview')?.clientWidth || window.innerWidth) - 36);
+  const ppm = Math.min(BASE_PX_PER_MM * 2.4, availW / pageW);
   const labelW = Number(p.labelWidth) || (pageW / cols);
   const labelH = Number(p.labelHeight) || pageH;
   const gapH = Number(p.gapHorz) || 0;
@@ -1904,11 +1974,15 @@ $('rec-cur-input').onchange = e => {
 // 底部三大檢視頁籤切換
 document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
   activeView = btn.dataset.btView;
+  closeMobileDrawers();
   document.querySelectorAll('[data-bt-view]').forEach(b => b.classList.toggle('active', b === btn));
   $('view-design').classList.toggle('hidden', activeView !== 'design');
   $('view-form').classList.toggle('hidden', activeView !== 'form');
   $('view-preview').classList.toggle('hidden', activeView !== 'preview');
-  if (activeView === 'design') { renderRulers(); syncGuidesPosition(); }
+  if (activeView === 'design') {
+    if (zoomMode === 'fit') renderCanvas();
+    else { renderRulers(); syncGuidesPosition(); }
+  }
   if (activeView === 'form') renderDataEntryForm();
   if (activeView === 'preview') renderBackingPreviewView();
 });
@@ -1943,6 +2017,7 @@ document.querySelectorAll('[data-add-obj]').forEach(card => card.onclick = () =>
   template.objects.push(obj);
   selectedObjId = obj.id;
   renderCanvas();
+  if (window.innerWidth <= 1100) closeMobileDrawers();
 });
 
 $('img-file-input').onchange = e => {
@@ -1955,6 +2030,7 @@ $('img-file-input').onchange = e => {
     template.objects.push(obj);
     selectedObjId = obj.id;
     renderCanvas();
+    if (window.innerWidth <= 1100) closeMobileDrawers();
   };
   reader.readAsDataURL(f);
   e.target.value = '';
@@ -2141,11 +2217,27 @@ $('bt-canvas-scroll')?.addEventListener('scroll', () => {
   syncGuidesPosition();
 }, { passive: true });
 window.addEventListener('resize', () => {
+  if (window.innerWidth > 1100) closeMobileDrawers();
   if (activeView === 'design') {
-    renderRulers();
-    syncGuidesPosition();
+    if (zoomMode === 'fit') renderCanvas();
+    else {
+      renderRulers();
+      syncGuidesPosition();
+    }
+  } else if (activeView === 'preview') {
+    renderBackingPreviewView();
   }
 });
+
+// 手機／平板滑出式抽屜與選取物件懸浮操作膠囊綁定
+$('btn-toggle-left-drawer')?.addEventListener('click', () => openMobileDrawer('left'));
+$('btn-toggle-right-drawer')?.addEventListener('click', () => openMobileDrawer('right'));
+$('btn-close-left-drawer')?.addEventListener('click', closeMobileDrawers);
+$('btn-close-right-drawer')?.addEventListener('click', closeMobileDrawers);
+$('bt-drawer-backdrop')?.addEventListener('click', closeMobileDrawers);
+$('bt-float-edit-btn')?.addEventListener('click', () => openMobileDrawer('right'));
+$('bt-float-full-btn')?.addEventListener('click', () => { closeMobileDrawers(); openObjectPropsModal(); });
+$('bt-float-del-btn')?.addEventListener('click', deleteSelectedObject);
 
 // 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊（含觸控連點兩下）空白開啟頁面設定
 const isCanvasBlankTarget = t =>
@@ -2229,7 +2321,11 @@ $('tb-inverse').onclick = () => { const o = getSelectedObj(); if (o && o.type ==
 $('tb-align-left').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'left'; renderCanvas(); } };
 $('tb-align-center').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'center'; renderCanvas(); } };
 $('tb-align-right').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'right'; renderCanvas(); } };
-$('tb-zoom').onchange = e => { zoomFactor = Number(e.target.value) || 3; renderCanvas(); };
+$('tb-zoom').onchange = e => {
+  zoomMode = e.target.value;
+  if (zoomMode !== 'fit') zoomFactor = Number(zoomMode) || 3;
+  renderCanvas();
+};
 $('tb-show-ref').onchange = renderCanvas;
 $('tb-ref-opacity').oninput = renderCanvas;
 
@@ -2469,6 +2565,7 @@ window.addEventListener('keydown', e => {
   if (mod && !inInput && e.key.toLowerCase() === 'y') { e.preventDefault(); $('tb-redo').click(); return; }
 
   if (e.key === 'Escape') {
+    closeMobileDrawers();
     document.querySelectorAll('.bt-modal-backdrop').forEach(m => m.classList.add('hidden'));
     return;
   }

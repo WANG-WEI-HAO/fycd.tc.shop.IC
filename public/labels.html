@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.9.4" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.9.5" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -26,85 +26,97 @@
 
   <div class="bt-workbench" id="bt-drop-zone">
     <!-- 【區域 1：頂部標題列、主選單與工具列】 -->
-    <header>
+    <header class="bt-header">
       <div class="bt-titlebar">
         <div class="bt-brand">
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
-          <span>崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
+          <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
+          <span class="bt-brand-short">條碼工作台</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
-          <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB 已連線</span>
+          <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
         </div>
         <div class="bt-title-right">
-          <span id="bt-user-label" style="opacity:0.85;">驗證登入中…</span>
-          <a href="/pos" class="bt-nav-pill">POS 收銀</a>
-          <a href="/admin/products" class="bt-nav-pill">進銷存管理</a>
+          <span id="bt-user-label" class="bt-user-label">驗證登入中…</span>
+          <a href="/pos" class="bt-nav-pill">POS<span class="bt-hide-xs"> 收銀</span></a>
+          <a href="/admin/products" class="bt-nav-pill">進銷存<span class="bt-hide-xs">管理</span></a>
           <a href="/guide.html" class="bt-nav-pill">說明書</a>
         </div>
       </div>
 
       <!-- 主功能表列 -->
       <div class="bt-menubar">
-        <button type="button" class="bt-menu-item" id="menu-new-wiz">檔案：新增範本精靈</button>
-        <button type="button" class="bt-menu-item" id="menu-open-btw">開啟 / 匯入 .btw (Ctrl+O)</button>
+        <button type="button" class="bt-menu-item" id="menu-new-wiz">新增範本精靈</button>
+        <button type="button" class="bt-menu-item" id="menu-open-btw">匯入 .btw<span class="bt-kbd-hint"> (Ctrl+O)</span></button>
         <button type="button" class="bt-menu-item" id="menu-cloud-lib">雲端範本庫</button>
-        <button type="button" class="bt-menu-item" id="menu-save-cloud">儲存雲端範本 (Ctrl+S)</button>
-        <button type="button" class="bt-menu-item" id="menu-export-json">匯出範本 JSON</button>
+        <button type="button" class="bt-menu-item" id="menu-save-cloud">儲存雲端範本<span class="bt-kbd-hint"> (Ctrl+S)</span></button>
+        <button type="button" class="bt-menu-item" id="menu-export-json">匯出 JSON</button>
         <span class="bt-tool-sep"></span>
         <button type="button" class="bt-menu-item" id="menu-page-setup">頁面設定</button>
-        <button type="button" class="bt-menu-item" id="menu-db-setup">資料庫連線設定 (Ctrl+D)</button>
-        <button type="button" class="bt-menu-item" id="menu-reprint">歷史紀錄與重印主控台</button>
-        <button type="button" class="bt-menu-item" id="menu-connect-usb">連接 USB 標籤機 (WebUSB)</button>
+        <button type="button" class="bt-menu-item" id="menu-db-setup">資料庫設定<span class="bt-kbd-hint"> (Ctrl+D)</span></button>
+        <button type="button" class="bt-menu-item" id="menu-reprint">歷史與重印</button>
+        <button type="button" class="bt-menu-item" id="menu-connect-usb">連接 USB 標籤機</button>
       </div>
 
       <!-- 標準快捷工具列（字型/字級/字寬%/對齊/列印） -->
       <div class="bt-toolbar">
         <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw 檔">📂 匯入 .btw</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存範本</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩ 復原</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪ 重做</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup">📄 頁面設定</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup">🗄 資料庫 (Ctrl+D)</button>
-        <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印 (Ctrl+P)</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup">📄 頁面</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup">🗄 資料庫</button>
+        <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印<span class="bt-kbd-hint"> (Ctrl+P)</span></button>
         <span class="bt-tool-sep"></span>
 
-        <!-- 文字快速格式列 -->
-        <select id="tb-font-family" class="bt-select-sm" title="字體" style="width:126px;">
-          <option value="Microsoft JhengHei">微軟正黑體</option>
-          <option value="PMingLiU">新細明體</option>
-          <option value="DFKai-SB">標楷體</option>
-          <option value="Arial">Arial</option>
-          <option value="Consolas">Consolas</option>
-        </select>
-        <input id="tb-font-pt" type="number" step="0.5" min="3" max="72" value="8" class="bt-input-sm" style="width:56px;" title="字級 (pt)" />
-        <span style="font-size:11px;color:#64748b;">pt</span>
-        <label style="font-size:11px;color:#475569;margin-left:4px;">字寬%</label>
-        <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:62px;" title="水平字寬縮放比例（如 69.2%）" />
-        <button type="button" class="bt-btn" id="tb-bold" title="粗體"><b>B</b></button>
-        <button type="button" class="bt-btn" id="tb-inverse" title="黑底反白">反白</button>
-        <button type="button" class="bt-btn" id="tb-align-left" title="靠左">⬅</button>
-        <button type="button" class="bt-btn" id="tb-align-center" title="置中">↔</button>
-        <button type="button" class="bt-btn" id="tb-align-right" title="靠右">➡</button>
-        <span class="bt-tool-sep"></span>
         <label style="font-size:11px;color:#475569;">縮放</label>
-        <select id="tb-zoom" class="bt-select-sm" style="width:74px;">
+        <select id="tb-zoom" class="bt-select-sm" style="width:88px;">
+          <option value="fit">適應畫面</option>
+          <option value="1">100%</option>
+          <option value="1.5">150%</option>
           <option value="2">200%</option>
           <option value="3" selected>300%</option>
           <option value="4">400%</option>
           <option value="5">500%</option>
         </select>
         <button type="button" class="bt-btn bt-btn-outline hidden" id="tb-clear-guides" title="清除畫布上所有尺規參考線">📏 清除參考線</button>
-        <label id="tb-ref-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#0369a1;margin-left:6px;">
-          <input type="checkbox" id="tb-show-ref" checked /> 原版 .btw 底圖對位
-          <input type="range" id="tb-ref-opacity" min="10" max="90" value="42" style="width:58px;" />
+        <span class="bt-tool-sep"></span>
+
+        <!-- 文字快速格式列 -->
+        <select id="tb-font-family" class="bt-select-sm" title="字體" style="width:116px;">
+          <option value="Microsoft JhengHei">微軟正黑體</option>
+          <option value="PMingLiU">新細明體</option>
+          <option value="DFKai-SB">標楷體</option>
+          <option value="Arial">Arial</option>
+          <option value="Consolas">Consolas</option>
+        </select>
+        <input id="tb-font-pt" type="number" step="0.5" min="3" max="72" value="8" class="bt-input-sm" style="width:54px;" title="字級 (pt)" />
+        <span style="font-size:11px;color:#64748b;">pt</span>
+        <label style="font-size:11px;color:#475569;margin-left:2px;">字寬%</label>
+        <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:58px;" title="水平字寬縮放比例（如 69.2%）" />
+        <button type="button" class="bt-btn" id="tb-bold" title="粗體"><b>B</b></button>
+        <button type="button" class="bt-btn" id="tb-inverse" title="黑底反白">反白</button>
+        <button type="button" class="bt-btn" id="tb-align-left" title="靠左">⬅</button>
+        <button type="button" class="bt-btn" id="tb-align-center" title="置中">↔</button>
+        <button type="button" class="bt-btn" id="tb-align-right" title="靠右">➡</button>
+        <label id="tb-ref-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#0369a1;margin-left:4px;">
+          <input type="checkbox" id="tb-show-ref" checked /> 原版底圖
+          <input type="range" id="tb-ref-opacity" min="10" max="90" value="42" style="width:56px;" />
         </label>
       </div>
     </header>
 
+    <!-- 手機／平板抽屜遮罩 -->
+    <div id="bt-drawer-backdrop" class="bt-drawer-backdrop hidden"></div>
+
     <!-- 中央主工作區 -->
     <div class="bt-main">
       <!-- 【區域 2：左側工具箱與資料來源窗格】 -->
-      <aside class="bt-left-pane">
+      <aside id="bt-left-pane" class="bt-left-pane">
+        <div class="bt-drawer-head">
+          <strong>🧰 元件工具箱與資料欄位</strong>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-close-left-drawer">✕ 收合</button>
+        </div>
         <div class="bt-pane-sec">
           <div class="bt-pane-title"><span>1. 建立元件工具箱</span></div>
           <div class="bt-toolbox-grid">
@@ -119,7 +131,7 @@
 
         <div class="bt-pane-sec">
           <div class="bt-pane-title">
-            <span>2. 資料來源欄位（可拖曳至畫布）</span>
+            <span>2. 資料來源欄位（拖曳或點 ＋）</span>
             <span id="bt-db-source-badge" style="font-size:10.5px;color:#64748b;">未連線</span>
           </div>
           <ul id="bt-db-fields-tree" class="bt-tree-list"></ul>
@@ -128,7 +140,7 @@
         <div class="bt-pane-sec" style="flex:1;">
           <div class="bt-pane-title">
             <span>3. 範本圖層與物件清單</span>
-            <button type="button" class="bt-btn" id="btn-del-obj" style="height:20px;font-size:11px;color:#dc2626;">刪除</button>
+            <button type="button" class="bt-btn" id="btn-del-obj" style="height:22px;font-size:11px;color:#dc2626;">刪除</button>
           </div>
           <ul id="bt-objects-tree" class="bt-tree-list"></ul>
         </div>
@@ -144,17 +156,27 @@
           <div id="bt-guides-mount" class="bt-guides-mount"></div>
           <div id="bt-canvas-scroll" class="bt-canvas-viewport">
             <div class="bt-canvas-tip">
-              提示：尺規<strong>點兩下</strong>或 <strong>Ctrl+滑鼠拖曳</strong>拉出全幅參考線（雙擊參考線或拖回尺規移除） · 可直接拖曳 <strong>.btw / .xlsx</strong> 匯入 · 雙擊空白處開「頁面設定」
+              <span class="bt-tip-desktop">提示：尺規<strong>點兩下</strong>或 <strong>Ctrl+滑鼠拖曳</strong>拉出全幅參考線（雙擊參考線或拖回尺規移除） · 可直接拖曳 <strong>.btw / .xlsx</strong> 匯入 · 雙擊空白處開「頁面設定」</span>
+              <span class="bt-tip-touch">尺規<strong>點兩下或拖曳</strong>拉出參考線 · 點選物件可移動縮放或點下方「⚙ 屬性」微調</span>
             </div>
-            <div id="bt-stock-backing" class="bt-stock-backing">
-              <div id="bt-label-stage" class="bt-label-stage">
-                <div id="bt-stage-grid" class="bt-stage-grid"></div>
-                <img id="bt-ref-backdrop" class="bt-ref-backdrop hidden" alt="原版 .btw 預覽對位底圖" />
-                <div id="bt-snap-x" class="bt-snap-line-x hidden"></div>
-                <div id="bt-snap-y" class="bt-snap-line-y hidden"></div>
-                <div id="bt-objects-mount"></div>
+            <div class="bt-canvas-stage-wrap">
+              <div id="bt-stock-backing" class="bt-stock-backing">
+                <div id="bt-label-stage" class="bt-label-stage">
+                  <div id="bt-stage-grid" class="bt-stage-grid"></div>
+                  <img id="bt-ref-backdrop" class="bt-ref-backdrop hidden" alt="原版 .btw 預覽對位底圖" />
+                  <div id="bt-snap-x" class="bt-snap-line-x hidden"></div>
+                  <div id="bt-snap-y" class="bt-snap-line-y hidden"></div>
+                  <div id="bt-objects-mount"></div>
+                </div>
               </div>
             </div>
+          </div>
+
+          <!-- 手機／平板選取物件時的浮動快捷膠囊 -->
+          <div id="bt-floating-obj-bar" class="bt-floating-obj-bar hidden">
+            <button type="button" class="bt-btn bt-btn-primary" id="bt-float-edit-btn">⚙ 調整屬性</button>
+            <button type="button" class="bt-btn bt-btn-outline" id="bt-float-full-btn">完整設定</button>
+            <button type="button" class="bt-btn bt-btn-outline" id="bt-float-del-btn" style="color:#dc2626;">🗑</button>
           </div>
         </div>
 
@@ -166,7 +188,7 @@
             <form id="bt-prompt-form">
               <div id="bt-prompt-fields"></div>
               <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
-                <button type="submit" class="bt-btn bt-btn-primary" style="height:34px;padding:0 16px;">立即套印此筆 (Enter)</button>
+                <button type="submit" class="bt-btn bt-btn-primary" style="height:36px;padding:0 16px;">立即套印此筆 (Enter)</button>
               </div>
             </form>
           </div>
@@ -174,13 +196,13 @@
 
         <!-- 檢視 3：列印預覽 (1x3 三排底紙真實拼版預覽) -->
         <div id="view-preview" class="bt-alt-view hidden">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;max-width:880px;margin:0 auto 12px;gap:8px;background:#fff;padding:10px 14px;border-radius:8px;border:1px solid #cbd5e1;">
+          <div class="bt-preview-toolbar">
             <div>
               <strong id="preview-summary-title" style="color:#162847;">真實底紙拼版預覽</strong>
               <div id="preview-summary-sub" style="font-size:12px;color:#64748b;"></div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span style="font-size:12px;color:#475569;">起始貼紙格：</span>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+              <span style="font-size:12px;color:#475569;">起始格：</span>
               <div id="preview-start-cells" class="bt-start-cells"></div>
               <button type="button" class="bt-btn bt-btn-primary" id="preview-print-now-btn">🖨 立即出紙</button>
             </div>
@@ -190,7 +212,11 @@
       </section>
 
       <!-- 【區域 4：右側物件屬性與快速座標微調窗格】 -->
-      <aside class="bt-right-pane">
+      <aside id="bt-right-pane" class="bt-right-pane">
+        <div class="bt-drawer-head">
+          <strong>⚙ 範本與物件屬性設定</strong>
+          <button type="button" class="bt-btn bt-btn-primary" id="btn-close-right-drawer">✓ 完成</button>
+        </div>
         <div class="bt-prop-group">
           <div class="bt-pane-title">
             <span>範本與雲端對應</span>
@@ -337,18 +363,24 @@
 
     <!-- 【區域 5：底部檢視切換頁籤與資料庫紀錄導覽列】 -->
     <footer class="bt-bottom-bar">
-      <div class="bt-view-tabs">
-        <button type="button" class="bt-view-tab active" data-bt-view="design">範本 1（設計檢視）</button>
-        <button type="button" class="bt-view-tab" data-bt-view="form">資料輸入表</button>
-        <button type="button" class="bt-view-tab" data-bt-view="preview">列印預覽（底紙拼版）</button>
+      <div class="bt-bottom-left">
+        <div class="bt-drawer-toggles">
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-toggle-left-drawer">🧰 元件/欄位</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-toggle-right-drawer">⚙ 屬性</button>
+        </div>
+        <div class="bt-view-tabs">
+          <button type="button" class="bt-view-tab active" data-bt-view="design">設計<span class="bt-hide-xs">檢視</span></button>
+          <button type="button" class="bt-view-tab" data-bt-view="form">輸入表</button>
+          <button type="button" class="bt-view-tab" data-bt-view="preview"><span class="bt-hide-xs">列印</span>預覽</button>
+        </div>
       </div>
       <div class="bt-rec-nav">
-        <button type="button" class="bt-btn bt-btn-outline" id="rec-first" title="首筆">|&lt;</button>
+        <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="rec-first" title="首筆">|&lt;</button>
         <button type="button" class="bt-btn bt-btn-outline" id="rec-prev" title="上一筆">&lt;</button>
-        <span>第 <input id="rec-cur-input" type="number" min="1" value="1" class="bt-input-sm" style="width:52px;text-align:center;" /> / <strong id="rec-total-label">1</strong> 筆</span>
+        <span style="white-space:nowrap;"><span class="bt-hide-xs">第 </span><input id="rec-cur-input" type="number" min="1" value="1" class="bt-input-sm" style="width:46px;text-align:center;" /> / <strong id="rec-total-label">1</strong><span class="bt-hide-xs"> 筆</span></span>
         <button type="button" class="bt-btn bt-btn-outline" id="rec-next" title="下一筆">&gt;</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="rec-last" title="末筆">&gt;|</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="btn-open-records-modal">📋 檢視／選取紀錄表格</button>
+        <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="rec-last" title="末筆">&gt;|</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="btn-open-records-modal">📋 <span class="bt-hide-xs">選取</span>紀錄</button>
       </div>
     </footer>
   </div>
@@ -391,23 +423,23 @@
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div><label style="font-size:12px;">列數 (Rows)</label><input id="ps-rows" type="number" min="1" max="20" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">欄數 (Columns，如三排=3)</label><input id="ps-cols" type="number" min="1" max="10" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">欄數 (Columns，三排=3)</label><input id="ps-cols" type="number" min="1" max="10" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div><label style="font-size:12px;">單張標籤寬度 (mm)</label><input id="ps-lw" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
           <div><label style="font-size:12px;">單張標籤高度 (mm)</label><input id="ps-lh" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">水平欄間距 GapHorz (mm)</label><input id="ps-gaph" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">垂直電眼間距 GapVert (mm)</label><input id="ps-gapv" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">水平欄間距 (mm)</label><input id="ps-gaph" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">垂直電眼間距 (mm)</label><input id="ps-gapv" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">左邊距 MarginLeft (mm)</label><input id="ps-ml" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">上邊距 MarginTop (mm)</label><input id="ps-mt" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">左邊距 (mm)</label><input id="ps-ml" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">上邊距 (mm)</label><input id="ps-mt" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">硬體水平偏移微調 X (mm)</label><input id="ps-offx" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">硬體垂直偏移微調 Y (mm)</label><input id="ps-offy" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">水平偏移 X (mm)</label><input id="ps-offx" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">垂直偏移 Y (mm)</label><input id="ps-offy" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
           <input type="checkbox" id="ps-prompt-start" checked /> 多排貼紙列印時提示選擇起始貼紙格（1~3 格）
@@ -424,18 +456,18 @@
   <div id="modal-db-setup" class="bt-modal-backdrop hidden">
     <div class="bt-dialog" style="max-width:680px;">
       <div class="bt-dialog-head">
-        <span>資料庫連線設定精靈（Database Setup Wizard — Excel / CSV / 智慧核商品庫）</span>
+        <span>資料庫連線設定精靈（Excel / CSV / 智慧核商品庫）</span>
         <button type="button" class="bt-btn" data-close-modal="modal-db-setup" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px;">
-          <button type="button" class="bt-btn bt-btn-primary" id="db-pick-xlsx-btn" style="height:40px;">📊 上傳 Excel / CSV 檔案 (.xlsx)</button>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:14px;">
+          <button type="button" class="bt-btn bt-btn-primary" id="db-pick-xlsx-btn" style="height:40px;">📊 上傳 Excel / CSV (.xlsx)</button>
           <button type="button" class="bt-btn bt-btn-outline" id="db-connect-products-btn" style="height:40px;">📦 連線「智慧核產品總表」</button>
-          <button type="button" class="bt-btn bt-btn-outline" id="db-connect-batches-btn" style="height:40px;">🚚 連線「最近進貨入庫明細」</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="db-connect-batches-btn" style="height:40px;">🚚 連線「最近進貨明細」</button>
         </div>
 
         <div id="db-xlsx-sheet-box" class="hidden" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:10px;margin-bottom:12px;">
-          <div class="bt-prop-2col" style="margin-bottom:8px;">
+          <div class="bt-modal-2panel" style="margin-bottom:8px;">
             <div>
               <label style="font-size:12px;font-weight:700;">選擇主要工作表 (Worksheet)</label>
               <select id="db-sheet-select" class="bt-select-sm" style="width:100%;"></select>
@@ -468,11 +500,11 @@
   <div id="modal-print" class="bt-modal-backdrop hidden">
     <div class="bt-dialog" style="max-width:780px;">
       <div class="bt-dialog-head">
-        <span>列印（Print — Ctrl+P）</span>
+        <span>列印設定與紀錄選取</span>
         <button type="button" class="bt-btn" data-close-modal="modal-print" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
-        <div class="bt-prop-2col" style="margin-bottom:10px;">
+        <div class="bt-modal-2panel" style="margin-bottom:10px;">
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
             <div style="font-weight:700;color:#0067b8;margin-bottom:6px;">1. 印表機與濃度速度</div>
             <div class="bt-prop-row"><label>目標印表機</label><input id="pr-printer" type="text" class="bt-input-sm" value="TSC TTP-345 (300 dpi)" /></div>
@@ -500,10 +532,10 @@
 
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:10px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-            <strong style="color:#0067b8;">3. 選取的紀錄範圍（Queried Records）與逐筆份數微調</strong>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <input id="pr-range-input" type="text" class="bt-input-sm" style="width:150px;" placeholder="全部，或如 1-5, 8, 19" />
-              <input id="pr-search-rec" type="search" class="bt-input-sm" style="width:140px;" placeholder="搜尋品名/條碼…" />
+            <strong style="color:#0067b8;">3. 選取的紀錄範圍與逐筆份數微調</strong>
+            <div class="bt-print-filter-bar">
+              <input id="pr-range-input" type="text" class="bt-input-sm" placeholder="全部，或如 1-5, 8" />
+              <input id="pr-search-rec" type="search" class="bt-input-sm" placeholder="搜尋品名/條碼…" />
               <button type="button" class="bt-btn bt-btn-outline" id="pr-round-3x-btn" title="將勾選商品的份數自動進位為 3 的倍數">湊 3 倍數</button>
             </div>
           </div>
@@ -538,15 +570,15 @@
           </div>
         </div>
       </div>
-      <div class="bt-dialog-foot" style="justify-content:space-between;flex-wrap:wrap;">
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-preview">👁 檢視三排底紙預覽</button>
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-download-tspl">⬇ 下載 TSPL2 指令 (.prn)</button>
+      <div class="bt-dialog-foot bt-print-foot">
+        <div class="bt-print-foot-group">
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-preview">👁 三排預覽</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-download-tspl">⬇ 下載 .prn</button>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div class="bt-print-foot-group">
           <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-print">取消</button>
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-webusb" style="border-color:#0284c7;color:#0369a1;font-weight:700;">⚡ WebUSB 免彈窗直印 (TSC)</button>
-          <button type="button" class="bt-btn bt-btn-primary" id="btn-pr-browser">🖨 瀏覽器驅動列印 (Print)</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-webusb" style="border-color:#0284c7;color:#0369a1;font-weight:700;">⚡ WebUSB 直印</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="btn-pr-browser">🖨 瀏覽器列印</button>
         </div>
       </div>
     </div>
@@ -556,13 +588,13 @@
   <div id="modal-cloud-lib" class="bt-modal-backdrop hidden">
     <div class="bt-dialog" style="max-width:680px;">
       <div class="bt-dialog-head">
-        <span>雲端範本庫（匯入之 .btw 與自訂範本永久保存、跨機台共用）</span>
+        <span>雲端範本庫（匯入之 .btw 與自訂範本永久保存）</span>
         <button type="button" class="bt-btn" data-close-modal="modal-cloud-lib" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <span style="font-size:12px;color:#64748b;">匯入原版 .btw 微調儲存後即會紀錄於此，下次直接點「載入」即可套印。</span>
-          <button type="button" class="bt-btn bt-btn-primary" id="lib-import-btw-btn">+ 匯入新 .btw / JSON 範本</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="lib-import-btw-btn">+ 匯入 .btw / JSON</button>
         </div>
         <div style="max-height:340px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;">
           <table class="bt-table">
@@ -624,6 +656,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.9.4"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.9.5"></script>
 </body>
 </html>

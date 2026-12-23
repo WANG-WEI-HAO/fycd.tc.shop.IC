@@ -30,25 +30,33 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .hidden { display: none !important; }
 
 /* 頂部標題與選單列 (Region 1) */
+.bt-header {
+  flex-shrink: 0;
+  z-index: 25;
+}
 .bt-titlebar {
-  height: 34px;
+  min-height: 34px;
   background: linear-gradient(90deg, #10203a, #1d355e);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  gap: 10px;
+  padding: 4px 12px;
+  padding-top: calc(4px + env(safe-area-inset-top));
+  gap: 8px;
 }
 .bt-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-weight: 700;
   font-size: 13.5px;
-  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
 }
-.bt-brand img { width: 20px; height: 20px; }
+.bt-brand img { width: 20px; height: 20px; flex-shrink: 0; }
+.bt-brand-full, .bt-brand-short { white-space: nowrap; }
+.bt-brand-short { display: none; }
 .bt-doc-badge {
   background: rgba(114, 239, 221, 0.16);
   color: #72efdd;
@@ -57,24 +65,44 @@ input, select, textarea { font-family: inherit; user-select: text; }
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bt-title-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 12px;
+  flex-shrink: 0;
+}
+.bt-user-label {
+  opacity: 0.85;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bt-nav-pill {
   color: #e2e8f0;
   text-decoration: none;
   background: rgba(255,255,255,0.1);
   border: 1px solid rgba(255,255,255,0.22);
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 6px;
   font-weight: 600;
   font-size: 12px;
+  white-space: nowrap;
 }
 .bt-nav-pill:hover { background: rgba(255,255,255,0.2); color: #fff; }
+.bt-drawer-head,
+.bt-drawer-toggles,
+.bt-drawer-backdrop,
+.bt-floating-obj-bar,
+.bt-tip-touch {
+  display: none;
+}
 
 .bt-menubar {
   height: 28px;
@@ -344,13 +372,20 @@ input, select, textarea { font-family: inherit; user-select: text; }
   right: 0;
   bottom: 0;
   overflow: auto;
-  padding: 16px 32px 48px 32px;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 28px 64px 28px;
 }
 .bt-canvas-tip {
   font-size: 11.5px;
   color: #475569;
   text-align: center;
   margin-bottom: 10px;
+}
+.bt-canvas-stage-wrap {
+  display: flex;
+  min-width: 100%;
+  width: max-content;
+  padding: 6px 8px;
 }
 
 /* 標籤底紙與單張圓角畫布 */
@@ -359,7 +394,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   background: #eef6ff;
   border: 1px dashed #64748b;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
-  margin: 18px auto;
+  margin: 10px auto;
+  flex-shrink: 0;
   transition: width 0.1s ease, height 0.1s ease;
 }
 .bt-ghost-label {
@@ -576,30 +612,77 @@ input, select, textarea { font-family: inherit; user-select: text; }
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
+.bt-modal-2panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bt-print-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bt-print-filter-bar input {
+  width: 145px;
+  max-width: 100%;
+}
+.bt-print-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.bt-print-foot-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bt-preview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 880px;
+  margin: 0 auto 12px;
+  gap: 8px;
+  background: #fff;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+}
 
 /* 底部檢視頁籤與資料庫紀錄瀏覽列 (Region 5) */
 .bt-bottom-bar {
+  flex-shrink: 0;
   background: #f1f5f9;
   border-top: 1px solid var(--bt-border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 10px;
-  gap: 8px;
+  padding: 5px 10px;
+  padding-bottom: calc(5px + env(safe-area-inset-bottom));
+  gap: 6px 8px;
+  z-index: 22;
+}
+.bt-bottom-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .bt-view-tabs {
   display: flex;
   gap: 3px;
 }
 .bt-view-tab {
-  padding: 4px 12px;
+  padding: 4px 11px;
   border: 1px solid var(--bt-border);
   border-radius: 4px;
   background: #e2e8f0;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .bt-view-tab.active {
   background: #ffffff;
@@ -618,7 +701,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 20px;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
   background: #e2e8f0;
 }
 .bt-form-card {
@@ -627,23 +711,27 @@ input, select, textarea { font-family: inherit; user-select: text; }
   background: #fff;
   border-radius: 10px;
   border: 1px solid var(--bt-border);
-  padding: 20px;
+  padding: 18px;
   box-shadow: 0 10px 25px rgba(0,0,0,0.1);
 }
 .bt-preview-strip {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 12px;
 }
 .bt-preview-row {
   background: #dbeafe;
   border: 1px dashed #64748b;
   position: relative;
+  margin: 0 auto;
+  flex-shrink: 0;
   box-shadow: 0 4px 12px rgba(0,0,0,0.12);
 }
 
-/* 對話框通用樣式 (Modal Dialogs: 頁面設定 / 物件屬性樹狀頁籤 / 資料庫精靈 / Ctrl+P 列印 / 重印主控台) */
+/* 對話框通用樣式 (Modal Dialogs) */
 .bt-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -656,7 +744,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
 }
 .bt-dialog {
   background: #fff;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid #94a3b8;
   box-shadow: 0 22px 50px rgba(0,0,0,0.35);
   width: 100%;
@@ -669,28 +757,33 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .bt-dialog-head {
   background: var(--bt-navy);
   color: #fff;
-  padding: 9px 14px;
+  padding: 10px 14px;
   font-weight: 700;
   font-size: 13.5px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 .bt-dialog-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 14px 16px;
 }
 .bt-dialog-split {
   display: grid;
   grid-template-columns: 175px minmax(0, 1fr);
-  min-height: 360px;
+  min-height: 340px;
+  flex: 1;
+  overflow: hidden;
 }
 .bt-dialog-tree {
   background: #f8fafc;
   border-right: 1px solid #e2e8f0;
   padding: 8px;
+  overflow-y: auto;
 }
 .bt-dialog-tree button {
   display: block;
@@ -709,6 +802,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
   background: #f8fafc;
   border-top: 1px solid #e2e8f0;
   padding: 9px 14px;
+  padding-bottom: calc(9px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -718,14 +812,15 @@ input, select, textarea { font-family: inherit; user-select: text; }
 /* 三排起始貼紙格選擇器 (1)左 | (2)中 | (3)右 */
 .bt-start-cells {
   display: inline-flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   background: #e2e8f0;
-  padding: 6px;
+  padding: 5px;
   border-radius: 6px;
 }
 .bt-start-cell-btn {
-  min-width: 68px;
-  padding: 6px 10px;
+  min-width: 58px;
+  padding: 6px 9px;
   border: 1.5px solid #94a3b8;
   border-radius: 5px;
   background: #fff;
@@ -748,19 +843,24 @@ input, select, textarea { font-family: inherit; user-select: text; }
   border: 1px solid #e2e8f0;
   padding: 5px 8px;
   text-align: left;
+  white-space: nowrap;
 }
-.bt-table th { background: #f1f5f9; font-weight: 700; position: sticky; top: 0; }
+.bt-table th { background: #f1f5f9; font-weight: 700; position: sticky; top: 0; z-index: 2; }
 
 .bt-toast-box {
   position: fixed;
   top: 12px;
   right: 12px;
+  left: 12px;
+  pointer-events: none;
   z-index: 999;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
 }
 .bt-toast {
+  pointer-events: auto;
   background: rgba(15, 23, 42, 0.94);
   color: #fff;
   border-left: 4px solid #38bdf8;
@@ -768,15 +868,12 @@ input, select, textarea { font-family: inherit; user-select: text; }
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.28);
   font-size: 12.5px;
-  max-width: 360px;
+  max-width: min(360px, 100%);
 }
 .bt-toast.ok { border-left-color: #10b981; }
 .bt-toast.err { border-left-color: #ef4444; }
 
-/* RWD 平板／手機自適應與觸控裝置加大熱區 */
-@media (max-width: 1024px) {
-  .bt-main { grid-template-columns: 200px minmax(0, 1fr) 250px; }
-}
+/* ================= 觸控熱區與平板／手機完整 RWD 架構 ================= */
 @media (pointer: coarse) {
   .bt-design-shell { --bt-ruler-w: 28px; --bt-ruler-h: 28px; }
   .bt-ruler-corner { font-size: 9.5px; }
@@ -795,21 +892,243 @@ input, select, textarea { font-family: inherit; user-select: text; }
   .bt-handle.s  { left: calc(50% - 7px); bottom: -7px; }
   .bt-handle.sw { left: -7px; bottom: -7px; }
   .bt-handle.w  { left: -7px; top: calc(50% - 7px); }
+  .bt-btn { min-height: 32px; }
+  .bt-tool-card { padding: 9px 10px; font-size: 13px; }
+  .bt-tree-item { padding: 7px 8px; font-size: 13px; }
 }
-@media (max-width: 780px) {
-  html, body { overflow: auto; height: auto; }
-  .bt-workbench { height: auto; min-height: 100dvh; }
-  .bt-titlebar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
-  .bt-menubar { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; -webkit-overflow-scrolling: touch; }
-  .bt-toolbar { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; -webkit-overflow-scrolling: touch; padding: 6px 8px; }
-  .bt-main { grid-template-columns: minmax(0, 1fr); }
-  .bt-center-pane { order: -1; min-height: 54dvh; border-bottom: 1px solid var(--bt-border); }
-  .bt-design-shell { min-height: 54dvh; height: 54dvh; }
-  .bt-canvas-viewport { padding: 12px 16px 36px 16px; }
-  .bt-left-pane, .bt-right-pane { max-height: none; border: 0; border-bottom: 1px solid var(--bt-border); }
-  .bt-dialog-split { grid-template-columns: 1fr; }
-  .bt-dialog-tree { display: flex; overflow-x: auto; gap: 4px; border-right: 0; border-bottom: 1px solid #e2e8f0; }
-  .bt-dialog-tree button { width: auto; white-space: nowrap; margin-bottom: 0; }
+
+/* 平板與手機（<= 1100px）：畫布全寬 100dvh + 左右面板轉為滑出式抽屜 */
+@media (max-width: 1100px) {
+  .bt-main {
+    grid-template-columns: minmax(0, 1fr);
+    position: relative;
+  }
+  .bt-menubar,
+  .bt-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .bt-menubar::-webkit-scrollbar,
+  .bt-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .bt-kbd-hint { display: none; }
+  .bt-tip-desktop { display: none; }
+  .bt-tip-touch { display: inline; }
+
+  .bt-drawer-toggles {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .bt-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.44);
+    z-index: 250;
+  }
+  .bt-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #f8fafc;
+    border-bottom: 1px solid #cbd5e1;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    font-size: 13.5px;
+    color: var(--bt-navy);
+  }
+
+  /* 平板模式（768px ~ 1100px）：左右側滑抽屜 */
+  .bt-left-pane,
+  .bt-right-pane {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: 320px;
+    max-width: 86vw;
+    z-index: 260;
+    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.32);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .bt-left-pane {
+    left: 0;
+    transform: translateX(-105%);
+  }
+  .bt-right-pane {
+    right: 0;
+    transform: translateX(105%);
+  }
+  .bt-left-pane.drawer-open,
+  .bt-right-pane.drawer-open {
+    transform: translateX(0);
+  }
+
+  /* 選取物件時的底部浮動快捷膠囊 */
+  .bt-floating-obj-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 24;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #94a3b8;
+    border-radius: 999px;
+    padding: 5px 8px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24);
+    max-width: calc(100% - 24px);
+  }
+  .bt-floating-obj-bar .bt-btn {
+    border-radius: 999px;
+    height: 30px;
+    padding: 0 12px;
+  }
+}
+
+/* 手機模式（<= 767px）：單畫面 App Shell + 底部上滑面板 (Bottom Sheet) + 防 iOS 放大 */
+@media (max-width: 767px) {
+  .bt-brand-full,
+  .bt-user-label,
+  .bt-hide-xs {
+    display: none !important;
+  }
+  .bt-brand-short {
+    display: inline;
+    font-size: 13px;
+  }
+  .bt-doc-badge {
+    max-width: 96px;
+    font-size: 11px;
+    padding: 1px 6px;
+  }
+  .bt-nav-pill {
+    padding: 3px 7px;
+    font-size: 11.5px;
+  }
+  .bt-menubar {
+    height: 32px;
+    padding: 0 6px;
+  }
+  .bt-toolbar {
+    min-height: 40px;
+    padding: 4px 6px;
+  }
+  .bt-canvas-viewport {
+    padding: 10px 12px 62px 12px;
+  }
+  .bt-canvas-tip {
+    font-size: 11px;
+    margin-bottom: 6px;
+  }
+
+  /* 手機抽屜改為底部上滑 Bottom Sheet */
+  .bt-left-pane,
+  .bt-right-pane {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 76dvh;
+    border-radius: 16px 16px 0 0;
+    border: 0;
+    border-top: 1px solid #94a3b8;
+    padding-top: 0;
+    transform: translateY(105%);
+  }
+  .bt-left-pane.drawer-open,
+  .bt-right-pane.drawer-open {
+    transform: translateY(0);
+  }
+  .bt-tree-list {
+    max-height: 180px;
+  }
+
+  .bt-bottom-bar {
+    padding: 5px 8px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom));
+    gap: 5px;
+  }
+  .bt-view-tab {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  /* 對話框轉為手機滿寬底部視窗，雙欄自動轉單欄 */
+  .bt-modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .bt-dialog {
+    max-width: 100% !important;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+  }
+  .bt-dialog-body {
+    padding: 12px;
+  }
+  .bt-modal-2panel {
+    grid-template-columns: 1fr;
+  }
+  .bt-dialog-split {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .bt-dialog-tree {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    flex-shrink: 0;
+  }
+  .bt-dialog-tree button {
+    width: auto;
+    white-space: nowrap;
+    margin-bottom: 0;
+  }
+  .bt-print-filter-bar {
+    width: 100%;
+  }
+  .bt-print-filter-bar input {
+    flex: 1 1 120px;
+    width: auto;
+  }
+  .bt-print-foot {
+    gap: 8px;
+  }
+  .bt-print-foot-group {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .bt-print-foot-group .bt-btn {
+    flex: 1 1 auto;
+  }
+
+  /* 防止 iOS Safari 點選輸入框時自動放大畫面 */
+  .bt-left-pane input,
+  .bt-left-pane select,
+  .bt-right-pane input,
+  .bt-right-pane select,
+  .bt-dialog input,
+  .bt-dialog select,
+  .bt-dialog textarea,
+  .bt-form-card input {
+    font-size: 16px !important;
+    min-height: 34px;
+  }
 }
 
 /* 精確毫米瀏覽器標準列印 (@page 動態由 JS 注入精準寬高 size: Wmm Hmm; margin: 0;) */

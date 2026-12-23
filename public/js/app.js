@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.9.4';
+} from './config.js?v=1.9.5';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.9.4';
+} from './firebase.js?v=1.9.5';
 import {
   $,
   fmtTime,
@@ -53,9 +53,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.9.4';
-import { initPWA } from './pwa.js?v=1.9.4';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.4';
+} from './utils.js?v=1.9.5';
+import { initPWA } from './pwa.js?v=1.9.5';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.5';
 
 let initialRoutePending = parseRoute();
 
@@ -3298,7 +3298,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.9.4: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.9.5: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3405,7 +3405,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.9.4: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.9.5: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || currentUserProfile?.role !== 'admin') return;
   const orig = batches.find(b => b.id === batchId);
@@ -3467,7 +3467,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.9.4: 低庫存叫貨清單 ----------------
+// ---------------- v1.9.5: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3540,7 +3540,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.9.4: 批次實盤模式 ----------------
+// ---------------- v1.9.5: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3647,7 +3647,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.9.4: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.9.5: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
@@ -3740,7 +3740,7 @@ if ($('export-backup-btn')) $('export-backup-btn').onclick = () => {
   showToast('success', '已匯出完整 JSON 備份檔');
 };
 
-// ---------------- v1.9.4: 管理員預先指派帳號（Email 白名單免待審） ----------------
+// ---------------- v1.9.5: 管理員預先指派帳號（Email 白名單免待審） ----------------
 if ($('preassign-form')) {
   $('preassign-form').onsubmit = async e => {
     e.preventDefault();
