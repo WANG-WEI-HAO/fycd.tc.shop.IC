@@ -1,5 +1,8 @@
-// 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.6';
+import {
+  BOOTSTRAP_ADMIN_EMAILS,
+  computeEffectiveAccess,
+  formatProfileRolesText
+} from '../config.js?v=1.10.0';
 import {
   auth,
   db,
@@ -14,18 +17,18 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.6';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.6';
-import { initPWA } from '../pwa.js?v=1.9.6';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.6';
-import { parseBtwFile } from './btw-parser.js?v=1.9.6';
+} from '../firebase.js?v=1.10.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.10.0';
+import { initPWA } from '../pwa.js?v=1.10.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.10.0';
+import { parseBtwFile } from './btw-parser.js?v=1.10.0';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.6';
+} from './tspl-webusb.js?v=1.10.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1750,6 +1753,9 @@ async function executeWebUSBPrint() {
 // ---------------- 雲端範本儲存與載入 (F1-03) ----------------
 async function saveTemplateToCloud() {
   if (!currentUser) return toast('err', '請先於主系統完成 Google 登入');
+  if (!computeEffectiveAccess(currentUserProfile).canDesignLabels) {
+    return toast('err', '目前帳號僅開放載入範本與套印標籤（需倉管／管理者或授權方可儲存雲端範本）');
+  }
   template.name = ($('prop-tpl-name').value || template.name || '未命名範本').trim();
   template.categoryMap = $('prop-tpl-cat').value || '';
   const now = new Date().toISOString();
@@ -1794,6 +1800,7 @@ function renderCloudLibraryModal() {
     tb.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:22px;color:#64748b;">尚無已儲存的雲端範本 — 請先匯入 .btw 或調整畫布後點擊「儲存雲端範本 (Ctrl+S)」慢慢累積紀錄！</td></tr>`;
     return;
   }
+  const canDel = computeEffectiveAccess(currentUserProfile).isAdmin;
   tb.innerHTML = cloudTemplates.map(t => `
     <tr>
       <td><strong>${t.name}</strong></td>
@@ -1803,7 +1810,7 @@ function renderCloudLibraryModal() {
       <td style="color:#64748b;">${fmtTime(t.updatedAt || t.createdAt)}</td>
       <td style="white-space:nowrap;">
         <button type="button" class="bt-btn bt-btn-primary" style="height:22px;font-size:11px;" data-load-tpl="${t.id}">載入</button>
-        ${currentUserProfile?.role === 'admin' ? `<button type="button" class="bt-btn" style="height:22px;font-size:11px;color:#dc2626;" data-del-tpl="${t.id}">刪</button>` : ''}
+        ${canDel ? `<button type="button" class="bt-btn" style="height:22px;font-size:11px;color:#dc2626;" data-del-tpl="${t.id}">刪</button>` : ''}
       </td>
     </tr>`).join('');
 
@@ -2608,12 +2615,18 @@ onAuthStateChanged(auth, async user => {
   const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
   try {
     const uSnap = await getDoc(doc(db, 'users', user.uid));
-    currentUserProfile = uSnap.exists() ? uSnap.data() : { role: isBoot ? 'admin' : 'staff' };
-    if (isBoot) currentUserProfile.role = 'admin';
+    currentUserProfile = uSnap.exists() ? uSnap.data() : { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'] };
+    if (isBoot) {
+      currentUserProfile.role = 'admin';
+      currentUserProfile.roles = Array.from(new Set(['admin', ...(Array.isArray(currentUserProfile.roles) ? currentUserProfile.roles : [])]));
+    }
   } catch {
-    currentUserProfile = { role: isBoot ? 'admin' : 'staff' };
+    currentUserProfile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'] };
   }
-  $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${currentUserProfile.role})`;
+  const labelAcc = computeEffectiveAccess(currentUserProfile);
+  $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${formatProfileRolesText(currentUserProfile)})`;
+  $('menu-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
+  $('tb-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
 
   onSnapshot(collection(db, 'products'), snap => {
     sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -2634,9 +2647,11 @@ onAuthStateChanged(auth, async user => {
     }
   });
 
-  onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
-    sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  }, () => {});
+  if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
+    onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
+      sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    }, () => {});
+  }
 
   onSnapshot(collection(db, 'label_templates'), snap => {
     cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))

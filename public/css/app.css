@@ -470,10 +470,99 @@ html, body {
   border: 1px dashed #cbd5e1;
   border-radius: 12px;
 }
+.role-pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.role-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+  transition: all 0.14s ease;
+}
+.role-pill-toggle:hover:not(.is-disabled) {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+.role-pill-toggle input {
+  margin: 0;
+  accent-color: #0284c7;
+}
+.role-pill-toggle.is-active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+.role-pill-toggle.is-active[data-role-style="admin"] {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+.role-pill-toggle.is-active[data-role-style="accountant"] {
+  background: #ccfbf1;
+  border-color: #0d9488;
+  color: #0f766e;
+}
+.role-pill-toggle.is-active[data-role-style="warehouse"] {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #b45309;
+}
+.role-pill-toggle.is-active[data-role-style="pos"] {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.role-pill-toggle.is-active[data-role-style="staff"] {
+  background: #e2e8f0;
+  border-color: #475569;
+  color: #1e293b;
+}
+.role-pill-toggle.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.extra-perm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px dashed #cbd5e1;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+  transition: all 0.14s ease;
+}
+.extra-perm-pill.is-active {
+  border-style: solid;
+  border-color: #6366f1;
+  background: #eef2ff;
+  color: #4338ca;
+}
+.extra-perm-pill.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 @media (max-width: 575.98px) {
   .staff-section { padding: 14px; }
   .user-controls { width: 100%; }
-  .user-field { flex: 1 1 calc(50% - 6px); }
+  .user-field { flex: 1 1 100%; }
   .user-field select { width: 100%; min-width: 0; }
   .user-action-wrap { width: 100%; }
   .user-action-btn { width: 100%; }

@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.9.6" />
+  <link rel="stylesheet" href="/css/app.css?v=1.10.0" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.9.6</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.10.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -316,7 +316,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.9.6</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.10.0</span>
           </h2>
         </div>
 
@@ -776,26 +776,17 @@
                   </div>
                 </div>
 
-                <!-- 管理員預先指派帳號（Email 白名單免待審） -->
+                <!-- 管理員預先指派帳號（Email 白名單免待審 · 支援一人多角） -->
                 <form id="preassign-form" class="preassign-box mb-3">
-                  <div class="small font-weight-bold text-dark mb-2">✉️ 預先指派人員（首次 Google 登入自動開通，免等待審核）</div>
-                  <div class="form-row align-items-end">
-                    <div class="col-md-4 mb-2 mb-md-0">
+                  <div class="small font-weight-bold text-dark mb-2">✉️ 預先指派人員（首次 Google 登入自動開通免待審 · 支援一人多角複選）</div>
+                  <div class="form-row align-items-end mb-2">
+                    <div class="col-md-5 mb-2 mb-md-0">
                       <label class="small text-muted mb-1">Google 信箱 (Email)</label>
                       <input id="pre-email" type="email" class="form-control form-control-sm" placeholder="例如：staff01@gmail.com" required />
                     </div>
-                    <div class="col-6 col-md-2 mb-2 mb-md-0">
+                    <div class="col-6 col-md-3 mb-2 mb-md-0">
                       <label class="small text-muted mb-1">姓名 / 稱呼（選填）</label>
                       <input id="pre-name" type="text" class="form-control form-control-sm" placeholder="如：王小明" maxlength="100" />
-                    </div>
-                    <div class="col-6 col-md-2 mb-2 mb-md-0">
-                      <label class="small text-muted mb-1">系統角色</label>
-                      <select id="pre-role" class="form-control form-control-sm">
-                        <option value="pos" selected>POS 收銀員</option>
-                        <option value="warehouse">倉管 / 進貨</option>
-                        <option value="staff">一般人員</option>
-                        <option value="admin">管理者</option>
-                      </select>
                     </div>
                     <div class="col-6 col-md-2 mb-2 mb-md-0">
                       <label class="small text-muted mb-1">預設機台</label>
@@ -803,11 +794,33 @@
                         <option value="POS-1">POS-1</option>
                         <option value="POS-2">POS-2</option>
                         <option value="WH-1">WH-1</option>
+                        <option value="FIN-1">FIN-1</option>
                         <option value="ADMIN">ADMIN</option>
                       </select>
                     </div>
-                    <div class="col-6 col-md-2">
+                    <div class="col-12 col-md-2">
                       <button type="submit" class="btn btn-primary btn-sm btn-block font-weight-bold" style="height:32px;border-radius:8px;">+ 預先指派</button>
+                    </div>
+                  </div>
+                  <div class="d-flex flex-wrap align-items-center justify-content-between pt-2 border-top" style="gap: 10px;">
+                    <div>
+                      <span class="small text-muted mr-1">指派角色（可複選）：</span>
+                      <span id="pre-roles-group" class="role-pill-group d-inline-flex">
+                        <label class="role-pill-toggle is-active" data-role-style="pos"><input type="checkbox" name="pre-roles" value="pos" checked /> POS 收銀員</label>
+                        <label class="role-pill-toggle" data-role-style="warehouse"><input type="checkbox" name="pre-roles" value="warehouse" /> 倉管 / 進貨</label>
+                        <label class="role-pill-toggle" data-role-style="accountant"><input type="checkbox" name="pre-roles" value="accountant" /> 財務 / 會計</label>
+                        <label class="role-pill-toggle" data-role-style="staff"><input type="checkbox" name="pre-roles" value="staff" /> 機動志工</label>
+                        <label class="role-pill-toggle" data-role-style="admin"><input type="checkbox" name="pre-roles" value="admin" /> 管理者</label>
+                      </span>
+                    </div>
+                    <div>
+                      <span class="small text-muted mr-1">額外微調：</span>
+                      <span id="pre-perms-group" class="role-pill-group d-inline-flex">
+                        <label class="extra-perm-pill"><input type="checkbox" name="pre-perms" value="checkout" class="d-none" /> +支援 POS 收銀</label>
+                        <label class="extra-perm-pill"><input type="checkbox" name="pre-perms" value="editPrice" class="d-none" /> +改價／折扣／記帳</label>
+                        <label class="extra-perm-pill"><input type="checkbox" name="pre-perms" value="allowReturn" class="d-none" /> +辦理銷售退貨</label>
+                        <label class="extra-perm-pill"><input type="checkbox" name="pre-perms" value="designLabels" class="d-none" /> +儲存雲端條碼範本</label>
+                      </span>
                     </div>
                   </div>
                 </form>
@@ -914,9 +927,10 @@
             <label class="small text-muted mb-1">角色</label>
             <select id="term-role" class="form-control form-control-sm">
               <option value="admin">管理者</option>
-              <option value="pos" selected>POS 收銀員</option>
+              <option value="accountant">財務 / 會計</option>
               <option value="warehouse">倉管 / 進貨</option>
-              <option value="staff">一般人員</option>
+              <option value="pos" selected>POS 收銀員</option>
+              <option value="staff">機動志工</option>
             </select>
           </div>
           <div class="form-group col-3">
@@ -1232,7 +1246,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.9.6"></script>
+  <script type="module" src="/js/app.js?v=1.10.0"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1272,6 +1286,6 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.9.6" defer></script>
+  <script src="/js/numpad.js?v=1.10.0" defer></script>
 </body>
 </html>

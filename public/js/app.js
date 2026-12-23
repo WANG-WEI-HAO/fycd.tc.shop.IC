@@ -3,12 +3,19 @@ import {
   APP_VERSION,
   PRODUCTS_CACHE_KEY,
   BOOTSTRAP_ADMIN_EMAILS,
+  ROLE_ORDER,
   ROLE_LABEL,
+  USER_EXTRA_PERM_LABEL,
   PERM_LABEL,
   ROLE_ACCESS,
+  normalizeRoles,
+  getProfileRoles,
+  formatProfileRolesText,
+  sanitizeUserPermissions,
+  computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.9.6';
+} from './config.js?v=1.10.0';
 import {
   app,
   auth,
@@ -37,7 +44,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.9.6';
+} from './firebase.js?v=1.10.0';
 import {
   $,
   fmtTime,
@@ -53,9 +60,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.9.6';
-import { initPWA } from './pwa.js?v=1.9.6';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.6';
+} from './utils.js?v=1.10.0';
+import { initPWA } from './pwa.js?v=1.10.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.10.0';
 
 let initialRoutePending = parseRoute();
 
@@ -205,25 +212,36 @@ function saveProductsWarmCache() {
   } catch {}
 }
 
-let subscribedRole = null;
-function subscribeData(forceRole) {
-  const role = forceRole || currentUserProfile?.role || 'staff';
-  if (subscribedRole === role && unsubscribers.length > 0) return;
-  subscribedRole = role;
+let subscribedSignature = null;
+function getEffectiveAccess(profileOverride) {
+  return computeEffectiveAccess(profileOverride || currentUserProfile);
+}
+function getSubscriptionSignature(acc) {
+  return JSON.stringify({
+    pos: acc.pos,
+    stock: acc.canManageStock,
+    fin: acc.canAuditFinance,
+    ret: acc.canProcessReturn,
+    adm: acc.isAdmin
+  });
+}
+
+function subscribeData() {
+  const acc = getEffectiveAccess();
+  const sig = getSubscriptionSignature(acc);
+  if (subscribedSignature === sig && unsubscribers.length > 0) return;
+  subscribedSignature = sig;
   clearListeners();
   $('db-warning').classList.add('hidden');
 
   if (!products.length) loadProductsWarmCache();
-
-  const canStock = role === 'admin' || role === 'warehouse';
-  const isAdm = role === 'admin';
 
   unsubscribers.push(onSnapshot(collection(db, 'products'), snap => {
     products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     products.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
     rebuildProductIndexes();
     saveProductsWarmCache();
-    if (snap.empty && !autoSeedAttempted && currentUser && isAdm) {
+    if (snap.empty && !autoSeedAttempted && currentUser && acc.isAdmin) {
       autoSeedAttempted = true;
       importOriginalCatalog(true);
     }
@@ -238,15 +256,14 @@ function subscribeData(forceRole) {
     scheduleAdminRender();
   }, () => {}));
 
-  const canPosRole = role === 'admin' || role === 'pos' || role === 'staff';
-  if (canPosRole) {
+  if (acc.pos) {
     unsubscribers.push(onSnapshot(query(collection(db, 'held_orders'), orderBy('createdAt', 'desc')), snap => {
       heldOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderHeldOrders();
     }, () => {}));
   }
 
-  if (canStock) {
+  if (acc.canManageStock || acc.canAuditFinance) {
     unsubscribers.push(onSnapshot(collection(db, 'suppliers'), snap => {
       suppliers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       suppliers.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
@@ -264,12 +281,22 @@ function subscribeData(forceRole) {
     }, () => {}));
   }
 
-  if (isAdm) {
+  if (acc.canAuditFinance || acc.canProcessReturn) {
     unsubscribers.push(onSnapshot(query(collection(db, 'sales'), orderBy('createdAt', 'desc')), snap => {
       sales = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       scheduleAdminRender();
     }, () => {}));
+  }
 
+  if (acc.canAuditFinance) {
+    unsubscribers.push(onSnapshot(collection(db, 'daily_closes'), snap => {
+      dailyCloses = new Map();
+      snap.docs.forEach(d => dailyCloses.set(d.id, d.data()));
+      scheduleAdminRender();
+    }, () => {}));
+  }
+
+  if (acc.isAdmin) {
     unsubscribers.push(onSnapshot(collection(db, 'users'), snap => {
       usersList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       scheduleAdminRender();
@@ -278,12 +305,6 @@ function subscribeData(forceRole) {
     unsubscribers.push(onSnapshot(collection(db, 'preassigned_users'), snap => {
       preassignedList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       preassignedList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      scheduleAdminRender();
-    }, () => {}));
-
-    unsubscribers.push(onSnapshot(collection(db, 'daily_closes'), snap => {
-      dailyCloses = new Map();
-      snap.docs.forEach(d => dailyCloses.set(d.id, d.data()));
       scheduleAdminRender();
     }, () => {}));
   }
@@ -332,7 +353,7 @@ async function ensureUserProfile(user) {
     const snap = await getDoc(ref);
     const bestName = (user.displayName || user.email.split('@')[0] || '使用者').slice(0, 100);
 
-    // 檢查是否已有管理員預先指派白名單（Google 驗證信箱自動認領免待審）
+    // 檢查是否已有管理員預先指派白名單（Google 驗證信箱自動認領免待審 · 支援一人多角與細項權限）
     let invite = null;
     const preRef = doc(db, 'preassigned_users', emailLower);
     if (!bootstrap && user.emailVerified === true && (!snap.exists() || snap.data()?.status === 'pending')) {
@@ -350,6 +371,8 @@ async function ensureUserProfile(user) {
           displayName: (invite.displayName || bestName).slice(0, 100),
           email: emailLower,
           role: invite.role || 'pos',
+          ...(Array.isArray(invite.roles) ? { roles: invite.roles } : {}),
+          ...('permissions' in invite && invite.permissions ? { permissions: invite.permissions } : {}),
           status: 'approved',
           terminalId: invite.terminalId || 'POS-1',
           active: true,
@@ -362,6 +385,7 @@ async function ensureUserProfile(user) {
           displayName: bestName,
           email: emailLower,
           role: bootstrap ? 'admin' : 'staff',
+          roles: bootstrap ? ['admin'] : ['staff'],
           status: bootstrap ? 'approved' : 'pending',
           terminalId: bootstrap ? 'ADMIN' : 'POS-1',
           active: bootstrap,
@@ -374,6 +398,7 @@ async function ensureUserProfile(user) {
         await updateDoc(ref, {
           displayName: data.displayName || bestName,
           role: 'admin',
+          roles: ['admin'],
           status: 'approved',
           active: true,
           updatedAt: now
@@ -386,6 +411,8 @@ async function ensureUserProfile(user) {
         displayName: (invite.displayName || data.displayName || bestName).slice(0, 100),
         email: emailLower,
         role: invite.role || 'pos',
+        ...(Array.isArray(invite.roles) ? { roles: invite.roles } : {}),
+        ...('permissions' in invite && invite.permissions ? { permissions: invite.permissions } : {}),
         status: 'approved',
         terminalId: invite.terminalId || 'POS-1',
         active: true,
@@ -453,6 +480,7 @@ onAuthStateChanged(auth, async user => {
   clearMyProfileListener();
   currentUser = user;
   currentUserProfile = null;
+  subscribedSignature = null;
 
   if (!user) {
     clearListeners(true);
@@ -474,11 +502,11 @@ onAuthStateChanged(auth, async user => {
   const bootstrap = isBootstrapAdminUser(user);
   await ensureUserProfile(user);
 
-  // 即時監聽自己的帳號審核狀態
+  // 即時監聽自己的帳號審核狀態與一人多角權限異動
   unsubMyProfile = onSnapshot(doc(db, 'users', user.uid), snap => {
     const rawProfile = snap.exists() ? snap.data() : { status: 'pending', active: false };
     const profile = bootstrap
-      ? { ...rawProfile, role: 'admin', status: 'approved', active: true }
+      ? { ...rawProfile, role: 'admin', roles: Array.from(new Set(['admin', ...(Array.isArray(rawProfile.roles) ? rawProfile.roles : [])])), status: 'approved', active: true }
       : rawProfile;
     currentUserProfile = profile;
     const isAllowed = bootstrap || (profile.status === 'approved' && profile.active === true);
@@ -493,25 +521,27 @@ onAuthStateChanged(auth, async user => {
     $('pending-view').classList.add('hidden');
     $('app-container').classList.remove('hidden');
     const labelName = profile.displayName || user.displayName || user.email?.split('@')[0] || '使用者';
-    const roleTag = (ROLE_LABEL[profile.role]?.text || '一般人員');
+    const roleTag = formatProfileRolesText(profile);
     $('display-name').textContent = `${labelName} (${roleTag})`;
     if ($('mobile-display-name')) $('mobile-display-name').textContent = `${labelName} (${roleTag})`;
     if (profile.terminalId && !localStorage.getItem('fycd_active_terminal')) {
       activeTerminalCode = profile.terminalId;
     }
-    applyRoleUI(profile.role || 'staff');
-    if (wasHidden || subscribedRole !== (profile.role || 'staff')) {
+    const nextAcc = getEffectiveAccess();
+    const nextSig = getSubscriptionSignature(nextAcc);
+    applyRoleUI();
+    if (wasHidden || subscribedSignature !== nextSig) {
       syncTerminalSelectors();
-      subscribeData(profile.role || 'staff');
+      subscribeData();
     }
   }, err => {
     console.warn('My profile listener error:', err);
     if (bootstrap) {
-      currentUserProfile = { displayName: user.displayName || user.email.split('@')[0], email: user.email, role: 'admin', status: 'approved', active: true, terminalId: 'ADMIN' };
+      currentUserProfile = { displayName: user.displayName || user.email.split('@')[0], email: user.email, role: 'admin', roles: ['admin'], status: 'approved', active: true, terminalId: 'ADMIN' };
       $('login-view').classList.add('hidden');
       $('pending-view').classList.add('hidden');
       $('app-container').classList.remove('hidden');
-      applyRoleUI('admin');
+      applyRoleUI();
       syncTerminalSelectors();
       subscribeData();
     } else {
@@ -582,9 +612,9 @@ if ($('mobile-terminal-select')) {
 }
 if ($('mobile-logout-btn')) $('mobile-logout-btn').addEventListener('click', () => signOut(auth));
 
-// 角色權限分流（與 firestore.rules 同步）
-function getRoleAccess(role) {
-  return ROLE_ACCESS[role || currentUserProfile?.role || 'staff'] || ROLE_ACCESS.staff;
+// 角色權限分流（一人多角 roles 聯集 ＋ 個人細項微調 permissions，與 firestore.rules 同步）
+function getRoleAccess() {
+  return getEffectiveAccess();
 }
 function switchToPage(page, opts = {}) {
   const { tab = null, replace = false, skipHistory = false } = opts;
@@ -614,8 +644,8 @@ function switchToPage(page, opts = {}) {
     renderAdmin();
   }
 }
-function applyRoleUI(role) {
-  const access = getRoleAccess(role);
+function applyRoleUI() {
+  const access = getEffectiveAccess();
   if ($('nav-pos')) $('nav-pos').classList.toggle('hidden', !access.pos);
   if ($('nav-admin')) $('nav-admin').classList.toggle('hidden', !access.admin);
   document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
@@ -627,6 +657,35 @@ function applyRoleUI(role) {
     const allowed = access.tabs.includes(tabEl.dataset.tab);
     if (li) li.classList.toggle('hidden', !allowed);
   });
+
+  // POS 機動志工防誤觸限制（未擁有 pos/admin 或 editPrice 授權時：隱藏整單折讓與記帳按鈕）
+  const canDisc = access.canDiscountOrCredit;
+  if ($('order-discount-box')) $('order-discount-box').classList.toggle('hidden', !canDisc);
+  const creditPayBtn = document.querySelector('.pay-opt[data-pay="記帳"]');
+  if (creditPayBtn) creditPayBtn.classList.toggle('hidden', !canDisc);
+  if (!canDisc) {
+    if ($('order-discount-input')) $('order-discount-input').value = '';
+    if ($('order-discount-reason')) $('order-discount-reason').value = '';
+    cart.forEach(item => { delete item.discountPrice; delete item.discountNote; });
+    if (payment === '記帳') {
+      payment = '現金';
+      if ($('credit-box')) $('credit-box').classList.add('hidden');
+      if ($('cash-calc-box')) $('cash-calc-box').classList.remove('hidden');
+    }
+  }
+
+  // 後台唯讀／編輯表單顯隱（例如純「財務 / 會計」僅查帳核銷、不改庫存與商品主檔）
+  const canStock = access.canManageStock;
+  if ($('open-add-btn')) $('open-add-btn').classList.toggle('hidden', !canStock);
+  if ($('seed-demo-btn')) $('seed-demo-btn').classList.toggle('hidden', !canStock);
+  if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
+  if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
+  if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
+  if ($('supplier-form')) $('supplier-form').classList.toggle('hidden', !canStock);
+  if ($('adjust-form')) $('adjust-form').classList.toggle('hidden', !canStock);
+  if ($('toggle-batch-stocktake-btn')) $('toggle-batch-stocktake-btn').classList.toggle('hidden', !canStock);
+  if (!canStock && $('batch-stocktake-card')) $('batch-stocktake-card').classList.add('hidden');
+
   if (access.admin && !access.tabs.includes(adminTab)) {
     adminTab = access.tabs[0] || 'products';
   }
@@ -639,7 +698,10 @@ function applyRoleUI(role) {
   const curOnAdmin = !$('page-admin').classList.contains('hidden');
   if (curOnAdmin && !access.admin) switchToPage('pos', { replace: true });
   else if (!curOnAdmin && !access.pos && access.admin) switchToPage('admin', { replace: true });
-  else if (curOnAdmin) renderAdmin();
+  else {
+    renderPOS();
+    if (curOnAdmin) renderAdmin();
+  }
   document.body.classList.toggle('pos-mode', !$('page-pos').classList.contains('hidden'));
 }
 
@@ -709,8 +771,10 @@ function renderPOS() {
   }
   updateStockBadge();
 
+  const canDisc = getEffectiveAccess().canDiscountOrCredit;
   document.querySelectorAll('.pay-opt').forEach(b => {
-    b.className = 'btn pay-opt ' + (b.dataset.pay === payment ? 'btn-primary' : 'btn-outline-secondary');
+    const isCredit = b.dataset.pay === '記帳';
+    b.className = 'btn pay-opt ' + (b.dataset.pay === payment ? 'btn-primary' : 'btn-outline-secondary') + (isCredit && !canDisc ? ' hidden' : '');
   });
 
   const ul = $('cart-items');
@@ -735,7 +799,7 @@ function renderPOS() {
             <div class="small text-muted tabular-nums">${priceLine}</div>
           </div>
           <div class="d-flex align-items-center flex-shrink-0" style="gap:4px;">
-            <button data-disc="${idx}" type="button" class="btn ${pr.hasDisc ? 'btn-danger' : 'btn-outline-info'} btn-sm py-0 px-2" title="單品折扣／改價">折</button>
+            ${canDisc ? `<button data-disc="${idx}" type="button" class="btn ${pr.hasDisc ? 'btn-danger' : 'btn-outline-info'} btn-sm py-0 px-2" title="單品折扣／改價">折</button>` : ''}
             <button data-dec="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">−</button>
             <span class="px-1 small tabular-nums">${item.qty}</span>
             <button data-inc="${idx}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">+</button>
@@ -891,6 +955,11 @@ function showReceiptModal(rcpt) {
 
 async function checkout() {
   if (!cart.length || !currentUser) return;
+  const acc = getEffectiveAccess();
+  if (!acc.canDiscountOrCredit && payment === '記帳') {
+    showMsg('error', '機動志工帳號僅開放原價現金或轉帳結帳');
+    return;
+  }
   const btn = $('checkout-btn');
   btn.disabled = true;
   try {
@@ -898,8 +967,8 @@ async function checkout() {
     const cashierName = getOperatorName();
     const terminalId = activeTerminalCode || 'POS-1';
     const creditCustomer = (payment === '記帳') ? ($('credit-customer')?.value.trim() || '') : '';
-    const discountReason = ($('order-discount-reason')?.value.trim() || '').slice(0, 200);
-    const rawOrderDisc = Number($('order-discount-input')?.value || 0);
+    const discountReason = acc.canDiscountOrCredit ? (($('order-discount-reason')?.value.trim() || '').slice(0, 200)) : '';
+    const rawOrderDisc = acc.canDiscountOrCredit ? Number($('order-discount-input')?.value || 0) : 0;
     const reqOrderDisc = (Number.isFinite(rawOrderDisc) && rawOrderDisc > 0) ? Math.round(rawOrderDisc) : 0;
     const rawCashInput = (payment === '現金' && $('cash-received')?.value.trim()) ? Number($('cash-received').value) : null;
     if (rawCashInput !== null && !Number.isFinite(rawCashInput)) {
@@ -909,8 +978,8 @@ async function checkout() {
     const cartSnapshot = cart.map(ci => ({
       id: ci.id,
       qty: ci.qty,
-      discountPrice: (typeof ci.discountPrice === 'number' && Number.isFinite(ci.discountPrice) && ci.discountPrice >= 0) ? ci.discountPrice : null,
-      discountNote: ci.discountNote ? String(ci.discountNote).slice(0, 60) : ''
+      discountPrice: (acc.canDiscountOrCredit && typeof ci.discountPrice === 'number' && Number.isFinite(ci.discountPrice) && ci.discountPrice >= 0) ? ci.discountPrice : null,
+      discountNote: (acc.canDiscountOrCredit && ci.discountNote) ? String(ci.discountNote).slice(0, 60) : ''
     }));
 
     const result = await runTransaction(db, async tx => {
@@ -1030,7 +1099,7 @@ async function checkout() {
 // ---------------- CSV Helper ----------------
 // ---------------- 進銷存管理後台 ----------------
 async function voidSale(saleId) {
-  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  if (!currentUser || !getEffectiveAccess().canProcessReturn) return;
   const orig = sales.find(s => s.id === saleId);
   if (!orig || orig.isVoid) return;
   if (sales.some(s => s.isVoid && s.voidOf === saleId)) {
@@ -1102,7 +1171,7 @@ async function voidSale(saleId) {
 }
 
 async function partialReturnSale(saleId, itemIdx, maxQty) {
-  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  if (!currentUser || !getEffectiveAccess().canProcessReturn) return;
   const orig = sales.find(s => s.id === saleId);
   if (!orig || orig.isVoid) return;
   const item = (orig.items || [])[itemIdx];
@@ -1377,6 +1446,7 @@ function renderAdmin() {
     if (!q) return true;
     return (p.name || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.supplier || '').toLowerCase().includes(q);
   });
+  const adminAcc = getEffectiveAccess();
   const shownList = plist.slice(0, cmsPageSize);
   $('cms-tbody').innerHTML = shownList.length ? shownList.map(p => {
     const m = Number(p.price) > 0 ? Math.round(((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100) : 0;
@@ -1393,10 +1463,10 @@ function renderAdmin() {
         <td class="text-right tabular-nums text-muted">${m}%</td>
         <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${p.stock}</td>
         <td class="text-right text-nowrap">
-          ${needBc ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
+          ${(adminAcc.canManageStock && needBc) ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
           <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼工作台套印此商品">印標籤</button>
-          <button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>
-          ${currentUserProfile?.role === 'admin' ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
+          ${adminAcc.canManageStock ? `<button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
+          ${adminAcc.isAdmin ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
       </tr>`;
   }).join('') : `<tr><td colspan="9" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
@@ -1458,13 +1528,13 @@ function renderAdmin() {
         ? '<span class="badge badge-secondary">已作廢</span>'
         : b.payStatus === 'paid'
           ? '<span class="badge badge-success">已付</span>'
-          : (currentUserProfile?.role === 'admin'
+          : (adminAcc.canAuditFinance
             ? `<button type="button" data-paybatch="${b.id}" class="btn btn-outline-warning btn-sm py-0 px-2">未付→標記</button>`
             : '<span class="badge badge-warning">未付</span>');
     const printBtn = (!isVoid && !hasVoid)
       ? ` <button type="button" data-printbatch="${b.id}" class="btn btn-outline-dark btn-sm py-0 px-2" title="將本進貨單商品帶入條碼工作台套印">套印</button>`
       : '';
-    const voidBtn = (!isVoid && !hasVoid && currentUserProfile?.role === 'admin')
+    const voidBtn = (!isVoid && !hasVoid && adminAcc.isAdmin)
       ? ` <button type="button" data-voidbatch="${b.id}" class="btn btn-outline-danger btn-sm py-0 px-2">作廢</button>`
       : '';
     const printBadge = b.printStatus
@@ -1531,8 +1601,9 @@ function renderAdmin() {
         <div class="text-muted" style="font-size:0.75rem;">${[s.contact, s.phone].filter(Boolean).join(' · ') || '—'}</div>
       </td>
       <td class="text-right text-nowrap">
-        <button data-editsup="${s.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">編輯</button>
-        ${currentUserProfile?.role === 'admin' ? `<button data-delsup="${s.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
+        ${adminAcc.canManageStock ? `<button data-editsup="${s.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
+        ${adminAcc.isAdmin ? `<button data-delsup="${s.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
+        ${(!adminAcc.canManageStock && !adminAcc.isAdmin) ? '<span class="small text-muted">唯讀</span>' : ''}
       </td>
     </tr>`).join('') : `<tr><td colspan="2" class="text-center text-muted py-3 small">尚未建立供應商</td></tr>`;
   $('suppliers-tbody').querySelectorAll('[data-editsup]').forEach(b => b.onclick = () => {
@@ -1571,6 +1642,8 @@ function renderAdmin() {
       : alreadyVoided
         ? ' <span class="badge badge-secondary ml-1">已沖銷</span>'
         : '';
+    const canSettleCredit = !isVoid && !alreadyVoided && adminAcc.canAuditFinance && o.payment === '記帳' && o.creditStatus !== 'paid';
+    const canReturnSale = !isVoid && !alreadyVoided && adminAcc.canProcessReturn;
     return `
       <tr data-sale="${o.id}" style="cursor:pointer;${isVoid ? 'background:#fff1f2;' : ''}">
         <td class="small font-weight-bold tabular-nums">${noLabel}${badgeHtml}</td>
@@ -1579,7 +1652,7 @@ function renderAdmin() {
         <td class="small">${o.cashierName || '—'}</td>
         <td class="small">${o.payment}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${o.creditCustomer}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : ' <span class="badge badge-warning">未收</span>') : ''}</td>
         <td class="text-right font-weight-bold tabular-nums ${isVoid ? 'text-danger' : ''}">${fmtMoney(o.total)}</td>
-        <td class="text-right tabular-nums ${isVoid ? 'text-danger' : 'text-success'}">${fmtMoney(o.profit)}</td>
+        <td class="text-right tabular-nums ${isVoid ? 'text-danger' : 'text-success'}">${adminAcc.canAuditFinance ? fmtMoney(o.profit) : '—'}</td>
         <td class="text-right small text-primary">${open ? '收合 ▲' : '查看 ▼'}</td>
       </tr>
       ${open ? `<tr class="bg-light"><td colspan="8" class="px-4 py-2 small">
@@ -1587,15 +1660,15 @@ function renderAdmin() {
           <span>${i.name} × ${i.qty}（單價 NT${i.price}）</span>
           <span class="d-flex align-items-center" style="gap:8px;">
             <span class="tabular-nums">NT${Number(i.price) * i.qty}</span>
-            ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin' && i.productId)
+            ${(canReturnSale && i.productId)
               ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${i.qty}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項</button>` : ''}
           </span>
         </div>`).join('')}
         ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${o.voidReason}</div>` : ''}
-        ${(!isVoid && !alreadyVoided && currentUserProfile?.role === 'admin') ? `
+        ${(canSettleCredit || canReturnSale) ? `
           <div class="text-right mt-2 pt-2 border-top d-flex justify-content-end" style="gap:8px;">
-            ${(o.payment === '記帳' && o.creditStatus !== 'paid') ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
-            <button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>
+            ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
+            ${canReturnSale ? `<button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>` : ''}
           </div>` : ''}
       </td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">沒有符合條件的銷售紀錄</td></tr>`;
@@ -1703,12 +1776,12 @@ function renderAdmin() {
     $('preassign-count-badge').classList.toggle('hidden', preassignedList.length === 0);
   }
 
-  const amAdmin = currentUserProfile?.role === 'admin';
+  const amAdmin = adminAcc.isAdmin;
   const sortedUsers = [...usersList].sort((a, b) => {
     const score = u => (u.status === 'pending' || !u.status) ? 0 : u.status === 'approved' ? 1 : 2;
     return score(a) - score(b);
   });
-  const termChoices = Array.from(new Set(['POS-1', 'POS-2', 'WH-1', 'ADMIN', ...terminals.map(t => t.code)]));
+  const termChoices = Array.from(new Set(['POS-1', 'POS-2', 'WH-1', 'FIN-1', 'ADMIN', ...terminals.map(t => t.code)]));
 
   if ($('preassign-form')) $('preassign-form').classList.toggle('hidden', !amAdmin);
   if ($('pre-terminal')) {
@@ -1716,6 +1789,27 @@ function renderAdmin() {
     $('pre-terminal').innerHTML = termChoices.map(c => `<option value="${c}">${c}</option>`).join('');
     if (termChoices.includes(prevPT)) $('pre-terminal').value = prevPT;
   }
+
+  const UI_ROLE_PICK_ORDER = ['pos', 'warehouse', 'accountant', 'staff', 'admin'];
+  const renderRoleBadges = profile => getProfileRoles(profile).map(r => {
+    const meta = ROLE_LABEL[r] || ROLE_LABEL.staff;
+    return `<span class="badge ${meta.cls} badge-pill px-2 py-1">${meta.text}</span>`;
+  }).join('');
+  const renderRolePills = (profile, attrName, targetId, disabled = false, lockSelfAdmin = false) => {
+    const activeSet = new Set(getProfileRoles(profile));
+    return UI_ROLE_PICK_ORDER.map(r => {
+      const isAct = activeSet.has(r);
+      const isLocked = disabled || (lockSelfAdmin && r === 'admin');
+      return `<button type="button" class="role-pill-toggle ${isAct ? 'is-active' : ''} ${isLocked ? 'is-disabled' : ''}" data-role-style="${r}" ${isLocked ? 'disabled' : `data-${attrName}="${targetId}" data-role-val="${r}"`}>${isAct ? '✓ ' : ''}${ROLE_LABEL[r]?.text || r}</button>`;
+    }).join('');
+  };
+  const renderExtraPermPills = (profile, attrName, targetId, disabled = false) => {
+    const perms = profile?.permissions || {};
+    return Object.entries(USER_EXTRA_PERM_LABEL).map(([k, label]) => {
+      const isAct = perms[k] === true;
+      return `<button type="button" class="extra-perm-pill ${isAct ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}" ${disabled ? 'disabled' : `data-${attrName}="${targetId}" data-perm-key="${k}"`}>${isAct ? '✓ ' : '+'}${label}</button>`;
+    }).join('');
+  };
 
   const preBox = $('preassigned-tbody');
   if (preBox) {
@@ -1731,19 +1825,16 @@ function renderAdmin() {
               <div class="user-name-row">
                 <span class="user-display-name">${p.displayName || `${p.email?.split('@')[0]}（預先指派）`}</span>
                 <span class="badge badge-info badge-pill px-2 py-1">預先指派 · 待首次登入</span>
+                ${renderRoleBadges(p)}
               </div>
               <div class="user-email">${p.email}</div>
             </div>
           </div>
-          <div class="user-controls">
-            <div class="user-field">
-              <label>指派角色</label>
-              <select data-prerole="${p.id}" class="form-control form-control-sm">
-                <option value="staff" ${p.role === 'staff' ? 'selected' : ''}>一般人員</option>
-                <option value="pos" ${p.role === 'pos' ? 'selected' : ''}>POS 收銀員</option>
-                <option value="warehouse" ${p.role === 'warehouse' ? 'selected' : ''}>倉管 / 進貨</option>
-                <option value="admin" ${p.role === 'admin' ? 'selected' : ''}>管理者</option>
-              </select>
+          <div class="user-controls" style="flex: 1 1 420px; justify-content: flex-end;">
+            <div class="user-field" style="flex: 1 1 280px;">
+              <label>指派角色（點擊可複選，一人多角）</label>
+              <div class="role-pill-group">${renderRolePills(p, 'prerole-toggle', p.id)}</div>
+              <div class="role-pill-group mt-1">${renderExtraPermPills(p, 'preperm-toggle', p.id)}</div>
             </div>
             <div class="user-field">
               <label>預設機台</label>
@@ -1758,14 +1849,43 @@ function renderAdmin() {
         </div>`;
     }).join('');
 
-    preBox.querySelectorAll('[data-prerole]').forEach(sel => {
-      sel.onchange = async () => {
+    preBox.querySelectorAll('[data-prerole-toggle]').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.preroleToggle;
+        const r = btn.dataset.roleVal;
+        const item = preassignedList.find(x => x.id === id);
+        if (!item) return;
+        const cur = new Set(getProfileRoles(item));
+        if (cur.has(r)) {
+          if (cur.size <= 1) return showToast('warning', '請至少保留一個系統角色');
+          cur.delete(r);
+        } else {
+          cur.add(r);
+        }
+        const { role, roles } = normalizeRoles([...cur]);
         try {
-          await updateDoc(doc(db, 'preassigned_users', sel.dataset.prerole), {
-            role: sel.value,
+          await updateDoc(doc(db, 'preassigned_users', id), {
+            role,
+            roles,
             updatedAt: new Date().toISOString()
           });
           showToast('success', '已更新預先指派角色');
+        } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
+      };
+    });
+    preBox.querySelectorAll('[data-preperm-toggle]').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.prepermToggle;
+        const k = btn.dataset.permKey;
+        const item = preassignedList.find(x => x.id === id);
+        if (!item) return;
+        const nextPerms = sanitizeUserPermissions({ ...(item.permissions || {}), [k]: !(item.permissions?.[k] === true) });
+        try {
+          await updateDoc(doc(db, 'preassigned_users', id), {
+            permissions: nextPerms,
+            updatedAt: new Date().toISOString()
+          });
+          showToast('success', '已更新預先指派細項權限');
         } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
       };
     });
@@ -1802,7 +1922,7 @@ function renderAdmin() {
         : st === 'approved' && u.active === false
           ? '<span class="badge badge-secondary badge-pill px-2 py-1">已停用</span>'
           : '<span class="badge badge-warning badge-pill px-2 py-1">待審核</span>';
-    const isSelf = currentUser && u.id === currentUser.uid;
+    const isSelf = Boolean(currentUser && u.id === currentUser.uid);
     const label = (u.displayName || u.email || '?').trim();
     const initial = label ? label.slice(0, 1) : '?';
     return `
@@ -1813,20 +1933,17 @@ function renderAdmin() {
             <div class="user-name-row">
               <span class="user-display-name">${u.displayName || '—'}</span>
               ${stBadge}
+              ${renderRoleBadges(u)}
               ${isSelf ? '<span class="badge badge-info badge-pill px-2 py-1">您</span>' : ''}
             </div>
             <div class="user-email">${u.email || '—'}</div>
           </div>
         </div>
-        <div class="user-controls">
-          <div class="user-field">
-            <label>系統角色</label>
-            <select data-urole="${u.id}" class="form-control form-control-sm" ${(!amAdmin || isSelf) ? 'disabled' : ''}>
-              <option value="staff" ${u.role === 'staff' ? 'selected' : ''}>一般人員</option>
-              <option value="pos" ${u.role === 'pos' ? 'selected' : ''}>POS 收銀員</option>
-              <option value="warehouse" ${u.role === 'warehouse' ? 'selected' : ''}>倉管 / 進貨</option>
-              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>管理者</option>
-            </select>
+        <div class="user-controls" style="flex: 1 1 420px; justify-content: flex-end;">
+          <div class="user-field" style="flex: 1 1 280px;">
+            <label>系統角色（點擊可複選，一人多角）</label>
+            <div class="role-pill-group">${renderRolePills(u, 'urole-toggle', u.id, !amAdmin, isSelf)}</div>
+            <div class="role-pill-group mt-1">${renderExtraPermPills(u, 'uperm-toggle', u.id, !amAdmin)}</div>
           </div>
           <div class="user-field">
             <label>預設機台</label>
@@ -1846,14 +1963,46 @@ function renderAdmin() {
       </div>`;
   }).join('') : `<div class="staff-empty-state">尚無帳號資料</div>`;
 
-  $('users-tbody').querySelectorAll('[data-urole]').forEach(sel => {
-    sel.onchange = async () => {
+  $('users-tbody').querySelectorAll('[data-urole-toggle]').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = btn.dataset.uroleToggle;
+      const r = btn.dataset.roleVal;
+      const target = usersList.find(x => x.id === uid);
+      if (!target) return;
+      const isSelf = Boolean(currentUser && uid === currentUser.uid);
+      const cur = new Set(getProfileRoles(target));
+      if (cur.has(r)) {
+        if (isSelf && r === 'admin') return showToast('warning', '無法移除自己目前的管理者權限');
+        if (cur.size <= 1) return showToast('warning', '請至少保留一個系統角色');
+        cur.delete(r);
+      } else {
+        cur.add(r);
+      }
+      const { role, roles } = normalizeRoles([...cur]);
       try {
-        await updateDoc(doc(db, 'users', sel.dataset.urole), {
-          role: sel.value,
+        await updateDoc(doc(db, 'users', uid), {
+          role,
+          roles,
           updatedAt: new Date().toISOString()
         });
+        showToast('success', `已更新角色：${roles.map(x => ROLE_LABEL[x]?.text || x).join(' + ')}`);
       } catch (err) { showToast('error', '更新角色失敗：' + (err.message || err)); renderAdmin(); }
+    };
+  });
+  $('users-tbody').querySelectorAll('[data-uperm-toggle]').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = btn.dataset.upermToggle;
+      const k = btn.dataset.permKey;
+      const target = usersList.find(x => x.id === uid);
+      if (!target) return;
+      const nextPerms = sanitizeUserPermissions({ ...(target.permissions || {}), [k]: !(target.permissions?.[k] === true) });
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          permissions: nextPerms,
+          updatedAt: new Date().toISOString()
+        });
+        showToast('success', '已更新個人細項權限');
+      } catch (err) { showToast('error', '更新權限失敗：' + (err.message || err)); renderAdmin(); }
     };
   });
   $('users-tbody').querySelectorAll('[data-uterm]').forEach(sel => {
@@ -1869,16 +2018,19 @@ function renderAdmin() {
   $('users-tbody').querySelectorAll('[data-uapprove]').forEach(btn => {
     btn.onclick = async () => {
       const uid = btn.dataset.uapprove;
-      const roleEl = $('users-tbody').querySelector(`[data-urole="${uid}"]`);
+      const target = usersList.find(x => x.id === uid);
       const termEl = $('users-tbody').querySelector(`[data-uterm="${uid}"]`);
+      const { role, roles } = normalizeRoles(getProfileRoles(target), target?.role || 'staff');
       try {
         await updateDoc(doc(db, 'users', uid), {
           status: 'approved',
           active: true,
-          role: roleEl ? roleEl.value : 'pos',
-          terminalId: termEl ? termEl.value : 'POS-1',
+          role,
+          roles,
+          terminalId: termEl ? termEl.value : (target?.terminalId || 'POS-1'),
           updatedAt: new Date().toISOString()
         });
+        showToast('success', '已核准啟用帳號');
       } catch (err) { showToast('error', '核准失敗：' + (err.message || err)); }
     };
   });
@@ -2939,7 +3091,7 @@ if ($('dc-actual')) $('dc-actual').addEventListener('input', () => {
   updateDailyCloseDiff();
 });
 if ($('close-day-btn')) $('close-day-btn').onclick = async () => {
-  if (!currentUser || currentUserProfile?.role !== 'admin') return showToast('error', '僅管理員可執行日結關帳');
+  if (!currentUser || !getEffectiveAccess().canAuditFinance) return showToast('error', '僅管理者或財務／會計可執行日結關帳');
   const dateStr = $('daily-close-date')?.value || getTaipeiDateISO();
   const st = getDailyCloseStats(dateStr);
   const openingCash = Number($('dc-opening')?.value || 0);
@@ -3298,7 +3450,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.9.6: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.10.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3321,7 +3473,10 @@ function updateDiscountPreview() {
   const nextPrice = rawVal === '' ? orig : computeDiscountUnitPrice(orig, discMode, rawVal);
   const diff = orig - nextPrice;
   const estProfit = (nextPrice - cost) * item.qty;
-  $('disc-preview').innerHTML = `折後單價：<strong class="${nextPrice < orig ? 'text-danger' : 'text-dark'}">NT$ ${nextPrice}</strong>（${diff >= 0 ? `省 NT$ ${diff}` : `加價 NT$ ${-diff}`}）· 本項預估毛利：<strong class="${estProfit < 0 ? 'text-danger' : 'text-success'}">NT$ ${Math.round(estProfit)}</strong>`;
+  const acc = getEffectiveAccess();
+  const showProfit = acc.canAuditFinance || acc.canManageStock;
+  $('disc-preview').innerHTML = `折後單價：<strong class="${nextPrice < orig ? 'text-danger' : 'text-dark'}">NT$ ${nextPrice}</strong>（${diff >= 0 ? `省 NT$ ${diff}` : `加價 NT$ ${-diff}`}）`
+    + (showProfit ? ` · 本項預估毛利：<strong class="${estProfit < 0 ? 'text-danger' : 'text-success'}">NT$ ${Math.round(estProfit)}</strong>` : '');
 }
 
 function setDiscountMode(mode) {
@@ -3340,12 +3495,15 @@ function setDiscountMode(mode) {
 }
 
 function openDiscountModal(idx) {
+  const acc = getEffectiveAccess();
+  if (!acc.canDiscountOrCredit) return;
   const item = cart[idx];
   const p = item ? productById.get(item.id) : null;
   if (!item || !p) return;
   discTargetIdx = idx;
   $('disc-product-name').textContent = p.name;
-  $('disc-orig-info').textContent = `原價：NT$ ${p.price} · 成本：NT$ ${p.cost || 0} · 數量：${item.qty}`;
+  const showCost = acc.canAuditFinance || acc.canManageStock;
+  $('disc-orig-info').textContent = `原價：NT$ ${p.price}` + (showCost ? ` · 成本：NT$ ${p.cost || 0}` : '') + ` · 數量：${item.qty}`;
   $('disc-note').value = item.discountNote || '';
   if (typeof item.discountPrice === 'number') {
     $('disc-value').value = String(item.discountPrice);
@@ -3380,6 +3538,7 @@ if ($('disc-clear-btn')) $('disc-clear-btn').onclick = () => {
   $('discount-modal').classList.add('hidden');
 };
 if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
+  if (!getEffectiveAccess().canDiscountOrCredit) return;
   if (discTargetIdx < 0 || !cart[discTargetIdx]) return;
   const item = cart[discTargetIdx];
   const p = productById.get(item.id);
@@ -3405,9 +3564,9 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.9.6: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.10.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
-  if (!currentUser || currentUserProfile?.role !== 'admin') return;
+  if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
   if (!orig || orig.isVoid) return;
   if (batches.some(b => b.isVoid && b.voidOf === batchId)) {
@@ -3467,7 +3626,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.9.6: 低庫存叫貨清單 ----------------
+// ---------------- v1.10.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3540,7 +3699,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.9.6: 批次實盤模式 ----------------
+// ---------------- v1.10.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3647,7 +3806,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.9.6: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.10.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
@@ -3740,28 +3899,52 @@ if ($('export-backup-btn')) $('export-backup-btn').onclick = () => {
   showToast('success', '已匯出完整 JSON 備份檔');
 };
 
-// ---------------- v1.9.6: 管理員預先指派帳號（Email 白名單免待審） ----------------
+// ---------------- 管理員預先指派帳號（Email 白名單免待審 · 支援一人多角與個人細項權限） ----------------
 if ($('preassign-form')) {
-  $('preassign-form').onsubmit = async e => {
+  const preForm = $('preassign-form');
+  preForm.querySelectorAll('input[name="pre-roles"]').forEach(chk => {
+    chk.addEventListener('change', () => {
+      const checked = [...preForm.querySelectorAll('input[name="pre-roles"]:checked')];
+      if (!checked.length) {
+        chk.checked = true;
+        showToast('warning', '請至少勾選一個指派角色');
+      }
+      chk.closest('.role-pill-toggle')?.classList.toggle('is-active', chk.checked);
+    });
+  });
+  preForm.querySelectorAll('input[name="pre-perms"]').forEach(chk => {
+    chk.addEventListener('change', () => {
+      chk.closest('.extra-perm-pill')?.classList.toggle('is-active', chk.checked);
+    });
+  });
+
+  preForm.onsubmit = async e => {
     e.preventDefault();
-    if (!currentUser || currentUserProfile?.role !== 'admin') {
+    if (!currentUser || !getEffectiveAccess().isAdmin) {
       return showToast('error', '僅管理員可預先指派帳號');
     }
     const emailLower = ($('pre-email').value || '').trim().toLowerCase();
     const displayName = ($('pre-name').value || '').trim().slice(0, 100);
-    const role = $('pre-role').value || 'pos';
+    const pickedRoles = [...preForm.querySelectorAll('input[name="pre-roles"]:checked')].map(c => c.value);
+    const { role, roles } = normalizeRoles(pickedRoles, 'pos');
+    const rawPerms = {};
+    preForm.querySelectorAll('input[name="pre-perms"]:checked').forEach(c => { rawPerms[c.value] = true; });
+    const permissions = sanitizeUserPermissions(rawPerms);
+    const hasPerms = Object.keys(permissions).length > 0;
     const terminalId = $('pre-terminal').value || 'POS-1';
     if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(emailLower)) {
       return showToast('error', '請輸入有效的 Google 信箱格式');
     }
     const now = new Date().toISOString();
     try {
-      // 若該信箱先前已登入過（例如已在待審核或一般清單中），直接核准並套用指派角色與機台
+      // 若該信箱先前已登入過（例如已在待審核或一般清單中），直接核准並套用指派角色、多角色與細項權限
       const existingUser = usersList.find(u => (u.email || '').trim().toLowerCase() === emailLower);
       if (existingUser) {
         await updateDoc(doc(db, 'users', existingUser.id), {
           ...(displayName ? { displayName } : {}),
           role,
+          roles,
+          permissions,
           terminalId,
           status: 'approved',
           active: true,
@@ -3782,6 +3965,8 @@ if ($('preassign-form')) {
         await updateDoc(doc(db, 'preassigned_users', emailLower), {
           ...(displayName ? { displayName } : {}),
           role,
+          roles,
+          ...(hasPerms ? { permissions } : ('permissions' in existingPre ? { permissions: {} } : {})),
           terminalId,
           updatedAt: now
         });
@@ -3791,12 +3976,14 @@ if ($('preassign-form')) {
           email: emailLower,
           ...(displayName ? { displayName } : {}),
           role,
+          roles,
+          ...(hasPerms ? { permissions } : {}),
           terminalId,
           assignedBy: currentUser.uid,
           createdAt: now,
           updatedAt: now
         });
-        showToast('success', `已預先指派 ${emailLower}！對方首次以 Google 登入即自動開通免待審`);
+        showToast('success', `已預先指派 ${emailLower}（${roles.map(r => ROLE_LABEL[r]?.text || r).join(' + ')}）！首次登入即自動開通`);
       }
       $('pre-email').value = '';
       $('pre-name').value = '';

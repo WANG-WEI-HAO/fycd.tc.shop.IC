@@ -6,6 +6,16 @@ rules_version = '2';
 //
 // App: 崇元福利社智慧核 (FYCD TC Shop IC) Enterprise CMS/ERP & POS
 //
+// Supported Role Codes (Multi-Role RBAC via primary `role` + optional `roles` list):
+//   - 'admin'      : 管理員（全系統最高權限）
+//   - 'accountant' : 財務 / 會計（銷售帳務查核、記帳核銷、廠商貨款付款標記、日結關帳、進貨/盤點/廠商唯讀查帳）
+//   - 'warehouse'  : 倉管人員（商品建檔、廠商管理、進貨入庫、盤點異動、條碼標籤排版設計）
+//   - 'pos'        : 一般收銀員（POS 結帳、掛單、改價/整單折扣、記帳銷售）
+//   - 'staff'      : 機動志工（僅限原價「現金／轉帳」結帳與掛單；禁止改價、整單折扣與記帳，除非額外授予權限）
+//
+// Fine-Grained Per-User Permission Flags (`permissions` map, optional boolean keys):
+//   - checkout, editPrice, allowReturn, designLabels, purchase, stocktake, viewProfit, manageStaff
+//
 // Collection: products/{productId}
 // Document ID: string (product ID / SKU / auto-ID)
 // Fields:
@@ -23,6 +33,7 @@ rules_version = '2';
 //
 // Collection: suppliers/{supplierId}
 // Document ID: string (auto-ID or supplier ID)
+// Read by admin/warehouse/accountant; create/update by admin/warehouse; delete by admin only
 // Fields:
 //   - name: string (required, 1..150 chars) - supplier name
 //   - contact: string (optional, 0..100 chars) - contact person
@@ -33,7 +44,8 @@ rules_version = '2';
 //
 // Collection: batches/{batchId} (進貨單)
 // Document ID: string (auto-ID or batch ID)
-// Audit trail (create/read by admin/warehouse; admin-only void/reversal batch create and payment status update;
+// Audit trail (read by admin/warehouse/accountant; normal batch create by admin/warehouse;
+// admin-only void/reversal batch create; admin/accountant supplier payment status update;
 // admin/warehouse barcode label print status update; delete denied)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
@@ -49,16 +61,18 @@ rules_version = '2';
 //   - voidReason: string (optional, 0..300 chars) - reason for void/reversal batch
 //   - payStatus: string (optional, enum: ['unpaid', 'paid']) - supplier payment status
 //   - paidAt: timestamp | ISO date string (optional) - supplier payment timestamp
-//   - paidBy: string (optional, 1..128 chars) - admin UID who marked batch paid/unpaid
+//   - paidBy: string (optional, 1..128 chars) - admin/accountant UID who marked batch paid/unpaid
 //   - printStatus: string (optional, 0..120 chars) - barcode label print status summary
 //   - printedAt: timestamp | ISO date string (optional) - last barcode label print timestamp
 //   - printedCount: number (optional, 0..1000000) - cumulative printed barcode label count
 //   - createdAt: timestamp | ISO date string (optional) - creation time
 //   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
 //
-// Collection: sales/{saleId} (銷貨單)
+// Collection: sales/{saleId} (銷售單)
 // Document ID: string (auto-ID or sale ID)
-// POS sales ledger (create by POS roles/admin; admin-only credit settlement update on '記帳' sales; delete denied)
+// POS sales ledger (read by admin/accountant or return-authorized staff; create normal sales by POS roles with
+// volunteer original-price cash/transfer safeguard; create void/return sales by admin or allowReturn;
+// admin/accountant credit settlement update on '記帳' sales; delete denied)
 // Fields:
 //   - payment: string (required, enum: ['現金', '轉帳', '記帳']) - payment method
 //   - total: number (required, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - sale total amount
@@ -71,20 +85,21 @@ rules_version = '2';
 //   - terminalId: string (optional, 0..50 chars) - terminal code
 //   - cashierName: string (optional, 0..100 chars) - cashier display name
 //   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'S-20261220-001')
-//   - isVoid: bool (optional, default false) - true for admin-only void/return reversal sales
+//   - isVoid: bool (optional, default false) - true for void/return reversal sales
 //   - voidOf: string (optional, 0..128 chars) - original sale document ID or receipt reference
 //   - voidReason: string (optional, 0..300 chars) - reason for void/return reversal
 //   - creditCustomer: string (optional, 0..100 chars) - customer name for '記帳' credit sales
 //   - creditStatus: string (optional, enum: ['unpaid', 'paid']) - settlement status for '記帳' credit sales
 //   - creditPaidAt: timestamp | ISO date string (optional) - settlement timestamp
-//   - creditPaidBy: string (optional, 1..128 chars) - admin UID who settled credit sale
+//   - creditPaidBy: string (optional, 1..128 chars) - admin/accountant UID who settled credit sale
 //   - items: list (required, 1..200 entries, first element must be a map) - sold line items
 //   - createdAt: timestamp | ISO date string (optional) - sale timestamp
 //   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - cashier UID
 //
 // Collection: inventory_adjustments/{adjId} (盤點與庫存異動流水帳)
 // Document ID: string (auto-ID or adjustment ID)
-// Immutable audit trail (create/read only; update/delete denied)
+// Immutable audit trail (read by admin/warehouse/accountant; create by admin/warehouse, POS checkout deduction,
+// or return stock restoration; update/delete denied)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
@@ -106,11 +121,12 @@ rules_version = '2';
 // Fields:
 //   - displayName: string (required, 1..100 chars) - user display name
 //   - email: string (optional, 0..200 chars; empty or valid email format) - user email (owner/admin read only)
-//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']; self-create locked to 'staff' unless matching preassigned_users invite)
+//   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']; self-create locked to 'staff' unless matching preassigned_users invite)
+//   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`; self-create locked to ['staff'] unless matching preassigned_users invite)
 //   - status: string (required, enum: ['pending', 'approved', 'rejected']; self-create locked to 'pending' unless matching preassigned_users invite)
 //   - terminalId: string (optional, 0..50 chars) - assigned terminal code (e.g. 'POS-1', 'POS-2', 'BACKOFFICE')
 //   - active: bool (required; self-create locked to false unless matching preassigned_users invite) - whether account is active
-//   - permissions: map (optional, max 30 keys) - module-level permission flags
+//   - permissions: map (optional, max 30 keys, boolean flags) - per-user fine-grained permission flags
 //   - createdAt: timestamp | ISO date string (optional, immutable) - account creation time
 //   - updatedAt: timestamp | ISO date string (optional) - last update time
 //
@@ -121,8 +137,10 @@ rules_version = '2';
 // Fields:
 //   - email: string (required, 3..200 chars, valid lowercase email equal to emailId, immutable) - pre-assigned user email
 //   - displayName: string (optional, 0..100 chars) - pre-assigned display name
-//   - role: string (required, enum: ['admin', 'staff', 'pos', 'warehouse']) - pre-assigned role
+//   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']) - pre-assigned primary role
+//   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`) - pre-assigned multi-role list
 //   - terminalId: string (required, 1..50 chars) - pre-assigned default terminal code
+//   - permissions: map (optional, max 30 keys, boolean flags) - pre-assigned fine-grained permission flags
 //   - note: string (optional, 0..200 chars) - optional admin remark
 //   - assignedBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - admin UID
 //   - createdAt: timestamp | ISO date string (required, immutable) - creation timestamp
@@ -134,9 +152,10 @@ rules_version = '2';
 //   - name: string (required, 1..100 chars) - terminal display name
 //   - code: string (required, 1..50 chars) - terminal code (e.g. 'POS-1', 'POS-2')
 //   - operatorName: string (optional, 0..100 chars) - default operator name
-//   - role: string (required, enum: ['admin', 'pos', 'warehouse', 'staff']) - terminal role
+//   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']) - terminal primary role
+//   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`) - terminal multi-role list
 //   - active: bool (required) - whether terminal is enabled
-//   - permissions: map (optional, max 30 keys) - terminal permission flags
+//   - permissions: map (optional, max 30 keys, boolean flags) - terminal permission flags
 //   - note: string (optional, 0..300 chars) - optional remarks
 //   - updatedAt: timestamp | ISO date string (optional) - last update time
 //   - updatedBy: string (optional, 1..128 chars) - actor identifier
@@ -164,7 +183,7 @@ rules_version = '2';
 //
 // Collection: daily_closes/{dateId} (每日日結／關帳紀錄)
 // Document ID: date string (e.g. '2026-12-21')
-// Admin-only create/read/update; delete denied
+// Admin/accountant create/read/update; delete denied
 // Fields:
 //   - date: string (required, 1..20 chars) - business date
 //   - netRev: number (required, -100000000..100000000) - net revenue
@@ -180,11 +199,11 @@ rules_version = '2';
 //   - voidCount: number (optional, -100000000..100000000) - void sale count
 //   - note: string (optional, 0..300 chars) - closing note
 //   - closedAt: timestamp | ISO date string (required) - close timestamp
-//   - closedBy: string (required, must equal request.auth.uid) - admin UID who closed the day
+//   - closedBy: string (required, must equal request.auth.uid) - admin/accountant UID who closed the day
 //
 // Collection: label_templates/{templateId} (條碼標籤排版範本庫)
 // Document ID: string (auto-ID or template ID)
-// Read by all approved users; create/update by admin/warehouse with immutable creation metadata; delete admin only
+// Read by all approved users; create/update by admin/warehouse or designLabels permission with immutable creation metadata; delete admin only
 // Fields:
 //   - name: string (required, 1..150 chars) - template display name
 //   - categoryMap: string (optional, 0..100 chars) - mapped product category for auto-matching
@@ -259,21 +278,51 @@ service cloud.firestore {
           myUserDoc().active == true);
     }
 
+    // Multi-Role RBAC & Per-User Fine-Grained Permission Predicates
+    function hasRole(r) {
+      return isBootstrapAdmin()
+        ? (r == 'admin')
+        : (isApproved() && (
+            myUserDoc().role == r ||
+            ('roles' in myUserDoc() && myUserDoc().roles is list && r in myUserDoc().roles)
+          ));
+    }
+
     function isAdmin() {
-      return isBootstrapAdmin() ||
-        (isApproved() && myUserDoc().role == 'admin');
+      return isBootstrapAdmin() || hasRole('admin');
     }
 
-    function userRole() {
-      return isBootstrapAdmin() ? 'admin' : myUserDoc().role;
+    function hasUserPerm(k) {
+      return isAdmin() || (
+        isApproved() &&
+        'permissions' in myUserDoc() &&
+        myUserDoc().permissions is map &&
+        myUserDoc().permissions.get(k, false) == true
+      );
     }
 
-    function canPos() {
-      return isApproved() && userRole() in ['admin', 'pos', 'staff'];
+    function canAuditFinance() {
+      return isAdmin() || hasRole('accountant');
     }
 
     function canManageStock() {
-      return isApproved() && userRole() in ['admin', 'warehouse'];
+      return isAdmin() || hasRole('warehouse');
+    }
+
+    function canPos() {
+      return isAdmin() || hasRole('pos') || hasRole('staff') || hasUserPerm('checkout');
+    }
+
+    function canDiscountOrCredit() {
+      return isAdmin() || hasRole('pos') || hasUserPerm('editPrice');
+    }
+
+    function canProcessReturn() {
+      return isAdmin() || hasUserPerm('allowReturn');
+    }
+
+    function canDesignLabels() {
+      return isAdmin() || hasRole('warehouse') || hasUserPerm('designLabels');
     }
 
     function hasPreassignedInvite() {
@@ -329,6 +378,61 @@ service cloud.firestore {
     function isValidOptionalList(data, field, maxSize) {
       return !(field in data) ||
         (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidRoleCode(r) {
+      return r is string && r in ['admin', 'accountant', 'warehouse', 'pos', 'staff'];
+    }
+
+    function isValidRolesList(roles, primaryRole) {
+      return roles is list &&
+        roles.size() >= 1 &&
+        roles.size() <= 5 &&
+        primaryRole in roles &&
+        isValidRoleCode(roles[0]) &&
+        (roles.size() < 2 || isValidRoleCode(roles[1])) &&
+        (roles.size() < 3 || isValidRoleCode(roles[2])) &&
+        (roles.size() < 4 || isValidRoleCode(roles[3])) &&
+        (roles.size() < 5 || isValidRoleCode(roles[4]));
+    }
+
+    function isValidOptionalRoles(data) {
+      return !('roles' in data) || isValidRolesList(data.roles, data.role);
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+        perms.size() <= 30 &&
+        (!('checkout' in perms) || perms.checkout is bool) &&
+        (!('editPrice' in perms) || perms.editPrice is bool) &&
+        (!('allowReturn' in perms) || perms.allowReturn is bool) &&
+        (!('designLabels' in perms) || perms.designLabels is bool) &&
+        (!('purchase' in perms) || perms.purchase is bool) &&
+        (!('stocktake' in perms) || perms.stocktake is bool) &&
+        (!('viewProfit' in perms) || perms.viewProfit is bool) &&
+        (!('manageStaff' in perms) || perms.manageStaff is bool);
+    }
+
+    function isValidOptionalPermissions(data) {
+      return isValidOptionalMap(data, 'permissions', 30) &&
+        (!('permissions' in data) || isValidPermissionsMap(data.permissions));
+    }
+
+    function hasNoLineItemDiscountAt(items, idx) {
+      return items.size() <= idx || (
+        items[idx] is map &&
+        items[idx].get('discount', 0) == 0 &&
+        !('discountNote' in items[idx]) &&
+        (!('origPrice' in items[idx]) || !('price' in items[idx]) || items[idx].price == items[idx].origPrice)
+      );
+    }
+
+    function hasNoLineItemDiscounts(items) {
+      return hasNoLineItemDiscountAt(items, 0) &&
+        hasNoLineItemDiscountAt(items, 1) &&
+        hasNoLineItemDiscountAt(items, 2) &&
+        hasNoLineItemDiscountAt(items, 3) &&
+        hasNoLineItemDiscountAt(items, 4);
     }
 
     function isValidEmail(email) {
@@ -503,18 +607,19 @@ service cloud.firestore {
     function isValidUser(data) {
       let requiredFields = ['displayName', 'role', 'status', 'active'];
       let allowedFields = [
-        'displayName', 'email', 'role', 'status', 'terminalId',
+        'displayName', 'email', 'role', 'roles', 'status', 'terminalId',
         'active', 'permissions', 'createdAt', 'updatedAt'
       ];
       return hasRequiredFields(requiredFields) &&
         hasOnlyAllowedFields(allowedFields) &&
         isValidString(data.displayName, 1, 100) &&
         isValidOptionalEmail(data, 'email') &&
-        data.role is string && data.role in ['admin', 'staff', 'pos', 'warehouse'] &&
+        isValidRoleCode(data.role) &&
+        isValidOptionalRoles(data) &&
         data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
         isValidOptionalString(data, 'terminalId', 0, 50) &&
         data.active is bool &&
-        isValidOptionalMap(data, 'permissions', 30) &&
+        isValidOptionalPermissions(data) &&
         isValidOptionalTimestampOrDateString(data, 'createdAt') &&
         isValidOptionalTimestampOrDateString(data, 'updatedAt');
     }
@@ -522,7 +627,7 @@ service cloud.firestore {
     function isValidPreassignedUser(data, emailId) {
       let requiredFields = ['email', 'role', 'terminalId', 'assignedBy', 'createdAt'];
       let allowedFields = [
-        'email', 'displayName', 'role', 'terminalId', 'note',
+        'email', 'displayName', 'role', 'roles', 'terminalId', 'permissions', 'note',
         'assignedBy', 'createdAt', 'updatedAt'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -531,8 +636,10 @@ service cloud.firestore {
         data.email == emailId &&
         data.email == data.email.lower() &&
         isValidOptionalString(data, 'displayName', 0, 100) &&
-        data.role is string && data.role in ['admin', 'staff', 'pos', 'warehouse'] &&
+        isValidRoleCode(data.role) &&
+        isValidOptionalRoles(data) &&
         isValidString(data.terminalId, 1, 50) &&
+        isValidOptionalPermissions(data) &&
         isValidOptionalString(data, 'note', 0, 200) &&
         isValidString(data.assignedBy, 1, 128) &&
         (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
@@ -542,7 +649,7 @@ service cloud.firestore {
     function isValidTerminal(data) {
       let requiredFields = ['name', 'code', 'role', 'active'];
       let allowedFields = [
-        'name', 'code', 'operatorName', 'role', 'active',
+        'name', 'code', 'operatorName', 'role', 'roles', 'active',
         'permissions', 'note', 'updatedAt', 'updatedBy'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -550,9 +657,10 @@ service cloud.firestore {
         isValidString(data.name, 1, 100) &&
         isValidString(data.code, 1, 50) &&
         isValidOptionalString(data, 'operatorName', 0, 100) &&
-        data.role is string && data.role in ['admin', 'pos', 'warehouse', 'staff'] &&
+        isValidRoleCode(data.role) &&
+        isValidOptionalRoles(data) &&
         data.active is bool &&
-        isValidOptionalMap(data, 'permissions', 30) &&
+        isValidOptionalPermissions(data) &&
         isValidOptionalString(data, 'note', 0, 300) &&
         isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
         isValidOptionalString(data, 'updatedBy', 1, 128);
@@ -671,9 +779,10 @@ service cloud.firestore {
     // ===============================================================
 
     // Products catalog:
-    // - read: all approved roles (POS/warehouse/admin/staff).
+    // - read: all approved roles (admin, accountant, warehouse, pos, staff).
     // - create: admin/warehouse only.
-    // - update: admin/warehouse can update all valid fields; pos/staff can ONLY decrement stock during checkout.
+    // - update: admin/warehouse can update all valid fields; POS roles can ONLY decrement stock during checkout;
+    //   return-authorized roles (admin or allowReturn) can ONLY increment stock during customer return.
     // - delete: admin only.
     match /products/{productId} {
       allow read: if isApproved();
@@ -682,14 +791,20 @@ service cloud.firestore {
         canManageStock() ||
         (canPos() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy']) &&
-          request.resource.data.stock < resource.data.stock)
+          request.resource.data.stock < resource.data.stock) ||
+        (canProcessReturn() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy']) &&
+          request.resource.data.stock > resource.data.stock)
       );
       allow delete: if isAdmin();
     }
 
-    // Suppliers directory: admin/warehouse manage with immutable creation metadata; delete admin only.
+    // Suppliers directory:
+    // - read: admin/warehouse/accountant (accountant has read-only audit access).
+    // - create/update: admin/warehouse with immutable creation metadata.
+    // - delete: admin only.
     match /suppliers/{supplierId} {
-      allow read: if canManageStock();
+      allow read: if canManageStock() || canAuditFinance();
       allow create: if canManageStock() &&
         isValidSupplier(request.resource.data) &&
         isValidCreatedBy(request.resource.data);
@@ -699,70 +814,91 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Stock-in batches: audit trail (admin/warehouse read and create normal batches;
-    // admin-only red reversal/void batch create and payment status update;
-    // admin/warehouse barcode label print status update; delete denied).
+    // Stock-in batches: audit trail
+    // - read: admin/warehouse/accountant.
+    // - create: normal batches by admin/warehouse; red reversal/void batches by admin only.
+    // - update: supplier payment status by admin/accountant; barcode label print status by admin/warehouse.
+    // - delete: denied.
     match /batches/{batchId} {
-      allow read: if canManageStock();
+      allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidBatch(request.resource.data) &&
         isValidCreatedBy(request.resource.data) && (
           (request.resource.data.get('isVoid', false) == false && canManageStock()) ||
           (request.resource.data.get('isVoid', false) == true && isAdmin())
         );
       allow update: if isValidBatch(request.resource.data) && (
-        (isAdmin() &&
+        (canAuditFinance() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&
           request.resource.data.payStatus in ['unpaid', 'paid'] &&
           isValidOptionalTimestampOrDateString(request.resource.data, 'paidAt') &&
-          isValidOptionalString(request.resource.data, 'paidBy', 1, 128)) ||
+          isValidOptionalString(request.resource.data, 'paidBy', 1, 128) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paidBy']) ||
+            !('paidBy' in request.resource.data) ||
+            request.resource.data.paidBy == request.auth.uid)) ||
         (canManageStock() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printStatus', 'printedAt', 'printedCount']))
       );
       allow delete: if false;
     }
 
-    // POS sales ledger: admin read only; POS roles create normal sales, admin only for void/reversal sales
-    // and marking '記帳' credit sales as paid; delete denied.
+    // POS sales ledger:
+    // - read: admin/accountant or users authorized for returns (allowReturn).
+    // - create: normal sales by POS roles (volunteer 'staff' without pos/admin/editPrice restricted to
+    //   original-price '現金'/'轉帳' with zero discount); void/return reversal sales by admin or allowReturn.
+    // - update: admin/accountant settling '記帳' credit sales as paid.
+    // - delete: denied.
     match /sales/{saleId} {
-      allow read: if isAdmin();
+      allow read: if canAuditFinance() || canProcessReturn();
       allow create: if isValidSale(request.resource.data) &&
         isValidCreatedBy(request.resource.data) && (
-          (request.resource.data.get('isVoid', false) == false && canPos()) ||
-          (request.resource.data.get('isVoid', false) == true && isAdmin())
+          (request.resource.data.get('isVoid', false) == false &&
+            canPos() &&
+            (canDiscountOrCredit() ||
+              (request.resource.data.payment in ['現金', '轉帳'] &&
+                request.resource.data.get('orderDiscount', 0) == 0 &&
+                hasNoLineItemDiscounts(request.resource.data.items)))) ||
+          (request.resource.data.get('isVoid', false) == true && canProcessReturn())
         );
-      allow update: if isAdmin() &&
+      allow update: if canAuditFinance() &&
         isValidSale(request.resource.data) &&
         resource.data.payment == '記帳' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditStatus', 'creditPaidAt', 'creditPaidBy']) &&
         request.resource.data.creditStatus == 'paid' &&
         isValidOptionalTimestampOrDateString(request.resource.data, 'creditPaidAt') &&
-        isValidOptionalString(request.resource.data, 'creditPaidBy', 1, 128);
+        isValidOptionalString(request.resource.data, 'creditPaidBy', 1, 128) &&
+        (!('creditPaidBy' in request.resource.data) || request.resource.data.creditPaidBy == request.auth.uid);
       allow delete: if false;
     }
 
     // Inventory adjustments & movement ledger: immutable audit trail.
-    // - read: admin/warehouse only.
-    // - create: admin/warehouse for any valid type; pos/staff only for '銷售扣庫' with negative delta.
+    // - read: admin/warehouse/accountant.
+    // - create: admin/warehouse for any valid type; POS roles for '銷售扣庫' with negative delta;
+    //   return-authorized roles (admin or allowReturn) for '銷售退回' with positive delta.
+    // - update/delete: denied.
     match /inventory_adjustments/{adjId} {
-      allow read: if canManageStock();
+      allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidInventoryAdjustment(request.resource.data) &&
         isValidCreatedBy(request.resource.data) && (
           canManageStock() ||
           (canPos() &&
             request.resource.data.type == '銷售扣庫' &&
-            request.resource.data.delta < 0)
+            request.resource.data.delta < 0) ||
+          (canProcessReturn() &&
+            request.resource.data.type == '銷售退回' &&
+            request.resource.data.delta > 0)
         );
       allow update, delete: if false;
     }
 
-    // User profiles & RBAC (Admin Approval & Pre-Assigned Email Whitelist enforced):
-    // - Read: only the document owner or an approved active admin.
-    // - Self-create (uninvited): owner may only create with role == 'staff', status == 'pending', and active == false.
+    // User profiles & Multi-Role RBAC (Admin Approval & Pre-Assigned Email Whitelist enforced):
+    // - Read: only the document owner or an approved active admin (strict PII isolation).
+    // - Self-create (uninvited): owner may only create with role == 'staff', optional roles == ['staff'],
+    //   no permissions map, status == 'pending', and active == false.
     // - Self-create (pre-assigned): owner with verified email matching preassigned_users/{email.lower()} may create
-    //   directly as status == 'approved' and active == true with exact pre-assigned role and terminalId.
-    // - Admin: approved active admin (users/{uid}.role == 'admin') has full create/update/delete.
+    //   directly as status == 'approved' and active == true with exact pre-assigned role, roles, permissions, and terminalId.
+    // - Admin: approved active admin has full create/update/delete.
     // - Self-update (non-admin): only displayName and updatedAt may change, OR a 'pending' owner may self-claim a
-    //   matching preassigned_users/{email.lower()} invite; createdAt and permissions remain immutable.
+    //   matching preassigned_users/{email.lower()} invite; createdAt remains immutable.
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow create: if isAuthenticated() &&
@@ -770,15 +906,22 @@ service cloud.firestore {
         (
           (isOwner(userId) &&
             request.resource.data.role == 'staff' &&
+            (!('roles' in request.resource.data) || request.resource.data.roles == ['staff']) &&
+            !('permissions' in request.resource.data) &&
             request.resource.data.status == 'pending' &&
             request.resource.data.active == false) ||
           (isOwner(userId) &&
             hasPreassignedInvite() &&
-            !('permissions' in request.resource.data) &&
             'email' in request.resource.data &&
             request.resource.data.email is string &&
             request.resource.data.email.lower() == request.auth.token.email.lower() &&
             request.resource.data.role == myPreassignedInvite().role &&
+            (('roles' in myPreassignedInvite())
+              ? ('roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles)
+              : (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role])) &&
+            (('permissions' in myPreassignedInvite())
+              ? ('permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions)
+              : (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0)) &&
             'terminalId' in request.resource.data &&
             request.resource.data.terminalId == myPreassignedInvite().terminalId &&
             request.resource.data.status == 'approved' &&
@@ -793,11 +936,17 @@ service cloud.firestore {
           (isOwner(userId) &&
             resource.data.status == 'pending' &&
             hasPreassignedInvite() &&
-            areImmutableFieldsUnchanged(['createdAt', 'permissions']) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
             'email' in request.resource.data &&
             request.resource.data.email is string &&
             request.resource.data.email.lower() == request.auth.token.email.lower() &&
             request.resource.data.role == myPreassignedInvite().role &&
+            (('roles' in myPreassignedInvite())
+              ? ('roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles)
+              : (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role])) &&
+            (('permissions' in myPreassignedInvite())
+              ? ('permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions)
+              : (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0)) &&
             'terminalId' in request.resource.data &&
             request.resource.data.terminalId == myPreassignedInvite().terminalId &&
             request.resource.data.status == 'approved' &&
@@ -855,7 +1004,7 @@ service cloud.firestore {
     }
 
     // POS held/parked orders (shared across concurrent POS terminals):
-    // - read/create/delete: approved POS roles (admin, pos, staff).
+    // - read/create/delete: approved POS-capable users (admin, pos, staff, or checkout permission).
     // - update: denied (held orders are parked then recalled/deleted, never mutated).
     match /held_orders/{holdId} {
       allow read: if canPos();
@@ -864,23 +1013,24 @@ service cloud.firestore {
       allow delete: if canPos();
     }
 
-    // Daily close / end-of-day settlement records (admin-only read/create/update; delete denied).
+    // Daily close / end-of-day settlement records (admin/accountant read/create/update; delete denied).
     match /daily_closes/{dateId} {
-      allow read: if isAdmin();
-      allow create, update: if isAdmin() && isValidDailyClose(request.resource.data);
+      allow read: if canAuditFinance();
+      allow create, update: if canAuditFinance() && isValidDailyClose(request.resource.data);
       allow delete: if false;
     }
 
     // Barcode label templates library:
-    // - read: all approved roles (POS/warehouse/admin/staff).
-    // - create/update: admin/warehouse with strict schema validation and immutable creation provenance.
+    // - read: all approved users.
+    // - create/update: admin/warehouse or users granted designLabels permission, with strict schema validation
+    //   and immutable creation provenance.
     // - delete: admin only.
     match /label_templates/{templateId} {
       allow read: if isApproved();
-      allow create: if canManageStock() &&
+      allow create: if canDesignLabels() &&
         isValidLabelTemplate(request.resource.data) &&
         isValidCreatedBy(request.resource.data);
-      allow update: if canManageStock() &&
+      allow update: if canDesignLabels() &&
         isValidLabelTemplate(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
       allow delete: if isAdmin();

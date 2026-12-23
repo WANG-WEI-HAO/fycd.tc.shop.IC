@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.9.6</span>
+        <span class="ver-pill">v1.10.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -659,29 +659,36 @@
           <h2>人員與角色權限矩陣</h2>
           <span class="tag admin">僅管理員</span>
         </div>
+        <p>系統支援 <strong>「一人多角（角色複選聯集）」＋「個人細項權限微調」</strong>（包含已登入帳號與預先指派白名單皆可複選）。例如一位幹部同時勾選 <strong>「POS 收銀員 ＋ 倉管 / 進貨」</strong>，登入後即同時擁有前台收銀與後台進貨盤點權限，無須切換帳號。</p>
         <div class="tbl-wrap">
           <table>
             <thead>
               <tr>
                 <th>功能 / 資料</th>
                 <th>管理者 (admin)</th>
-                <th>倉管 (warehouse)</th>
-                <th>收銀 (pos)</th>
-                <th>一般 (staff)</th>
+                <th>財務 / 會計 (accountant)</th>
+                <th>倉管 / 進貨 (warehouse)</th>
+                <th>POS 收銀員 (pos)</th>
+                <th>機動志工 (staff)</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕</td><td class="ok">✓</td><td class="ok">✓</td></tr>
-              <tr><td>總覽 / 日結關帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>產品管理 / 掃碼補綁</td><td class="ok">增改刪</td><td class="ok">增改（不可刪）</td><td class="no">僅結帳扣庫</td><td class="no">僅結帳扣庫</td></tr>
-              <tr><td>進貨 / 應付 / 供應商</td><td class="ok">全部</td><td class="ok">增改（不可刪）</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>銷售紀錄 / 核銷 / 沖銷</td><td class="ok">✓</td><td class="no">✕</td><td class="no">僅結帳建立</td><td class="no">僅結帳建立</td></tr>
-              <tr><td>盤點與異動流水</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>帳號審核 / 機台設定</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕（可複選收銀）</td><td class="no">✕（可複選收銀）</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+              <tr><td>單品改價折扣 / 整單折讓 / 記帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="ok">✓（隱藏進價毛利）</td><td class="no">✕（鎖定原價現轉）</td></tr>
+              <tr><td>總覽毛利報表 / 日結關帳</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>產品管理 / 掃碼補綁</td><td class="ok">增改刪</td><td class="ok">唯讀查閱／匯出</td><td class="ok">增改（不可刪）</td><td class="no">僅結帳扣庫</td><td class="no">僅結帳扣庫</td></tr>
+              <tr><td>進貨登錄 / 廠商應付核銷</td><td class="ok">全部（含作廢）</td><td class="ok">唯讀查帳＋應付核銷</td><td class="ok">進貨與供應商增改</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>銷售紀錄 / 記帳應收核銷 / 退貨</td><td class="ok">全部（含退貨沖銷）</td><td class="ok">查帳匯出＋應收核銷</td><td class="no">✕</td><td class="no">僅結帳（可微調開退貨）</td><td class="no">僅原價結帳</td></tr>
+              <tr><td>盤點調整 / 盤損流水帳</td><td class="ok">✓</td><td class="ok">唯讀查閱盤損</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>條碼標籤工作台（<span class="code">/labels</span>）</td><td class="ok">設計雲端範本＋套印＋刪除</td><td class="ok">載入套印</td><td class="ok">設計雲端範本＋套印</td><td class="ok">載入範本套印／重印</td><td class="ok">現場輸入／套印（防誤改範本）</td></tr>
+              <tr><td>帳號審核 / 預先指派 / 機台</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="warn">所有權限同時在<strong>前端介面</strong>與 <strong>Firestore 後端規則（<span class="code">firestore.rules</span>）</strong>雙重鎖定；在後台切換人員角色後會即時生效，不需對方重新登入。</div>
+        <ul>
+          <li><strong>個人細項微調開關</strong>：管理員除了為人員複選多個角色外，也可針對個別人員點擊開啟 <strong><span class="code">+支援 POS 收銀</span></strong>、<strong><span class="code">+改價／折扣／記帳</span></strong>、<strong><span class="code">+辦理銷售退貨</span></strong>（自動開放銷售頁退貨沖銷並隱藏全店毛利）、<strong><span class="code">+儲存雲端條碼範本</span></strong>。</li>
+        </ul>
+        <div class="warn">所有多角色聯集與細項權限同時在<strong>前端介面</strong>與 <strong>Firestore 後端規則（<span class="code">firestore.rules</span>）</strong>雙重鎖定；管理員點擊角色膠囊切換後即時生效，不需對方重新登入。</div>
       </article>
 
       <!-- 10. 條碼標籤設計與列印工作台 -->
@@ -747,7 +754,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.6</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.10.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -765,6 +772,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.10.0</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>新增「一人多角」複合角色系統、「財務 / 會計」角色、「機動志工」防誤觸收銀與個人細項權限微調</strong>：支援對每位人員（含預先指派白名單）複選多個角色（如「POS 收銀員 ＋ 倉管 / 進貨」自動聯集雙方權限）；新增符合會計內控「管帳不管貨」的<strong>「財務 / 會計（<span class="code">accountant</span>）」</strong>角色（開放營運總覽毛利、日結關帳、記帳應收核銷、廠商應付核銷與唯讀查閱進貨／盤損）；將原一般人員定調為<strong>「機動志工（<span class="code">staff</span>）」</strong>（POS 自動鎖定原價現金／轉帳結帳並保護雲端條碼範本不被誤改）；並新增個人細項微調開關（<span class="code">+支援 POS 收銀</span>、<span class="code">+改價／折扣／記帳</span>、<span class="code">+辦理銷售退貨</span>、<span class="code">+儲存雲端條碼範本</span>），前後端與 <span class="code">firestore.rules</span> 同步雙重驗證。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.9.6</span><span class="changelog-date">2026-12-23</span></div>
