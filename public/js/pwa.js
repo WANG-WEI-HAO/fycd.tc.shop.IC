@@ -1,6 +1,6 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.9.5';
-import { $, compareSemVer } from './utils.js?v=1.9.5';
+import { APP_VERSION } from './config.js?v=1.9.6';
+import { $, compareSemVer } from './utils.js?v=1.9.6';
 
 export function initPWA() {
   // PWA 安裝提示

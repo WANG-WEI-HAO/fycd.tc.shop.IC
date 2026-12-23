@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
-import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.5';
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.6';
 import {
   auth,
   db,
@@ -14,17 +14,18 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.9.5';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.5';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.5';
-import { parseBtwFile } from './btw-parser.js?v=1.9.5';
+} from '../firebase.js?v=1.9.6';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.6';
+import { initPWA } from '../pwa.js?v=1.9.6';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.6';
+import { parseBtwFile } from './btw-parser.js?v=1.9.6';
 import {
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
   sendRawBytesToUSB,
   buildTSPL2RowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.9.5';
+} from './tspl-webusb.js?v=1.9.6';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -2596,6 +2597,7 @@ try {
   }
 } catch {}
 renderCanvas();
+initPWA();
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
