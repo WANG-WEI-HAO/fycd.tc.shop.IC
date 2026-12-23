@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.6.11';
+} from './config.js?v=1.7.0';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.6.11';
+} from './firebase.js?v=1.7.0';
 import {
   $,
   fmtTime,
@@ -53,8 +53,11 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.6.11';
-import { initPWA } from './pwa.js?v=1.6.11';
+} from './utils.js?v=1.7.0';
+import { initPWA } from './pwa.js?v=1.7.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.7.0';
+
+let initialRoutePending = parseRoute();
 
 let currentUser = null;
 let products = [];
@@ -100,7 +103,7 @@ async function importOriginalCatalog(silent = false) {
   try {
     if (!silent) $('seed-demo-btn').textContent = '匯入中…';
     showMsg('success', '正在從原始「崇元福利社資料庫」匯入 389 項商品與 42 家供應商…');
-    const res = await fetch('seed-data.json');
+    const res = await fetch('/seed-data.json');
     if (!res.ok) throw new Error('無法讀取 seed-data.json');
     const seed = await res.json();
     const now = new Date().toISOString();
@@ -534,23 +537,31 @@ if ($('mobile-logout-btn')) $('mobile-logout-btn').addEventListener('click', () 
 function getRoleAccess(role) {
   return ROLE_ACCESS[role || currentUserProfile?.role || 'staff'] || ROLE_ACCESS.staff;
 }
-function switchToPage(page) {
+function switchToPage(page, opts = {}) {
+  const { tab = null, replace = false, skipHistory = false } = opts;
   const access = getRoleAccess();
-  if (page === 'admin' && !access.admin) page = 'pos';
-  if (page === 'pos' && !access.pos) page = 'admin';
-  $('page-pos').classList.toggle('hidden', page !== 'pos');
-  $('page-admin').classList.toggle('hidden', page !== 'admin');
-  document.body.classList.toggle('pos-mode', page === 'pos');
-  $('nav-pos').classList.toggle('active', page === 'pos');
-  $('nav-admin').classList.toggle('active', page === 'admin');
+  let nextPage = page;
+  if (nextPage === 'admin' && !access.admin) nextPage = 'pos';
+  if (nextPage === 'pos' && !access.pos) nextPage = 'admin';
+  if (nextPage === 'admin') {
+    if (tab && access.tabs.includes(tab)) adminTab = tab;
+    else if (!access.tabs.includes(adminTab)) adminTab = access.tabs[0] || 'products';
+  }
+  $('page-pos').classList.toggle('hidden', nextPage !== 'pos');
+  $('page-admin').classList.toggle('hidden', nextPage !== 'admin');
+  document.body.classList.toggle('pos-mode', nextPage === 'pos');
+  $('nav-pos').classList.toggle('active', nextPage === 'pos');
+  $('nav-admin').classList.toggle('active', nextPage === 'admin');
   document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-    const isAct = btn.dataset.page === page;
+    const isAct = btn.dataset.page === nextPage;
     btn.classList.toggle('btn-primary', isAct);
     btn.classList.toggle('btn-outline-light', !isAct);
   });
   closeMobileMenu();
-  if (page === 'admin') {
-    if (!access.tabs.includes(adminTab)) adminTab = access.tabs[0] || 'products';
+  if (!skipHistory) {
+    syncRouteUrl(nextPage, adminTab, { replace: replace || nextPage !== page });
+  }
+  if (nextPage === 'admin') {
     renderAdmin();
   }
 }
@@ -570,16 +581,39 @@ function applyRoleUI(role) {
   if (access.admin && !access.tabs.includes(adminTab)) {
     adminTab = access.tabs[0] || 'products';
   }
+  if (initialRoutePending) {
+    const target = initialRoutePending;
+    initialRoutePending = null;
+    switchToPage(target.page, { tab: target.tab, replace: true });
+    return;
+  }
   const curOnAdmin = !$('page-admin').classList.contains('hidden');
-  if (curOnAdmin && !access.admin) switchToPage('pos');
-  else if (!curOnAdmin && !access.pos && access.admin) switchToPage('admin');
+  if (curOnAdmin && !access.admin) switchToPage('pos', { replace: true });
+  else if (!curOnAdmin && !access.pos && access.admin) switchToPage('admin', { replace: true });
   else if (curOnAdmin) renderAdmin();
   document.body.classList.toggle('pos-mode', !$('page-pos').classList.contains('hidden'));
 }
 
-// Page navigation
+// Page navigation（攔截一般點擊走 SPA 路由，保留 Ctrl/Cmd+Click 開新分頁）
 document.querySelectorAll('[data-page]').forEach(a => {
-  a.addEventListener('click', () => switchToPage(a.dataset.page));
+  a.addEventListener('click', e => {
+    if (a.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+    if (a.tagName === 'A') e.preventDefault();
+    switchToPage(a.dataset.page);
+  });
+});
+
+// 監聽瀏覽器上一頁／下一頁與舊版 hash 切換
+onRouteChange(route => {
+  if (!currentUser) {
+    initialRoutePending = route;
+    return;
+  }
+  switchToPage(route.page, {
+    tab: route.tab,
+    skipHistory: !route.fromHash && !route.unknown,
+    replace: route.fromHash || route.unknown
+  });
 });
 
 // ---------------- POS ----------------
@@ -2153,9 +2187,12 @@ document.addEventListener('keydown', e => {
 });
 
 document.querySelectorAll('.admin-tab').forEach(a => a.onclick = e => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   if (!getRoleAccess().tabs.includes(a.dataset.tab)) return;
-  adminTab = a.dataset.tab; renderAdmin();
+  adminTab = a.dataset.tab;
+  syncRouteUrl('admin', adminTab);
+  renderAdmin();
 });
 $('cms-search').addEventListener('input', debounce(renderAdmin, 120));
 $('cms-cat-filter').addEventListener('change', renderAdmin);

@@ -1,19 +1,20 @@
-const APP_VERSION = '1.6.11';
+const APP_VERSION = '1.7.0';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
-  './',
-  './index.html',
-  './guide.html',
-  './manifest.json',
-  './css/app.css?v=1.6.11',
-  './js/app.js?v=1.6.11',
-  './js/config.js',
-  './js/firebase.js',
-  './js/utils.js',
-  './js/pwa.js',
-  './js/numpad.js?v=1.6.11',
-  './icons/icon-192.png?v=3',
-  './icons/icon-512.png?v=3'
+  '/',
+  '/index.html',
+  '/guide.html',
+  '/manifest.json',
+  '/css/app.css?v=1.7.0',
+  '/js/app.js?v=1.7.0',
+  '/js/config.js?v=1.7.0',
+  '/js/firebase.js?v=1.7.0',
+  '/js/utils.js?v=1.7.0',
+  '/js/pwa.js?v=1.7.0',
+  '/js/router.js?v=1.7.0',
+  '/js/numpad.js?v=1.7.0',
+  '/icons/icon-192.png?v=3',
+  '/icons/icon-512.png?v=3'
 ];
 
 self.addEventListener('install', event => {
@@ -70,7 +71,7 @@ self.addEventListener('fetch', event => {
           caches.match(req).then(m => {
             if (m) return m;
             // Only fall back to index.html for navigation requests (never for JS/CSS!)
-            if (isNavigate) return caches.match('./index.html');
+            if (isNavigate) return caches.match('/index.html');
             return new Response('Offline', { status: 503, statusText: 'Offline' });
           })
         )

@@ -1,6 +1,6 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.6.11';
-import { $, compareSemVer } from './utils.js?v=1.6.11';
+import { APP_VERSION } from './config.js?v=1.7.0';
+import { $, compareSemVer } from './utils.js?v=1.7.0';
 
 export function initPWA() {
   // PWA 安裝提示
@@ -28,12 +28,6 @@ export function initPWA() {
     if (installBtn) installBtn.classList.add('hidden');
     if (mobileInstallBtn) mobileInstallBtn.classList.add('hidden');
   });
-
-  // 支援 PWA Shortcut (#pos / #admin)
-  if (window.location.hash === '#admin') {
-    const adminNav = document.querySelector('[data-page="admin"]');
-    if (adminNav) adminNav.click();
-  }
 
   document.querySelectorAll('[data-app-version-label]').forEach(el => {
     el.textContent = `v${APP_VERSION}`;
@@ -70,7 +64,7 @@ export function initPWA() {
 
   const checkRemoteVersion = async () => {
     try {
-      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (data?.version && compareSemVer(data.version, APP_VERSION) > 0) {
@@ -95,7 +89,7 @@ export function initPWA() {
       showUpdateBanner('');
     });
 
-    navigator.serviceWorker.register('service-worker.js').then(reg => {
+    navigator.serviceWorker.register('/service-worker.js').then(reg => {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) reg.update().catch(() => {});
       });

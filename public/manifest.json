@@ -33,14 +33,14 @@
     {
       "name": "POS 收銀台",
       "short_name": "POS",
-      "url": "./#pos",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "url": "/pos",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
       "name": "進銷存管理後台",
       "short_name": "進銷存",
-      "url": "./#admin",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+      "url": "/admin/overview",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

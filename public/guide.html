@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.6.11</span>
+        <span class="ver-pill">v1.7.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -691,12 +691,13 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.6.11</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.7.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
             </ul>
           </li>
+          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
           <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
           <li><strong>列印手冊與小票</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>（80mm 窄版列印）。</li>
         </ul>
@@ -708,6 +709,10 @@
           <span class="step-badge">11</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.7.0</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>新增完整前端路由（History API）</strong>：新增 <span class="code">js/router.js</span>，支援 <span class="code">/pos</span> 與 <span class="code">/admin/overview|products|purchases|sales|inventory|staff</span> 深層連結、瀏覽器上一頁／下一頁、動態分頁標題、角色權限導向與舊版 <span class="code">#pos/#admin</span> 自動相容，並將靜態資源統一改為根絕對路徑以確保任意子路由皆可正常載入。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.6.11</span><span class="changelog-date">2026-12-23</span></div>
