@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.8.0" />
+  <link rel="stylesheet" href="/css/app.css?v=1.9.0" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.8.0</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.9.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -115,6 +115,7 @@
           <ul class="navbar-nav flex-row flex-nowrap mb-0" style="gap: 4px;">
             <li class="nav-item active" id="nav-pos"><a class="nav-link" href="/pos" data-page="pos">POS 收銀</a></li>
             <li class="nav-item" id="nav-admin"><a class="nav-link" href="/admin/overview" data-page="admin">進銷存管理</a></li>
+            <li class="nav-item"><a class="nav-link" href="/labels">條碼標籤</a></li>
             <li class="nav-item"><a class="nav-link" href="/guide.html">說明書</a></li>
           </ul>
           <select id="active-terminal-select" class="terminal-pill flex-shrink-0" title="切換目前操作的 POS 機台" style="max-width: 150px;">
@@ -137,9 +138,10 @@
       <div id="mobile-menu-drawer" class="hidden d-lg-none w-100 mt-2 pt-2"
         style="border-top: 1px solid rgba(255,255,255,0.18);">
         <div class="d-flex flex-column" style="gap: 8px; padding-bottom: 4px;">
-          <div class="d-flex" style="gap: 8px;">
+          <div class="d-flex flex-wrap" style="gap: 8px;">
             <button type="button" class="btn btn-primary btn-sm flex-fill mobile-nav-btn" data-page="pos">POS 收銀</button>
             <button type="button" class="btn btn-outline-light btn-sm flex-fill mobile-nav-btn" data-page="admin">進銷存管理</button>
+            <a href="/labels" class="btn btn-outline-light btn-sm flex-fill">條碼標籤</a>
             <a href="/guide.html" class="btn btn-outline-info btn-sm flex-fill">說明書</a>
           </div>
           <div class="d-flex align-items-center justify-content-between" style="gap: 8px;">
@@ -314,7 +316,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.8.0</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.9.0</span>
           </h2>
         </div>
 
@@ -505,6 +507,8 @@
                   <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap: 8px;">
                     <h6 class="font-weight-bold mb-0">進貨登錄</h6>
                     <div class="d-flex flex-wrap" style="gap: 6px;">
+                      <button id="print-last-inbound-btn" type="button" class="btn btn-warning btn-sm font-weight-bold hidden">🖨 套印剛入庫標籤</button>
+                      <a href="/labels" class="btn btn-outline-dark btn-sm">條碼工作台</a>
                       <button id="purchase-scan-btn" type="button" class="btn btn-outline-primary btn-sm">掃碼進貨</button>
                       <button id="open-ai-purchase-btn" type="button" class="btn btn-primary btn-sm">AI 拍照辨識</button>
                     </div>
@@ -1189,7 +1193,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.8.0"></script>
+  <script type="module" src="/js/app.js?v=1.9.0"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1229,6 +1233,6 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.8.0" defer></script>
+  <script src="/js/numpad.js?v=1.9.0" defer></script>
 </body>
 </html>

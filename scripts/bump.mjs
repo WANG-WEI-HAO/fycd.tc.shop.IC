@@ -31,12 +31,17 @@ fs.writeFileSync(
 const targets = [
   'public/service-worker.js',
   'public/index.html',
+  'public/labels.html',
   'public/js/config.js',
   'public/js/firebase.js',
   'public/js/utils.js',
   'public/js/pwa.js',
   'public/js/router.js',
-  'public/js/app.js'
+  'public/js/app.js',
+  'public/js/labels/barcode-engine.js',
+  'public/js/labels/btw-parser.js',
+  'public/js/labels/tspl-webusb.js',
+  'public/js/labels/labels-app.js'
 ];
 const escapedOld = oldVer.replace(/\./g, '\\.');
 const re = new RegExp(escapedOld, 'g');

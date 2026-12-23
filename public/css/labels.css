@@ -1,0 +1,638 @@
+/* 崇元福利社智慧核 — 條碼標籤設計與列印工作台 (1:1 對齊 BarTender 2022 繁體中文五區佈局 + 精確毫米列印) */
+:root {
+  --bt-navy: #162847;
+  --bt-blue: #0067b8;
+  --bt-blue-light: #e5f1fb;
+  --bt-ribbon-bg: #f3f5f8;
+  --bt-panel-bg: #ffffff;
+  --bt-canvas-bg: #d6dce5;
+  --bt-border: #c8cfd8;
+  --bt-ink: #1e293b;
+  --bt-muted: #64748b;
+  --bt-accent: #0ea5e9;
+  --mm-px: 11.33858; /* 1 mm @ 300% zoom default ~ 11.34px */
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100dvh;
+  overflow: hidden;
+  font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  color: var(--bt-ink);
+  background: var(--bt-ribbon-bg);
+  user-select: none;
+}
+input, select, textarea { font-family: inherit; user-select: text; }
+
+.hidden { display: none !important; }
+
+/* 頂部標題與選單列 (Region 1) */
+.bt-titlebar {
+  height: 34px;
+  background: linear-gradient(90deg, #10203a, #1d355e);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  gap: 10px;
+}
+.bt-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.bt-brand img { width: 20px; height: 20px; }
+.bt-doc-badge {
+  background: rgba(114, 239, 221, 0.16);
+  color: #72efdd;
+  border: 1px solid rgba(114, 239, 221, 0.38);
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.bt-title-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.bt-nav-pill {
+  color: #e2e8f0;
+  text-decoration: none;
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.22);
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.bt-nav-pill:hover { background: rgba(255,255,255,0.2); color: #fff; }
+
+.bt-menubar {
+  height: 28px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--bt-border);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 2px;
+  overflow-x: auto;
+}
+.bt-menu-item {
+  position: relative;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12.5px;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  color: var(--bt-ink);
+}
+.bt-menu-item:hover { background: var(--bt-blue-light); color: var(--bt-blue); }
+
+.bt-toolbar {
+  min-height: 38px;
+  background: var(--bt-ribbon-bg);
+  border-bottom: 1px solid var(--bt-border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  gap: 4px;
+}
+.bt-tool-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--bt-border);
+  margin: 0 3px;
+}
+.bt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--bt-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bt-btn:hover { background: #e2e8f0; border-color: #cbd5e1; }
+.bt-btn.active { background: var(--bt-blue-light); border-color: #7bb8eb; color: var(--bt-blue); font-weight: 700; }
+.bt-btn-primary {
+  background: var(--bt-blue);
+  color: #fff;
+  border-color: #005499;
+  font-weight: 700;
+}
+.bt-btn-primary:hover { background: #005499; color: #fff; }
+.bt-btn-outline {
+  background: #fff;
+  border-color: var(--bt-border);
+}
+.bt-input-sm, .bt-select-sm {
+  height: 26px;
+  border: 1px solid var(--bt-border);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  background: #fff;
+  color: var(--bt-ink);
+}
+
+/* 中央三欄主工作區 (Regions 2, 3, 4) */
+.bt-workbench {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.bt-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 300px;
+}
+
+/* 左側工具箱與資料來源窗格 (Region 2) */
+.bt-left-pane {
+  background: var(--bt-panel-bg);
+  border-right: 1px solid var(--bt-border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.bt-pane-sec {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 8px 10px;
+}
+.bt-pane-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--bt-blue);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bt-toolbox-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.bt-tool-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: #f8fafc;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.bt-tool-card:hover { background: var(--bt-blue-light); border-color: #93c5fd; color: var(--bt-blue); }
+
+.bt-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.bt-tree-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: grab;
+  border: 1px solid transparent;
+  margin-bottom: 2px;
+}
+.bt-tree-item:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.bt-tree-item.selected { background: var(--bt-blue-light); border-color: #7bb8eb; color: var(--bt-blue); font-weight: 700; }
+
+/* 中央畫布區與公制尺規 (Region 3) */
+.bt-center-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bt-canvas-bg);
+  position: relative;
+}
+.bt-canvas-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  padding: 34px 36px 48px 42px;
+}
+.bt-ruler-top {
+  position: sticky;
+  top: 0;
+  left: 0;
+  height: 22px;
+  background: #f8fafc;
+  border-bottom: 1px solid #94a3b8;
+  z-index: 15;
+  font-size: 9.5px;
+  color: #475569;
+  overflow: hidden;
+}
+.bt-ruler-left {
+  position: absolute;
+  top: 22px;
+  left: 0;
+  width: 24px;
+  bottom: 0;
+  background: #f8fafc;
+  border-right: 1px solid #94a3b8;
+  z-index: 14;
+  font-size: 9px;
+  color: #475569;
+  overflow: hidden;
+}
+
+/* 標籤底紙與單張圓角畫布 */
+.bt-stock-backing {
+  position: relative;
+  background: #eef6ff;
+  border: 1px dashed #64748b;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+  margin: 12px auto;
+  transition: width 0.1s ease, height 0.1s ease;
+}
+.bt-ghost-label {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px dashed #94a3b8;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 11px;
+}
+.bt-label-stage {
+  position: absolute;
+  background: #ffffff;
+  border: 1px solid #475569;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  overflow: visible;
+}
+.bt-stage-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+}
+.bt-ref-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 1;
+}
+.bt-snap-line-x, .bt-snap-line-y {
+  position: absolute;
+  background: #ef4444;
+  pointer-events: none;
+  z-index: 30;
+}
+.bt-snap-line-x { width: 1px; top: -8px; bottom: -8px; }
+.bt-snap-line-y { height: 1px; left: -8px; right: -8px; }
+.bt-snap-tooltip {
+  position: fixed;
+  z-index: 200;
+  background: rgba(15, 23, 42, 0.92);
+  color: #72efdd;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 畫布物件與八點控制框 */
+.bt-obj {
+  position: absolute;
+  z-index: 5;
+  cursor: move;
+  border: 1px solid transparent;
+  transform-origin: center center;
+}
+.bt-obj:hover { border: 1px dashed #38bdf8; }
+.bt-obj.selected { outline: 1.5px solid var(--bt-blue); z-index: 10; }
+.bt-obj.do-not-print { opacity: 0.45; }
+.bt-obj-text-inner {
+  width: 100%;
+  height: 100%;
+  white-space: pre-line;
+  line-height: 1.15;
+  overflow: visible;
+  transform-origin: left top;
+}
+.bt-handle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: #ffffff;
+  border: 1.5px solid var(--bt-blue);
+  z-index: 12;
+}
+.bt-handle.nw { left: -4px; top: -4px; cursor: nwse-resize; }
+.bt-handle.n  { left: calc(50% - 3.5px); top: -4px; cursor: ns-resize; }
+.bt-handle.ne { right: -4px; top: -4px; cursor: nesw-resize; }
+.bt-handle.e  { right: -4px; top: calc(50% - 3.5px); cursor: ew-resize; }
+.bt-handle.se { right: -4px; bottom: -4px; cursor: nwse-resize; }
+.bt-handle.s  { left: calc(50% - 3.5px); bottom: -4px; cursor: ns-resize; }
+.bt-handle.sw { left: -4px; bottom: -4px; cursor: nesw-resize; }
+.bt-handle.w  { left: -4px; top: calc(50% - 3.5px); cursor: ew-resize; }
+
+/* 右側物件屬性快速面板 (Region 4) */
+.bt-right-pane {
+  background: var(--bt-panel-bg);
+  border-left: 1px solid var(--bt-border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.bt-prop-group {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.bt-prop-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.bt-prop-row label { font-size: 12px; color: #475569; }
+.bt-prop-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* 底部檢視頁籤與資料庫紀錄瀏覽列 (Region 5) */
+.bt-bottom-bar {
+  background: #f1f5f9;
+  border-top: 1px solid var(--bt-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  gap: 8px;
+}
+.bt-view-tabs {
+  display: flex;
+  gap: 3px;
+}
+.bt-view-tab {
+  padding: 4px 12px;
+  border: 1px solid var(--bt-border);
+  border-radius: 4px;
+  background: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bt-view-tab.active {
+  background: #ffffff;
+  color: var(--bt-blue);
+  border-color: var(--bt-blue);
+}
+.bt-rec-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+/* 資料輸入表檢視 & 1x3 三排底紙列印預覽檢視 */
+.bt-alt-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  background: #e2e8f0;
+}
+.bt-form-card {
+  max-width: 520px;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 10px;
+  border: 1px solid var(--bt-border);
+  padding: 20px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+}
+.bt-preview-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.bt-preview-row {
+  background: #dbeafe;
+  border: 1px dashed #64748b;
+  position: relative;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+}
+
+/* 對話框通用樣式 (Modal Dialogs: 頁面設定 / 物件屬性樹狀頁籤 / 資料庫精靈 / Ctrl+P 列印 / 重印主控台) */
+.bt-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.bt-dialog {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #94a3b8;
+  box-shadow: 0 22px 50px rgba(0,0,0,0.35);
+  width: 100%;
+  max-width: 740px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bt-dialog-head {
+  background: var(--bt-navy);
+  color: #fff;
+  padding: 9px 14px;
+  font-weight: 700;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bt-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+.bt-dialog-split {
+  display: grid;
+  grid-template-columns: 175px minmax(0, 1fr);
+  min-height: 360px;
+}
+.bt-dialog-tree {
+  background: #f8fafc;
+  border-right: 1px solid #e2e8f0;
+  padding: 8px;
+}
+.bt-dialog-tree button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12.5px;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+.bt-dialog-tree button.active { background: var(--bt-blue); color: #fff; font-weight: 700; }
+.bt-dialog-foot {
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 三排起始貼紙格選擇器 (1)左 | (2)中 | (3)右 */
+.bt-start-cells {
+  display: inline-flex;
+  gap: 6px;
+  background: #e2e8f0;
+  padding: 6px;
+  border-radius: 6px;
+}
+.bt-start-cell-btn {
+  min-width: 68px;
+  padding: 6px 10px;
+  border: 1.5px solid #94a3b8;
+  border-radius: 5px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12px;
+}
+.bt-start-cell-btn.active {
+  background: var(--bt-blue);
+  color: #fff;
+  border-color: #004578;
+}
+
+.bt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.bt-table th, .bt-table td {
+  border: 1px solid #e2e8f0;
+  padding: 5px 8px;
+  text-align: left;
+}
+.bt-table th { background: #f1f5f9; font-weight: 700; position: sticky; top: 0; }
+
+.bt-toast-box {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-toast {
+  background: rgba(15, 23, 42, 0.94);
+  color: #fff;
+  border-left: 4px solid #38bdf8;
+  padding: 9px 14px;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  font-size: 12.5px;
+  max-width: 360px;
+}
+.bt-toast.ok { border-left-color: #10b981; }
+.bt-toast.err { border-left-color: #ef4444; }
+
+/* RWD 平板／手機自適應 */
+@media (max-width: 1024px) {
+  .bt-main { grid-template-columns: 200px minmax(0, 1fr) 250px; }
+}
+@media (max-width: 780px) {
+  html, body { overflow: auto; height: auto; }
+  .bt-workbench { height: auto; min-height: 100dvh; }
+  .bt-main { grid-template-columns: minmax(0, 1fr); }
+  .bt-left-pane, .bt-right-pane { max-height: 260px; border: 0; border-bottom: 1px solid var(--bt-border); }
+  .bt-canvas-viewport { min-height: 360px; }
+  .bt-dialog-split { grid-template-columns: 1fr; }
+}
+
+/* 精確毫米瀏覽器標準列印 (@page 動態由 JS 注入精準寬高 size: Wmm Hmm; margin: 0;) */
+#bt-print-mount { display: none; }
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > *:not(#bt-print-mount) { display: none !important; }
+  #bt-print-mount {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .bt-print-page-row {
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    background: #fff;
+  }
+  .bt-print-page-row:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

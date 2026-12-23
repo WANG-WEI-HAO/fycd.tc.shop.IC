@@ -33,7 +33,8 @@ rules_version = '2';
 //
 // Collection: batches/{batchId} (進貨單)
 // Document ID: string (auto-ID or batch ID)
-// Audit trail (create/read by admin/warehouse; admin-only void/reversal batch create and payment status update; delete denied)
+// Audit trail (create/read by admin/warehouse; admin-only void/reversal batch create and payment status update;
+// admin/warehouse barcode label print status update; delete denied)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
@@ -49,6 +50,9 @@ rules_version = '2';
 //   - payStatus: string (optional, enum: ['unpaid', 'paid']) - supplier payment status
 //   - paidAt: timestamp | ISO date string (optional) - supplier payment timestamp
 //   - paidBy: string (optional, 1..128 chars) - admin UID who marked batch paid/unpaid
+//   - printStatus: string (optional, 0..120 chars) - barcode label print status summary
+//   - printedAt: timestamp | ISO date string (optional) - last barcode label print timestamp
+//   - printedCount: number (optional, 0..1000000) - cumulative printed barcode label count
 //   - createdAt: timestamp | ISO date string (optional) - creation time
 //   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
 //
@@ -164,6 +168,44 @@ rules_version = '2';
 //   - closedAt: timestamp | ISO date string (required) - close timestamp
 //   - closedBy: string (required, must equal request.auth.uid) - admin UID who closed the day
 //
+// Collection: label_templates/{templateId} (條碼標籤排版範本庫)
+// Document ID: string (auto-ID or template ID)
+// Read by all approved users; create/update by admin/warehouse with immutable creation metadata; delete admin only
+// Fields:
+//   - name: string (required, 1..150 chars) - template display name
+//   - categoryMap: string (optional, 0..100 chars) - mapped product category for auto-matching
+//   - sourceFileName: string (optional, 0..200 chars) - imported source file name (e.g. '.btw')
+//   - printerName: string (optional, 0..120 chars) - target label printer name
+//   - dpi: number (required, 100..1200) - printer resolution in DPI
+//   - page: map (required, 1..35 keys) - page & grid layout geometry settings
+//   - objects: list (required, 0..200 entries) - canvas design objects
+//   - namedSources: list (optional, 0..100 entries) - named data sources / variable bindings
+//   - formFields: list (optional, 0..100 entries) - print-time operator prompt fields
+//   - dbConfig: map (optional, 0..25 keys) - database field mapping configuration
+//   - referencePreview: string (optional, 0..350000 chars) - reference preview image / data URI
+//   - createdAt: timestamp | ISO date string (optional, immutable) - creation timestamp
+//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present on create, immutable) - creator UID
+//   - updatedAt: timestamp | ISO date string (optional) - last update timestamp
+//   - updatedBy: string (optional, 1..128 chars) - last editor UID or identifier
+//
+// Collection: label_print_jobs/{jobId} (條碼標籤列印紀錄流水帳)
+// Document ID: string (auto-ID or print job ID)
+// Read/create by approved users; update/delete by admin only
+// Fields:
+//   - templateId: string (optional, 0..128 chars) - referenced label template ID
+//   - templateName: string (required, 1..150 chars) - snapshot of label template name
+//   - printerName: string (optional, 0..120 chars) - target printer name
+//   - channel: string (required, enum: ['css', 'webusb', 'tspl']) - print output channel
+//   - totalLabels: number (required, 1..1000000) - total printed label count
+//   - totalRows: number (optional, 0..1000000) - total printed row/sheet count
+//   - startCell: number (optional, 1..50) - starting grid cell position
+//   - batchReceiptNo: string (optional, 0..60 chars) - linked stock-in batch receipt number
+//   - records: list (required, 1..500 entries, first element must be a map) - printed item records
+//   - operatorName: string (required, 1..100 chars) - operator display name
+//   - terminalId: string (optional, 0..50 chars) - terminal code
+//   - createdAt: timestamp | ISO date string (required, immutable) - print timestamp
+//   - createdBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - operator UID
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -259,6 +301,11 @@ service cloud.firestore {
         (data[field] is map && data[field].size() <= maxSize);
     }
 
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
     function isValidEmail(email) {
       return email is string &&
         email.size() >= 3 &&
@@ -334,7 +381,8 @@ service cloud.firestore {
       let allowedFields = [
         'productId', 'productName', 'supplier', 'qty', 'cost',
         'note', 'terminalId', 'receiptNo', 'isVoid', 'voidOf', 'voidReason',
-        'payStatus', 'paidAt', 'paidBy', 'createdAt', 'createdBy'
+        'payStatus', 'paidAt', 'paidBy', 'printStatus', 'printedAt', 'printedCount',
+        'createdAt', 'createdBy'
       ];
       let isVoidBatch = data.get('isVoid', false) == true;
       return hasRequiredFields(requiredFields) &&
@@ -356,6 +404,9 @@ service cloud.firestore {
         (!('payStatus' in data) || (data.payStatus is string && data.payStatus in ['unpaid', 'paid'])) &&
         isValidOptionalTimestampOrDateString(data, 'paidAt') &&
         isValidOptionalString(data, 'paidBy', 1, 128) &&
+        isValidOptionalString(data, 'printStatus', 0, 120) &&
+        isValidOptionalTimestampOrDateString(data, 'printedAt') &&
+        isValidOptionalNumberRange(data, 'printedCount', 0, 1000000) &&
         isValidOptionalTimestampOrDateString(data, 'createdAt') &&
         isValidOptionalString(data, 'createdBy', 1, 128);
     }
@@ -516,6 +567,60 @@ service cloud.firestore {
         data.closedBy is string && data.closedBy == request.auth.uid;
     }
 
+    function isValidLabelTemplate(data) {
+      let requiredFields = ['name', 'dpi', 'page', 'objects'];
+      let allowedFields = [
+        'name', 'categoryMap', 'sourceFileName', 'printerName', 'dpi',
+        'page', 'objects', 'namedSources', 'formFields', 'dbConfig',
+        'referencePreview', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.name, 1, 150) &&
+        isValidOptionalString(data, 'categoryMap', 0, 100) &&
+        isValidOptionalString(data, 'sourceFileName', 0, 200) &&
+        isValidOptionalString(data, 'printerName', 0, 120) &&
+        isValidNumberRange(data.dpi, 100, 1200) &&
+        data.page is map && data.page.size() >= 1 && data.page.size() <= 35 &&
+        data.objects is list && data.objects.size() <= 200 &&
+        isValidOptionalList(data, 'namedSources', 100) &&
+        isValidOptionalList(data, 'formFields', 100) &&
+        isValidOptionalMap(data, 'dbConfig', 25) &&
+        isValidOptionalString(data, 'referencePreview', 0, 350000) &&
+        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
+        isValidOptionalString(data, 'createdBy', 1, 128) &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
+        isValidOptionalString(data, 'updatedBy', 1, 128);
+    }
+
+    function isValidLabelPrintJob(data) {
+      let requiredFields = [
+        'templateName', 'channel', 'totalLabels', 'records',
+        'operatorName', 'createdAt', 'createdBy'
+      ];
+      let allowedFields = [
+        'templateId', 'templateName', 'printerName', 'channel',
+        'totalLabels', 'totalRows', 'startCell', 'batchReceiptNo',
+        'records', 'operatorName', 'terminalId', 'createdAt', 'createdBy'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidOptionalString(data, 'templateId', 0, 128) &&
+        isValidString(data.templateName, 1, 150) &&
+        isValidOptionalString(data, 'printerName', 0, 120) &&
+        data.channel is string && data.channel in ['css', 'webusb', 'tspl'] &&
+        isValidNumberRange(data.totalLabels, 1, 1000000) &&
+        isValidOptionalNumberRange(data, 'totalRows', 0, 1000000) &&
+        isValidOptionalNumberRange(data, 'startCell', 1, 50) &&
+        isValidOptionalString(data, 'batchReceiptNo', 0, 60) &&
+        data.records is list && data.records.size() >= 1 && data.records.size() <= 500 &&
+        data.records[0] is map &&
+        isValidString(data.operatorName, 1, 100) &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
+        isValidString(data.createdBy, 1, 128);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -550,7 +655,8 @@ service cloud.firestore {
     }
 
     // Stock-in batches: audit trail (admin/warehouse read and create normal batches;
-    // admin-only red reversal/void batch create and payment status update; delete denied).
+    // admin-only red reversal/void batch create and payment status update;
+    // admin/warehouse barcode label print status update; delete denied).
     match /batches/{batchId} {
       allow read: if canManageStock();
       allow create: if isValidBatch(request.resource.data) &&
@@ -558,12 +664,15 @@ service cloud.firestore {
           (request.resource.data.get('isVoid', false) == false && canManageStock()) ||
           (request.resource.data.get('isVoid', false) == true && isAdmin())
         );
-      allow update: if isAdmin() &&
-        isValidBatch(request.resource.data) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&
-        request.resource.data.payStatus in ['unpaid', 'paid'] &&
-        isValidOptionalTimestampOrDateString(request.resource.data, 'paidAt') &&
-        isValidOptionalString(request.resource.data, 'paidBy', 1, 128);
+      allow update: if isValidBatch(request.resource.data) && (
+        (isAdmin() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&
+          request.resource.data.payStatus in ['unpaid', 'paid'] &&
+          isValidOptionalTimestampOrDateString(request.resource.data, 'paidAt') &&
+          isValidOptionalString(request.resource.data, 'paidBy', 1, 128)) ||
+        (canManageStock() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printStatus', 'printedAt', 'printedCount']))
+      );
       allow delete: if false;
     }
 
@@ -663,6 +772,36 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create, update: if isAdmin() && isValidDailyClose(request.resource.data);
       allow delete: if false;
+    }
+
+    // Barcode label templates library:
+    // - read: all approved roles (POS/warehouse/admin/staff).
+    // - create/update: admin/warehouse with strict schema validation and immutable creation provenance.
+    // - delete: admin only.
+    match /label_templates/{templateId} {
+      allow read: if isApproved();
+      allow create: if canManageStock() &&
+        isValidLabelTemplate(request.resource.data) &&
+        isValidCreatedBy(request.resource.data);
+      allow update: if canManageStock() &&
+        isValidLabelTemplate(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAdmin();
+    }
+
+    // Barcode label print jobs audit trail:
+    // - read/create: approved users (creator UID locked to request.auth.uid).
+    // - update: admin only (with full schema validation and immutable creation provenance).
+    // - delete: admin only.
+    match /label_print_jobs/{jobId} {
+      allow read: if isApproved();
+      allow create: if isApproved() &&
+        isValidLabelPrintJob(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidLabelPrintJob(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isAdmin();
     }
 
     // Default deny all other paths.

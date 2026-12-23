@@ -33,7 +33,11 @@ const esmFiles = [
   'public/js/utils.js',
   'public/js/pwa.js',
   'public/js/router.js',
-  'public/js/app.js'
+  'public/js/app.js',
+  'public/js/labels/barcode-engine.js',
+  'public/js/labels/btw-parser.js',
+  'public/js/labels/tspl-webusb.js',
+  'public/js/labels/labels-app.js'
 ];
 for (const rel of esmFiles) {
   try {
@@ -71,6 +75,11 @@ if (!guide.includes(`<span class="ver-pill">v${ver}</span>`)) {
   fail(`guide.html .ver-pill does not match v${ver}`);
 } else ok(`guide.html .ver-pill matches v${ver}`);
 
+const labelsHtml = fs.readFileSync(path.join(root, 'public/labels.html'), 'utf8');
+if (!labelsHtml.includes(`/js/labels/labels-app.js?v=${ver}`)) {
+  fail(`labels.html ?v= query does not match ${ver}`);
+} else ok(`labels.html cache-bust matches v${ver}`);
+
 // 4. Critical contract checks (prevent modularization regressions)
 if (!/ROLE_ACCESS[\s\S]*pos:\s*true[\s\S]*admin:\s*true[\s\S]*tabs:\s*\[/.test(cfg)) {
   fail('config.js ROLE_ACCESS missing { pos, admin, tabs } schema!');
@@ -82,8 +91,9 @@ if (!/return\s*\{\s*cRef,\s*next,\s*receiptNo:/.test(utils)) {
 } else ok('utils.js allocateSeqTx contract OK');
 
 // 5. Terminology check (AGENTS.md: always use 崇元福利社智慧核 without 系統 suffix)
-if (idx.includes('崇元福利社智慧核系統')) fail('index.html contains forbidden suffix 崇元福利社智慧核系統');
-else ok('Naming convention OK');
+if (idx.includes('崇元福利社智慧核系統') || labelsHtml.includes('崇元福利社智慧核系統')) {
+  fail('HTML contains forbidden suffix 崇元福利社智慧核系統');
+} else ok('Naming convention OK');
 
 if (errors.length) {
   console.error(`\nFAILED with ${errors.length} error(s).`);

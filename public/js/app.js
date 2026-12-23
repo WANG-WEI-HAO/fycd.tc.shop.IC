@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.8.0';
+} from './config.js?v=1.9.0';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.8.0';
+} from './firebase.js?v=1.9.0';
 import {
   $,
   fmtTime,
@@ -53,9 +53,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.8.0';
-import { initPWA } from './pwa.js?v=1.8.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.8.0';
+} from './utils.js?v=1.9.0';
+import { initPWA } from './pwa.js?v=1.9.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.9.0';
 
 let initialRoutePending = parseRoute();
 
@@ -1345,6 +1345,7 @@ function renderAdmin() {
         <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${p.stock}</td>
         <td class="text-right text-nowrap">
           ${needBc ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
+          <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼工作台套印此商品">印標籤</button>
           <button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>
           ${currentUserProfile?.role === 'admin' ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
@@ -1367,6 +1368,21 @@ function renderAdmin() {
     $('scanner-last-result').classList.add('hidden');
     $('scanner-modal').classList.remove('hidden');
     startCameraScanner();
+  });
+  $('cms-tbody').querySelectorAll('[data-printlabel]').forEach(b => b.onclick = () => {
+    const p = productById.get(b.dataset.printlabel);
+    if (!p) return;
+    openLabelStudioWithPayload({
+      title: `單品套印：${p.name}`,
+      items: [{
+        name: p.name,
+        barcode: p.barcode || '',
+        price: p.price,
+        category: p.category || '',
+        qty: 3,
+        print: 3
+      }]
+    });
   });
   $('cms-tbody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProductModal(b.dataset.edit));
   $('cms-tbody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
@@ -1396,8 +1412,14 @@ function renderAdmin() {
           : (currentUserProfile?.role === 'admin'
             ? `<button type="button" data-paybatch="${b.id}" class="btn btn-outline-warning btn-sm py-0 px-2">未付→標記</button>`
             : '<span class="badge badge-warning">未付</span>');
+    const printBtn = (!isVoid && !hasVoid)
+      ? ` <button type="button" data-printbatch="${b.id}" class="btn btn-outline-dark btn-sm py-0 px-2" title="將本進貨單商品帶入條碼工作台套印">套印</button>`
+      : '';
     const voidBtn = (!isVoid && !hasVoid && currentUserProfile?.role === 'admin')
       ? ` <button type="button" data-voidbatch="${b.id}" class="btn btn-outline-danger btn-sm py-0 px-2">作廢</button>`
+      : '';
+    const printBadge = b.printStatus
+      ? `<div class="small text-info font-weight-bold">${b.printStatus}</div>`
       : '';
     return `
     <tr class="${isVoid ? 'table-danger' : hasVoid ? 'text-muted' : ''}">
@@ -1407,8 +1429,8 @@ function renderAdmin() {
       <td class="text-right ${isVoid ? 'text-danger' : 'text-success'} font-weight-bold tabular-nums">${qtyNum > 0 ? '+' : ''}${qtyNum}</td>
       <td class="text-right tabular-nums">NT$${b.cost}</td>
       <td class="text-right font-weight-bold tabular-nums">${fmtMoney(qtyNum * Number(b.cost))}</td>
-      <td class="small text-muted">${isVoid ? (b.voidReason || '作廢沖銷') : (b.note || '—')}</td>
-      <td class="small text-nowrap">${payCell}${voidBtn}</td>
+      <td class="small text-muted">${isVoid ? (b.voidReason || '作廢沖銷') : (b.note || '—')}${printBadge}</td>
+      <td class="small text-nowrap">${payCell}${printBtn}${voidBtn}</td>
     </tr>`;
   }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無進貨紀錄</td></tr>`;
   $('batches-tbody').querySelectorAll('[data-paybatch]').forEach(btn => {
@@ -1419,6 +1441,34 @@ function renderAdmin() {
         });
         showToast('success', '已標記廠商貨款為已付款');
       } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); }
+    };
+  });
+  $('batches-tbody').querySelectorAll('[data-printbatch]').forEach(btn => {
+    btn.onclick = () => {
+      const target = batches.find(x => x.id === btn.dataset.printbatch);
+      if (!target) return;
+      const group = target.receiptNo
+        ? batches.filter(x => x.receiptNo === target.receiptNo && !x.isVoid && !voidedBatches.has(x.id))
+        : [target];
+      const items = group.map(x => {
+        const prod = productById.get(x.productId);
+        const q = Math.max(1, Number(x.qty || 1));
+        return {
+          name: x.productName || prod?.name || '',
+          barcode: prod?.barcode || '',
+          price: prod?.price ?? '',
+          validDate: extractValidDateFromNote(x.note),
+          category: prod?.category || '',
+          qty: q,
+          print: q
+        };
+      });
+      openLabelStudioWithPayload({
+        title: `進貨單套印 ${target.receiptNo || target.productName}`,
+        receiptNo: target.receiptNo || '',
+        batchIds: group.map(x => x.id),
+        items
+      });
     };
   });
   $('batches-tbody').querySelectorAll('[data-voidbatch]').forEach(btn => {
@@ -2434,6 +2484,37 @@ if ($('adj-product-search') && $('adj-suggest')) {
   });
 }
 
+const LABEL_HANDOFF_KEY = 'fycd_label_handoff_v1';
+let lastInboundLabelPayload = null;
+
+function extractValidDateFromNote(note) {
+  const s = String(note || '');
+  const mIso = s.match(/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (mIso) return `${mIso[1]}${mIso[2].padStart(2, '0')}${mIso[3].padStart(2, '0')}`;
+  const m8 = s.match(/\b(20\d{6})\b/);
+  if (m8) return m8[1];
+  return '';
+}
+
+function openLabelStudioWithPayload(payload) {
+  try {
+    localStorage.setItem(LABEL_HANDOFF_KEY, JSON.stringify(payload));
+  } catch (err) {
+    return showToast('error', '無法寫入套印暫存：' + (err?.message || err));
+  }
+  window.location.href = '/labels';
+}
+
+function setLastInboundLabelPayload(payload) {
+  lastInboundLabelPayload = payload;
+  const btn = $('print-last-inbound-btn');
+  if (!btn || !payload?.items?.length) return;
+  const totalCopies = payload.items.reduce((s, it) => s + (Number(it.print ?? it.qty) || 0), 0);
+  btn.textContent = `🖨 套印剛入庫標籤（${payload.items.length} 項 / ${totalCopies} 張）`;
+  btn.classList.remove('hidden');
+  btn.onclick = () => openLabelStudioWithPayload(lastInboundLabelPayload);
+}
+
 $('stockin-form').onsubmit = async e => {
   e.preventDefault();
   if (!currentUser) return;
@@ -2461,7 +2542,8 @@ $('stockin-form').onsubmit = async e => {
       const avgCost = calcWeightedAvgCost(beforeStock, oldCost, qty, cost);
 
       tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
-      tx.set(doc(collection(db, 'batches')), {
+      const bRef = doc(collection(db, 'batches'));
+      tx.set(bRef, {
         receiptNo: seqInfo.receiptNo,
         productId: pid, productName: pd.name, supplier, qty, cost, note,
         payStatus,
@@ -2480,10 +2562,32 @@ $('stockin-form').onsubmit = async e => {
         operatorName,
         terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
       });
-      return { name: pd.name, receiptNo: seqInfo.receiptNo, avgCost };
+      return {
+        batchId: bRef.id,
+        name: pd.name,
+        barcode: pd.barcode || '',
+        price: pd.price ?? '',
+        category: pd.category || '',
+        receiptNo: seqInfo.receiptNo,
+        avgCost
+      };
     });
     $('batch-note').value = '';
     if ($('batch-product-search')) $('batch-product-search').value = '';
+    setLastInboundLabelPayload({
+      title: `進貨單套印 ${res.receiptNo}`,
+      receiptNo: res.receiptNo,
+      batchIds: [res.batchId],
+      items: [{
+        name: res.name,
+        barcode: res.barcode,
+        price: res.price,
+        validDate: extractValidDateFromNote(note),
+        category: res.category,
+        qty,
+        print: qty
+      }]
+    });
     showToast('success', `進貨 ${res.receiptNo}：${res.name} +${qty}（均價 NT$${res.avgCost}）`);
   } catch (err) { showToast('error', '進貨失敗：' + (err.message || err)); }
 };
@@ -2627,7 +2731,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
   const opName = getOperatorName();
   const draftCopy = purchaseDraft.map(x => ({ ...x }));
   try {
-    const resNo = await runTransaction(db, async tx => {
+    const resInfo = await runTransaction(db, async tx => {
       const seqInfo = await allocateSeqTx(tx, 'P', now);
       const snaps = [];
       for (const it of draftCopy) {
@@ -2637,13 +2741,26 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
         snaps.push({ ref: pRef, snap: pSnap, it });
       }
       tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      const createdBatchIds = [];
+      const handoffItems = [];
       for (const entry of snaps) {
         const pd = entry.snap.data();
         const beforeStock = Number(pd.stock || 0);
         const oldCost = Number(pd.cost || 0);
         const afterStock = beforeStock + entry.it.qty;
         const avgCost = calcWeightedAvgCost(beforeStock, oldCost, entry.it.qty, entry.it.cost);
-        tx.set(doc(collection(db, 'batches')), {
+        const bRef = doc(collection(db, 'batches'));
+        createdBatchIds.push(bRef.id);
+        handoffItems.push({
+          name: pd.name,
+          barcode: pd.barcode || '',
+          price: pd.price ?? '',
+          validDate: extractValidDateFromNote(note),
+          category: pd.category || '',
+          qty: entry.it.qty,
+          print: entry.it.qty
+        });
+        tx.set(bRef, {
           receiptNo: seqInfo.receiptNo,
           productId: entry.ref.id, productName: pd.name, supplier,
           qty: entry.it.qty, cost: entry.it.cost, note, payStatus,
@@ -2662,12 +2779,18 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
           terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
         });
       }
-      return seqInfo.receiptNo;
+      return { receiptNo: seqInfo.receiptNo, batchIds: createdBatchIds, items: handoffItems };
     });
     purchaseDraft = [];
     $('batch-note').value = '';
     renderPurchaseDraft();
-    showToast('success', `整批進貨完成！單號 ${resNo}（共 ${draftCopy.length} 項）`);
+    setLastInboundLabelPayload({
+      title: `進貨單套印 ${resInfo.receiptNo}`,
+      receiptNo: resInfo.receiptNo,
+      batchIds: resInfo.batchIds,
+      items: resInfo.items
+    });
+    showToast('success', `整批進貨完成！單號 ${resInfo.receiptNo}（共 ${draftCopy.length} 項）`);
   } catch (err) {
     showToast('error', '整批進貨失敗：' + (err?.message || err));
   }
@@ -2969,7 +3092,7 @@ if ($('ai-result-form')) {
 
     try {
       const opName = getOperatorName();
-      await runTransaction(db, async tx => {
+      const aiRes = await runTransaction(db, async tx => {
         const seqInfo = await allocateSeqTx(tx, 'P', now);
         let productId = matchedId;
         let beforeStock = 0;
@@ -3000,7 +3123,8 @@ if ($('ai-result-form')) {
             updatedAt: now, updatedBy: currentUser.uid
           });
         }
-        tx.set(doc(collection(db, 'batches')), {
+        const bRef = doc(collection(db, 'batches'));
+        tx.set(bRef, {
           receiptNo: seqInfo.receiptNo,
           productId, productName: name, supplier, qty, cost,
           note: note || 'AI 拍照辨識進貨',
@@ -3016,6 +3140,21 @@ if ($('ai-result-form')) {
           terminalId: activeTerminalCode,
           createdAt: now, createdBy: currentUser.uid
         });
+        return { receiptNo: seqInfo.receiptNo, batchId: bRef.id };
+      });
+      setLastInboundLabelPayload({
+        title: `進貨單套印 ${aiRes.receiptNo}`,
+        receiptNo: aiRes.receiptNo,
+        batchIds: [aiRes.batchId],
+        items: [{
+          name,
+          barcode,
+          price,
+          validDate: extractValidDateFromNote(note),
+          category,
+          qty,
+          print: qty
+        }]
       });
       $('ai-purchase-modal').classList.add('hidden');
       showScanPopup(true, matchedId ? `已進貨入庫：${name}` : `已新增並入庫：${name}`, `+${qty} 件 · 成本 NT$${cost}`);
@@ -3025,7 +3164,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.8.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.9.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3132,7 +3271,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.8.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.9.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || currentUserProfile?.role !== 'admin') return;
   const orig = batches.find(b => b.id === batchId);
@@ -3194,7 +3333,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.8.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.9.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3267,7 +3406,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.8.0: 批次實盤模式 ----------------
+// ---------------- v1.9.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3374,7 +3513,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.8.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.9.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

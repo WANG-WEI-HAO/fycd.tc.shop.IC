@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.8.0</span>
+        <span class="ver-pill">v1.9.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -387,8 +387,9 @@
       <a href="#sec-sales">7. 銷售、應收與沖銷</a>
       <a href="#sec-inventory">8. 盤點與盤損統計</a>
       <a href="#sec-staff">9. 人員與角色權限</a>
-      <a href="#sec-pwa">10. PWA 更新與常見問題</a>
-      <a href="#sec-changelog">11. 版本更新紀錄</a>
+      <a href="#sec-labels">10. 條碼標籤工作台</a>
+      <a href="#sec-pwa">11. PWA 更新與常見問題</a>
+      <a href="#sec-changelog">12. 版本更新紀錄</a>
     </nav>
 
     <div>
@@ -402,13 +403,14 @@
         <a href="#sec-sales">銷售</a>
         <a href="#sec-inventory">盤點</a>
         <a href="#sec-staff">權限</a>
+        <a href="#sec-labels">標籤</a>
         <a href="#sec-pwa">更新</a>
         <a href="#sec-changelog">紀錄</a>
       </div>
 
       <section class="hero">
         <h1>崇元福利社智慧核 操作手冊</h1>
-        <p>本手冊涵蓋所有前台收銀、跨機台保留單、5 台 POS 高併發交易、進銷存、會計日結與人員權限操作。之後系統每新增功能，本手冊與下方「版本更新紀錄」也會同步更新。</p>
+        <p>本手冊涵蓋所有前台收銀、跨機台保留單、5 台 POS 高併發交易、進銷存、相容 BarTender <span class="code">.btw</span> 之條碼標籤設計與列印工作台、會計日結與人員權限操作。之後系統每新增功能，本手冊與下方「版本更新紀錄」也會同步更新。</p>
       </section>
 
       <input id="guide-search" type="search" class="search-box" placeholder="搜尋說明書關鍵字…（例如：找零、保留、沖銷、條碼、日結、權限）" />
@@ -683,32 +685,90 @@
         <div class="warn">所有權限同時在<strong>前端介面</strong>與 <strong>Firestore 後端規則（<span class="code">firestore.rules</span>）</strong>雙重鎖定；在後台切換人員角色後會即時生效，不需對方重新登入。</div>
       </article>
 
-      <!-- 10. PWA 更新與常見問題 -->
-      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝">
+      <!-- 10. 條碼標籤設計與列印工作台 -->
+      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 bartender btw tspl webusb tsc ttp-345 列印 1x3 套印 範本 雲端範本庫">
         <div class="card-head">
           <span class="step-badge">10</span>
+          <h2>條碼標籤設計與列印工作台（相容 BarTender <span class="code">.btw</span>）</h2>
+          <span class="tag stock">進銷存 / 列印</span>
+        </div>
+        <p>點擊頂部導覽列 <strong>「條碼標籤」</strong>（或直達 <span class="code">/labels</span>）即可開啟 100% 純網頁版 5 區 CAD 標籤設計與套印工作台，免安裝桌面端代理程式即可直接匯入 <span class="code">.btw</span>、對位微調、連接 Excel 或進貨單套印。</p>
+        <div class="diagram-box">
+          <svg viewBox="0 0 680 124" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="20" width="150" height="84" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+            <text x="83" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#0369a1">1. 匯入 .btw 範本</text>
+            <text x="83" y="70" text-anchor="middle" font-size="11" fill="#334155">自動解包 XML / PNG 底圖</text>
+            <text x="83" y="88" text-anchor="middle" font-size="11" fill="#334155">與內嵌欄位 (Ctrl+O)</text>
+
+            <line x1="158" y1="62" x2="180" y2="62" stroke="#64748b" stroke-width="2"/>
+            <polygon points="180,62 173,57 173,67" fill="#64748b"/>
+
+            <rect x="182" y="20" width="154" height="84" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+            <text x="259" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">2. 對位並存入雲端</text>
+            <text x="259" y="70" text-anchor="middle" font-size="11" fill="#334155">半透明原版底圖校準座標</text>
+            <text x="259" y="88" text-anchor="middle" font-size="11" fill="#334155">按 Ctrl+S 逐步建立範本庫</text>
+
+            <line x1="336" y1="62" x2="358" y2="62" stroke="#64748b" stroke-width="2"/>
+            <polygon points="358,62 351,57 351,67" fill="#64748b"/>
+
+            <rect x="360" y="20" width="150" height="84" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+            <text x="435" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">3. 綁定套印資料</text>
+            <text x="435" y="70" text-anchor="middle" font-size="11" fill="#334155">進貨單「套印」一鍵帶入</text>
+            <text x="435" y="88" text-anchor="middle" font-size="11" fill="#334155">或匯入 .xlsx / 商品庫</text>
+
+            <line x1="510" y1="62" x2="532" y2="62" stroke="#64748b" stroke-width="2"/>
+            <polygon points="532,62 525,57 525,67" fill="#64748b"/>
+
+            <rect x="534" y="20" width="138" height="84" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+            <text x="603" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">4. 雙通道精準列印</text>
+            <text x="603" y="70" text-anchor="middle" font-size="11" fill="#334155">1×3 指定起始第 1~3 格</text>
+            <text x="603" y="88" text-anchor="middle" font-size="11" fill="#334155">驅動列印 / WebUSB 直連</text>
+          </svg>
+        </div>
+        <ul>
+          <li><strong><span class="code">.btw</span> 拖曳解包與雲端範本庫（不預塞硬編碼範本）</strong>：直接將電腦上的 <span class="code">.btw</span> 檔拖曳進畫面（或按 <span class="code">Ctrl+O</span>），系統會在瀏覽器內解壓縮擷取印表機型號、紙張規格、內嵌欄位與<strong>原版預覽底圖</strong>；透過工具列「原版底圖對位滑桿」微調座標至 <span class="code">±0.1 mm</span> 後，按 <strong><span class="code">Ctrl+S</span> 儲存雲端範本</strong>（並可綁定商品分類），即可依照實際匯入進度逐步累積專屬範本庫。</li>
+          <li><strong>像素級條碼與壓縮字寬還原</strong>：支援 <strong>Code 128（Auto / A / B / C 最佳子集切換）</strong>、EAN-13/8、UPC-A、Code 39、ITF-14、QR Code 與 Data Matrix；文字物件支援<strong>字寬比例（如 <span class="code">69.2%</span> 窄體效期）</strong>與<strong>多子字串串接（Multi-SubStrings：前綴 + 資料庫欄位 + 後綴 / 流水號 / 時鐘效期偏移）</strong>；人眼可讀碼支援「置中」與<strong>「隨條碼寬度左右分散對齊」</strong>。</li>
+          <li><strong>三種資料來源無縫切換（<span class="code">Ctrl+D</span>）</strong>：
+            <ul>
+              <li><strong>進銷存一鍵拋轉</strong>：於「產品管理」點 <strong>「印標籤」</strong>、於「進貨管理」完成入庫後點 <strong>「🖨 套印剛入庫標籤」</strong>，或在進貨紀錄表點 <strong>「套印」</strong>，自動帶入該單所有商品與入庫數量（並自動依分類掛載對應雲端範本）。</li>
+              <li><strong>Excel 多工作表與關聯查詢</strong>：支援上傳 <span class="code">.xlsx / .xls / .csv</span>，切換工作表、雙表 <span class="code">INNER JOIN</span>，並自動消除數字效期／長條碼的 <span class="code">.0</span> 與科學記號，同時相容歷史欄位拼字 <span class="code">porduct_name</span>。</li>
+              <li><strong>現場資料輸入表</strong>：切換底部 <strong>「資料輸入表」</strong> 頁籤，免改排版直接輸入品名、效期、售價與張數立即印出。</li>
+            </ul>
+          </li>
+          <li><strong><span class="code">1×3</span> 三排貼省紙拼版與雙通道列印（<span class="code">Ctrl+P</span>）</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）指定<strong>「起始列印位置：第 1 / 2 / 3 格」</strong>（續印已撕除貼紙不浪費）與一鍵「湊 3 倍數」；可選擇<strong>瀏覽器 <span class="code">@page</span> 原生驅動列印</strong>、<strong>Chrome / Edge WebUSB 直連 <span class="code">TSC TTP-345</span>（300dpi TSPL2 指令秒印）</strong>或下載 <span class="code">.prn</span> 檔，列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
+        </ul>
+      </article>
+
+      <!-- 11. PWA 更新與常見問題 -->
+      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝">
+        <div class="card-head">
+          <span class="step-badge">11</span>
           <h2>PWA 更新與常見問題</h2>
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.8.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.9.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
             </ul>
           </li>
-          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
+          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
           <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
           <li><strong>列印手冊與小票</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>（80mm 窄版列印）。</li>
         </ul>
       </article>
 
-      <!-- 11. 版本更新紀錄 -->
+      <!-- 12. 版本更新紀錄 -->
       <article id="sec-changelog" class="guide-card" data-keywords="更新紀錄 版本 changelog 歷史">
         <div class="card-head">
-          <span class="step-badge">11</span>
+          <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.9.0</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>新增相容 BarTender 2022 與 <span class="code">.btw</span> 範本之「條碼標籤設計與列印工作台（<span class="code">/labels</span>）」</strong>：純前端支援 <span class="code">.btw</span> 二進位解包與原版預覽底圖對位校準、雲端範本庫（<span class="code">Ctrl+S</span> 隨匯入逐步紀錄，不預塞硬編碼預設範本）、毫米級尺規 CAD 畫布、字寬比例（如 <span class="code">69.2%</span>）與多子字串串接（Multi-SubStrings）、整數點陣 Code 128 Auto/A/B/C 與人眼可讀碼左右分散對齊、Excel <span class="code">.xlsx</span> 多工作表與 <span class="code">INNER JOIN</span>、<span class="code">1×3</span> 三排貼指定起始第 <span class="code">1~3</span> 格省紙拼版、瀏覽器 <span class="code">@page</span> 原生列印與 Chrome/Edge WebUSB 直連 <span class="code">TSC TTP-345</span> TSPL2 熱轉印雙通道輸出、歷史重印主控台（Reprint Console），並全面串接產品管理「印標籤」與進貨入庫單一鍵「套印」並回寫列印狀態。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.8.0</span><span class="changelog-date">2026-12-23</span></div>

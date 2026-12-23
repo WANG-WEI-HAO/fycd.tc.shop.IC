@@ -41,6 +41,12 @@
       "short_name": "進銷存",
       "url": "/admin/overview",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "條碼標籤工作台",
+      "short_name": "印條碼",
+      "url": "/labels",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

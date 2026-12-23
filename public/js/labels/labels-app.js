@@ -1,0 +1,2100 @@
+// 崇元福利社智慧核 — 條碼標籤設計與列印工作台主控制器 (F1 ~ F8 完整實作)
+import { BOOTSTRAP_ADMIN_EMAILS } from '../config.js?v=1.9.0';
+import {
+  auth,
+  db,
+  onAuthStateChanged,
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  orderBy
+} from '../firebase.js?v=1.9.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.9.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.9.0';
+import { parseBtwFile } from './btw-parser.js?v=1.9.0';
+import {
+  connectWebUSBPrinter,
+  getConnectedUSBPrinterName,
+  sendRawBytesToUSB,
+  buildTSPL2RowPayload,
+  generateReadableTSPL2
+} from './tspl-webusb.js?v=1.9.0';
+
+const $ = id => document.getElementById(id);
+const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
+const HANDOFF_KEY = 'fycd_label_handoff_v1';
+const LAST_TPL_CACHE_KEY = 'fycd_last_label_tpl_v1';
+
+// 欄位別名雙向相容表（相容原版 .btw 的 porduct_name 歷史拼字與系統主檔）
+const FIELD_ALIASES = {
+  porduct_name: ['porduct_name', 'product_name', 'name', '品名', '商品名稱'],
+  product_name: ['product_name', 'porduct_name', 'name', '品名', '商品名稱'],
+  name: ['name', 'product_name', 'porduct_name', '品名', '商品名稱'],
+  valid_date: ['valid_date', 'exp_date', 'expiry_date', '效期', '有效日期'],
+  price: ['price', '售價', '單價'],
+  barcode: ['barcode', 'code', '條碼'],
+  veget: ['veget', 'vegetarian_type', '素別'],
+  vegetarian_type: ['vegetarian_type', 'veget', '素別'],
+  unit: ['unit', '單位', '規格'],
+  print: ['print', 'count', 'copies', '列印張數', '張數'],
+  count: ['count', 'print', 'copies', '數量']
+};
+
+function createStarterTemplate() {
+  return {
+    id: null,
+    name: '新空白標籤範本',
+    categoryMap: '',
+    sourceFileName: '',
+    printerName: 'TSC TTP-345',
+    dpi: 300,
+    page: {
+      unit: 'mm',
+      stockType: 'Roll',
+      pageWidth: 99.0,
+      pageHeight: 15.0,
+      rows: 1,
+      cols: 3,
+      marginTop: 0,
+      marginBottom: 0,
+      marginLeft: 1.0,
+      marginRight: 1.0,
+      manualSize: true,
+      labelWidth: 31.0,
+      labelHeight: 15.0,
+      manualGap: true,
+      gapHorz: 2.0,
+      gapVert: 3.0,
+      shape: 'round-rect',
+      cornerRadius: 1.5,
+      startCorner: 'top-left',
+      flowDir: 'horizontal',
+      promptStartCell: true,
+      offsetX: 0,
+      offsetY: 0,
+      copiesMode: 'field',
+      copiesField: 'print',
+      speed: 3.0,
+      density: 8
+    },
+    objects: [
+      {
+        id: 'obj_title',
+        type: 'text',
+        name: '商品名稱',
+        x: 1.2, y: 1.0, w: 28.6, h: 4.0, rotation: 0,
+        fontFamily: 'Microsoft JhengHei', fontPt: 7.5, bold: true, italic: false, underline: false, inverse: false,
+        widthScale: 100, align: 'left', autoFit: true, doNotPrint: false,
+        subStrings: [{ id: 'ss_1', type: 'db_field', field: 'porduct_name', sample: '請匯入 .btw 或點選商品', prefix: '', suffix: '' }]
+      },
+      {
+        id: 'obj_barcode',
+        type: 'barcode',
+        name: '條碼',
+        x: 1.2, y: 5.3, w: 20.5, h: 8.8, rotation: 0,
+        symbology: 'Code 128', subset: 'Auto', xDots: 2, barHeightMm: 5.8,
+        humanPos: 'below', humanAlign: 'justify', humanFont: 'Microsoft JhengHei', humanPt: 5.0, humanBold: false, doNotPrint: false,
+        subStrings: [{ id: 'ss_2', type: 'db_field', field: 'barcode', sample: 'CY-0001', prefix: '', suffix: '' }]
+      },
+      {
+        id: 'obj_price',
+        type: 'text',
+        name: '售價',
+        x: 21.5, y: 5.4, w: 8.5, h: 4.0, rotation: 0,
+        fontFamily: 'Microsoft JhengHei', fontPt: 7.5, bold: true, italic: false, underline: false, inverse: false,
+        widthScale: 92, align: 'right', autoFit: true, doNotPrint: false,
+        subStrings: [{ id: 'ss_3', type: 'db_field', field: 'price', sample: '150', prefix: '$', suffix: '元' }]
+      },
+      {
+        id: 'obj_date',
+        type: 'text',
+        name: '有效日期',
+        x: 20.5, y: 10.2, w: 9.5, h: 3.6, rotation: 0,
+        fontFamily: 'Microsoft JhengHei', fontPt: 5.5, bold: false, italic: false, underline: false, inverse: false,
+        widthScale: 69.2, align: 'right', autoFit: false, doNotPrint: false,
+        subStrings: [{ id: 'ss_4', type: 'db_field', field: 'valid_date', sample: '20261231', prefix: '', suffix: '' }]
+      }
+    ],
+    namedSources: [
+      { name: 'product_name', value: '範例商品' },
+      { name: 'valid_date', value: '20261231' },
+      { name: 'price', value: '150' },
+      { name: 'vegetarian_type', value: '全素' }
+    ],
+    formFields: [
+      { label: '商品名稱', bindField: 'porduct_name', type: 'text' },
+      { label: '商品條碼', bindField: 'barcode', type: 'text' },
+      { label: '售價 (NT$)', bindField: 'price', type: 'number' },
+      { label: '有效日期', bindField: 'valid_date', type: 'text' },
+      { label: '列印張數', bindField: 'print', type: 'number' }
+    ],
+    dbConfig: {},
+    referencePreview: ''
+  };
+}
+
+// 全域狀態
+let currentUser = null;
+let currentUserProfile = null;
+let template = createStarterTemplate();
+let selectedObjId = null;
+let zoomFactor = 3; // 300%
+let activeView = 'design'; // 'design' | 'form' | 'preview'
+
+// 復原 / 重做堆疊
+const undoStack = [];
+const redoStack = [];
+
+// 雲端同步資料
+let cloudTemplates = [];
+let printJobs = [];
+let sysProducts = [];
+let sysBatches = [];
+
+// 目前連接之資料表紀錄（Excel / CSV / 商品庫 / 進貨拋轉）
+let dbSourceLabel = '預設範例 (1 筆)';
+let dbColumns = ['porduct_name', 'barcode', 'price', 'valid_date', 'veget', 'unit', 'print'];
+let dbRecords = [
+  { porduct_name: '範例素食商品', barcode: 'A091682503024', price: '150', valid_date: '20261231', veget: '全素', unit: '包', print: 3 }
+];
+let curRecIdx = 0;
+let activeWorkbook = null; // SheetJS workbook
+let activeHandoffBatchIds = [];
+let activeHandoffReceiptNo = '';
+
+// 列印設定狀態
+let startCell = 1; // 1..cols
+let recordSelectedSet = new Set([0]);
+let recordCopiesOverride = new Map();
+
+function toast(type, msg) {
+  const box = $('bt-toast-box');
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = `bt-toast ${type === 'ok' ? 'ok' : type === 'err' ? 'err' : ''}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function pushUndo() {
+  undoStack.push(clone(template));
+  if (undoStack.length > 40) undoStack.shift();
+  redoStack.length = 0;
+}
+
+function saveLocalDraft() {
+  try {
+    localStorage.setItem(LAST_TPL_CACHE_KEY, JSON.stringify(template));
+  } catch {}
+}
+
+function pxPerMm() {
+  return BASE_PX_PER_MM * zoomFactor;
+}
+
+// 避免 Excel 數字型態日期或長條碼出現 .0 或科學記號
+function normalizeCellValue(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '';
+    if (Number.isInteger(val)) return String(val);
+    const fixed = val.toFixed(6).replace(/\.?0+$/, '');
+    return fixed;
+  }
+  const s = String(val).trim();
+  if (/^\d+\.0+$/.test(s)) return s.replace(/\.0+$/, '');
+  return s;
+}
+
+function lookupRecordField(record, fieldName) {
+  if (!record || !fieldName) return undefined;
+  if (fieldName in record && record[fieldName] !== undefined) return record[fieldName];
+  const lower = fieldName.toLowerCase();
+  for (const k of Object.keys(record)) {
+    if (k.toLowerCase() === lower) return record[k];
+  }
+  const aliases = FIELD_ALIASES[lower];
+  if (aliases) {
+    for (const al of aliases) {
+      for (const k of Object.keys(record)) {
+        if (k.toLowerCase() === al.toLowerCase()) return record[k];
+      }
+    }
+  }
+  return undefined;
+}
+
+function formatClock(format = 'YYYYMMDD', offsetDays = 0) {
+  const d = new Date(Date.now() + (Number(offsetDays) || 0) * 86400 * 1000);
+  const iso = getTaipeiDateISO(d.toISOString()); // YYYY-MM-DD
+  const [y, m, day] = iso.split('-');
+  if (format === 'YYYY/MM/DD') return `${y}/${m}/${day}`;
+  if (format === 'ROC') return `${Number(y) - 1911}.${m}.${day}`;
+  return `${y}${m}${day}`;
+}
+
+function formatSerial(startVal = '1', step = 1, serialIdx = 0, base36 = false) {
+  const s = String(startVal || '1');
+  if (base36) {
+    const n = parseInt(s, 36);
+    if (Number.isNaN(n)) return s;
+    return (n + serialIdx * (Number(step) || 1)).toString(36).toUpperCase().padStart(s.length, '0');
+  }
+  const match = s.match(/^(.*?)(\d+)$/);
+  if (!match) return String((Number(s) || 0) + serialIdx * (Number(step) || 1));
+  const [, prefix, numPart] = match;
+  const next = Math.max(0, parseInt(numPart, 10) + serialIdx * (Number(step) || 1));
+  return prefix + String(next).padStart(numPart.length, '0');
+}
+
+/**
+ * 解析物件的多子字串 (Multi-SubStrings) 串接結果 (F4-01 ~ F4-03)
+ */
+export function resolveObjectValue(obj, record, serialIdx = 0) {
+  const subs = Array.isArray(obj.subStrings) && obj.subStrings.length
+    ? obj.subStrings
+    : [{ id: 'ss_def', type: 'embedded', value: obj.text || '' }];
+
+  return subs.map(ss => {
+    let raw = '';
+    if (ss.type === 'embedded') {
+      raw = ss.value ?? '';
+    } else if (ss.type === 'db_field') {
+      const v = lookupRecordField(record, ss.field);
+      raw = (v !== undefined && v !== '') ? normalizeCellValue(v) : (ss.sample ?? '');
+    } else if (ss.type === 'clock') {
+      raw = formatClock(ss.clockFormat || 'YYYYMMDD', ss.offsetDays || 0);
+    } else if (ss.type === 'serial') {
+      raw = formatSerial(ss.serialStart || '001', ss.serialStep || 1, serialIdx, Boolean(ss.base36));
+    } else if (ss.type === 'named') {
+      const found = (template.namedSources || []).find(n => n.name === ss.namedKey);
+      const fromRec = lookupRecordField(record, ss.namedKey);
+      raw = (fromRec !== undefined && fromRec !== '') ? normalizeCellValue(fromRec) : (found?.value ?? ss.sample ?? '');
+    }
+    raw = String(raw ?? '');
+    if (ss.trim) raw = raw.trim();
+    if (ss.maxLen && Number(ss.maxLen) > 0) raw = raw.slice(0, Number(ss.maxLen));
+    if (!raw) return '';
+    return `${ss.prefix || ''}${raw}${ss.suffix || ''}`;
+  }).join('');
+}
+
+// ---------------- 尺規與畫布渲染 (Region 3) ----------------
+function renderRulers() {
+  const ppm = pxPerMm();
+  const topR = $('bt-ruler-top');
+  const leftR = $('bt-ruler-left');
+  if (!topR || !leftR) return;
+  const maxW = Math.max(120, Math.ceil(Number(template.page.pageWidth) + 20));
+  const maxH = Math.max(80, Math.ceil(Number(template.page.pageHeight) + 20));
+
+  let topHtml = '';
+  for (let mm = 0; mm <= maxW; mm += 1) {
+    const x = Math.round(mm * ppm);
+    const is10 = mm % 10 === 0;
+    const is5 = mm % 5 === 0;
+    const h = is10 ? 12 : is5 ? 8 : 4;
+    topHtml += `<div style="position:absolute;left:${x}px;bottom:0;width:1px;height:${h}px;background:#64748b;"></div>`;
+    if (is10) topHtml += `<span style="position:absolute;left:${x + 2}px;top:1px;">${mm}</span>`;
+  }
+  topR.innerHTML = topHtml;
+
+  let leftHtml = '';
+  for (let mm = 0; mm <= maxH; mm += 1) {
+    const y = Math.round(mm * ppm);
+    const is10 = mm % 10 === 0;
+    const is5 = mm % 5 === 0;
+    const w = is10 ? 12 : is5 ? 8 : 4;
+    leftHtml += `<div style="position:absolute;top:${y}px;right:0;height:1px;width:${w}px;background:#64748b;"></div>`;
+    if (is10) leftHtml += `<span style="position:absolute;top:${y + 1}px;left:1px;">${mm}</span>`;
+  }
+  leftR.innerHTML = leftHtml;
+}
+
+function renderObjectDOM(obj, record, ppm, interactive = true) {
+  const val = resolveObjectValue(obj, record, 0);
+  const el = document.createElement('div');
+  el.className = 'bt-obj' + (interactive && obj.id === selectedObjId ? ' selected' : '') + (obj.doNotPrint ? ' do-not-print' : '');
+  el.dataset.objId = obj.id;
+  el.style.left = `${(Number(obj.x) || 0) * ppm}px`;
+  el.style.top = `${(Number(obj.y) || 0) * ppm}px`;
+  el.style.width = `${Math.max(1, Number(obj.w) || 10) * ppm}px`;
+  el.style.height = `${Math.max(0.5, Number(obj.h) || 4) * ppm}px`;
+  if (obj.rotation) el.style.transform = `rotate(${Number(obj.rotation)}deg)`;
+
+  if (obj.type === 'barcode') {
+    const res = renderBarcodeSVG({
+      value: val || '0000',
+      symbology: obj.symbology || 'Code 128',
+      subset: obj.subset || 'Auto',
+      xDots: obj.xDots || 2,
+      dpi: template.dpi || 300,
+      barHeightMm: obj.barHeightMm || 6,
+      humanPos: obj.humanPos || 'below',
+      humanAlign: obj.humanAlign || 'center',
+      humanFont: obj.humanFont || 'Microsoft JhengHei',
+      humanPt: obj.humanPt || 5,
+      humanBold: Boolean(obj.humanBold)
+    });
+    // 將 SVG 的 mm 轉為當前縮放 px，確保設計畫布與實際比例 1:1
+    const wPx = res.widthMm * ppm;
+    const hPx = res.heightMm * ppm;
+    el.style.width = `${wPx}px`;
+    el.style.height = `${hPx}px`;
+    obj.w = Math.round(res.widthMm * 100) / 100;
+    obj.h = Math.round(res.heightMm * 100) / 100;
+    el.innerHTML = res.svg.replace(/style="[^"]*"/, `style="width:${wPx}px;height:${hPx}px;display:block;shape-rendering:crispEdges;overflow:visible;"`);
+  } else if (obj.type === 'rect') {
+    const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
+    el.style.border = `${strokePx}px solid #000`;
+    el.style.borderRadius = `${(Number(obj.radiusMm) || 0) * ppm}px`;
+    if (obj.filled) el.style.background = '#000';
+  } else if (obj.type === 'line') {
+    const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
+    el.style.height = `${strokePx}px`;
+    el.style.background = '#000';
+  } else if (obj.type === 'image' && obj.dataUrl) {
+    el.innerHTML = `<img src="${obj.dataUrl}" alt="" style="width:100%;height:100%;object-fit:contain;pointer-events:none;" />`;
+  } else {
+    // 文字物件 (支援多行、微軟正黑體、Width Scale % 如 69.2%、反白、Auto-Fit)
+    const ptToMm = 25.4 / 72;
+    let fontPx = Math.max(6, (Number(obj.fontPt) || 8) * ptToMm * ppm);
+    const scaleX = Math.max(0.1, Math.min(2.0, (Number(obj.widthScale) || 100) / 100));
+    const boxW = Math.max(4, (Number(obj.w) || 10) * ppm);
+
+    if (obj.autoFit && val) {
+      const longest = Math.max(...String(val).split(/\r?\n/).map(l => l.length));
+      const estW = longest * fontPx * 0.88 * scaleX;
+      if (estW > boxW) fontPx = Math.max(6, fontPx * (boxW / estW));
+    }
+
+    const inner = document.createElement('div');
+    inner.className = 'bt-obj-text-inner';
+    inner.style.fontFamily = `"${obj.fontFamily || 'Microsoft JhengHei'}", sans-serif`;
+    inner.style.fontSize = `${fontPx}px`;
+    inner.style.fontWeight = obj.bold ? '700' : '400';
+    inner.style.fontStyle = obj.italic ? 'italic' : 'normal';
+    inner.style.textDecoration = obj.underline ? 'underline' : 'none';
+    inner.style.textAlign = obj.align || 'left';
+    inner.style.width = `${100 / scaleX}%`;
+    inner.style.transform = `scaleX(${scaleX})`;
+    if (obj.inverse) {
+      el.style.background = '#000';
+      inner.style.color = '#fff';
+      inner.style.padding = '0 2px';
+    } else {
+      inner.style.color = '#000';
+    }
+    inner.textContent = val;
+    el.appendChild(inner);
+  }
+
+  if (interactive && obj.id === selectedObjId) {
+    ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(dir => {
+      const h = document.createElement('div');
+      h.className = `bt-handle ${dir}`;
+      h.dataset.handle = dir;
+      el.appendChild(h);
+    });
+  }
+  return el;
+}
+
+function renderCanvas() {
+  const ppm = pxPerMm();
+  const p = template.page;
+  const cols = Math.max(1, Number(p.cols) || 1);
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const labelW = Number(p.labelWidth) || ((pageW - (p.marginLeft || 0) - (p.marginRight || 0) - (cols - 1) * (p.gapHorz || 0)) / cols);
+  const labelH = Number(p.labelHeight) || pageH;
+  const gapH = Number(p.gapHorz) || 0;
+  const marginL = Number(p.marginLeft) || 0;
+  const marginT = Number(p.marginTop) || 0;
+  const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : (p.shape === 'ellipse' ? 999 : 0);
+
+  $('bt-doc-title-badge').textContent = template.name || '未命名範本';
+  $('prop-tpl-name').value = template.name || '';
+  $('prop-tpl-cat').value = template.categoryMap || '';
+  $('prop-page-summary').textContent = `底紙：${pageW} × ${pageH} mm（${p.rows || 1}×${cols}，單張 ${labelW}×${labelH} mm，${template.dpi || 300} dpi）`;
+
+  renderRulers();
+
+  const backing = $('bt-stock-backing');
+  backing.style.width = `${pageW * ppm}px`;
+  backing.style.height = `${pageH * ppm}px`;
+
+  // 清除並重建多排同列預覽虛線框（第 2、3 格顯示為連排對照框）
+  backing.querySelectorAll('.bt-ghost-label').forEach(g => g.remove());
+  for (let c = 1; c < cols; c++) {
+    const ghost = document.createElement('div');
+    ghost.className = 'bt-ghost-label';
+    ghost.style.left = `${(marginL + c * (labelW + gapH)) * ppm}px`;
+    ghost.style.top = `${marginT * ppm}px`;
+    ghost.style.width = `${labelW * ppm}px`;
+    ghost.style.height = `${labelH * ppm}px`;
+    ghost.style.borderRadius = `${radiusPx}px`;
+    ghost.textContent = `第 ${c + 1} 排同步套印`;
+    backing.appendChild(ghost);
+  }
+
+  const stage = $('bt-label-stage');
+  stage.style.left = `${marginL * ppm}px`;
+  stage.style.top = `${marginT * ppm}px`;
+  stage.style.width = `${labelW * ppm}px`;
+  stage.style.height = `${labelH * ppm}px`;
+  stage.style.borderRadius = `${radiusPx}px`;
+
+  const grid = $('bt-stage-grid');
+  grid.style.backgroundSize = `${ppm * 2}px ${ppm * 2}px`;
+  grid.style.borderRadius = `${radiusPx}px`;
+
+  // 原版 .btw 內嵌預覽底圖對位層
+  const refImg = $('bt-ref-backdrop');
+  const refWrap = $('tb-ref-wrap');
+  if (template.referencePreview) {
+    refWrap.classList.remove('hidden');
+    refImg.src = template.referencePreview;
+    refImg.style.opacity = String((Number($('tb-ref-opacity').value) || 42) / 100);
+    refImg.classList.toggle('hidden', !$('tb-show-ref').checked);
+  } else {
+    refWrap.classList.add('hidden');
+    refImg.classList.add('hidden');
+  }
+
+  const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
+  const mount = $('bt-objects-mount');
+  mount.innerHTML = '';
+  (template.objects || []).forEach(obj => {
+    const el = renderObjectDOM(obj, curRecord, ppm, true);
+    attachObjectInteractions(el, obj);
+    mount.appendChild(el);
+  });
+
+  renderLeftTrees();
+  renderInspector();
+  updateRecNavUI();
+  saveLocalDraft();
+}
+
+// ---------------- 左側資料來源樹與圖層樹 (Region 2) ----------------
+function renderLeftTrees() {
+  $('bt-db-source-badge').textContent = dbSourceLabel;
+  const fTree = $('bt-db-fields-tree');
+  fTree.innerHTML = dbColumns.map(col => {
+    const sample = normalizeCellValue(lookupRecordField(dbRecords[curRecIdx] || {}, col) ?? '');
+    return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布可建立欄位文字或替換條碼欄位">
+      <span>📄 <strong>${col}</strong></span>
+      <span style="color:#64748b;font-size:11px;max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
+    </li>`;
+  }).join('');
+
+  fTree.querySelectorAll('[data-drag-field]').forEach(li => {
+    li.addEventListener('dragstart', e => {
+      e.dataTransfer.setData('text/bt-field', li.dataset.dragField);
+    });
+    li.addEventListener('dblclick', () => {
+      addFieldObjectToCanvas(li.dataset.dragField, 2, 2);
+    });
+  });
+
+  const oTree = $('bt-objects-tree');
+  oTree.innerHTML = (template.objects || []).map(obj => {
+    const icon = obj.type === 'barcode' ? '║█║' : obj.type === 'rect' ? '▭' : obj.type === 'line' ? '─' : obj.type === 'image' ? '🖼' : '🔤';
+    return `<li class="bt-tree-item ${obj.id === selectedObjId ? 'selected' : ''}" data-sel-obj="${obj.id}">
+      <span>${icon} ${obj.name || obj.type}</span>
+      <span style="font-size:10.5px;color:#64748b;">(${Number(obj.x).toFixed(1)}, ${Number(obj.y).toFixed(1)})</span>
+    </li>`;
+  }).join('');
+  oTree.querySelectorAll('[data-sel-obj]').forEach(li => {
+    li.onclick = () => { selectedObjId = li.dataset.selObj; renderCanvas(); };
+    li.ondblclick = () => { selectedObjId = li.dataset.selObj; renderCanvas(); openObjectPropsModal(); };
+  });
+}
+
+function addFieldObjectToCanvas(field, xMm, yMm) {
+  pushUndo();
+  const isBc = /barcode|code|條碼/i.test(field);
+  const newObj = isBc
+    ? {
+        id: 'obj_' + Date.now(), type: 'barcode', name: `條碼 (${field})`,
+        x: xMm, y: yMm, w: 20, h: 8, rotation: 0,
+        symbology: 'Code 128', subset: 'Auto', xDots: 2, barHeightMm: 5.8,
+        humanPos: 'below', humanAlign: 'justify', humanFont: 'Microsoft JhengHei', humanPt: 5, humanBold: false, doNotPrint: false,
+        subStrings: [{ id: 'ss_' + Date.now(), type: 'db_field', field, sample: 'CY-0001', prefix: '', suffix: '' }]
+      }
+    : {
+        id: 'obj_' + Date.now(), type: 'text', name: field,
+        x: xMm, y: yMm, w: 18, h: 4, rotation: 0,
+        fontFamily: 'Microsoft JhengHei', fontPt: 7.5, bold: true, italic: false, underline: false, inverse: false,
+        widthScale: /date|效期/i.test(field) ? 69.2 : 100, align: 'left', autoFit: true, doNotPrint: false,
+        subStrings: [{ id: 'ss_' + Date.now(), type: 'db_field', field, sample: field, prefix: '', suffix: '' }]
+      };
+  template.objects.push(newObj);
+  selectedObjId = newObj.id;
+  renderCanvas();
+}
+
+// ---------------- 畫布物件拖曳、縮放、智慧吸附、單擊原地編輯、雙擊屬性 ----------------
+function attachObjectInteractions(el, obj) {
+  let clickWasAlreadySelected = false;
+
+  el.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    const handle = e.target.dataset?.handle;
+    clickWasAlreadySelected = (selectedObjId === obj.id) && !handle;
+    if (selectedObjId !== obj.id) {
+      selectedObjId = obj.id;
+      renderCanvas();
+      return;
+    }
+
+    const ppm = pxPerMm();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const origX = Number(obj.x) || 0;
+    const origY = Number(obj.y) || 0;
+    const origW = Number(obj.w) || 10;
+    const origH = Number(obj.h) || 4;
+    let moved = false;
+    let undoSaved = false;
+
+    const tip = $('bt-snap-tooltip');
+    const snapXEl = $('bt-snap-x');
+    const snapYEl = $('bt-snap-y');
+
+    const onMove = ev => {
+      const dxMm = (ev.clientX - startClientX) / ppm;
+      const dyMm = (ev.clientY - startClientY) / ppm;
+      if (Math.abs(dxMm) < 0.08 && Math.abs(dyMm) < 0.08 && !moved) return;
+      if (!undoSaved) { pushUndo(); undoSaved = true; }
+      moved = true;
+
+      if (!handle) {
+        let nx = Math.round((origX + dxMm) * 10) / 10;
+        let ny = Math.round((origY + dyMm) * 10) / 10;
+        let snappedX = null, snappedY = null;
+
+        // 智慧吸附：標籤中心與其他物件邊緣 (0.35mm 吸附半徑)
+        const labelCenterX = (Number(template.page.labelWidth) || 31) / 2;
+        if (Math.abs((nx + origW / 2) - labelCenterX) < 0.35) {
+          nx = Math.round((labelCenterX - origW / 2) * 10) / 10;
+          snappedX = labelCenterX;
+        }
+        for (const other of template.objects) {
+          if (other.id === obj.id) continue;
+          if (Math.abs(nx - other.x) < 0.35) { nx = other.x; snappedX = other.x; }
+          if (Math.abs(ny - other.y) < 0.35) { ny = other.y; snappedY = other.y; }
+        }
+        obj.x = nx;
+        obj.y = ny;
+        el.style.left = `${nx * ppm}px`;
+        el.style.top = `${ny * ppm}px`;
+
+        if (snappedX !== null) { snapXEl.style.left = `${snappedX * ppm}px`; snapXEl.classList.remove('hidden'); }
+        else snapXEl.classList.add('hidden');
+        if (snappedY !== null) { snapYEl.style.top = `${snappedY * ppm}px`; snapYEl.classList.remove('hidden'); }
+        else snapYEl.classList.add('hidden');
+      } else {
+        let nx = origX, ny = origY, nw = origW, nh = origH;
+        if (handle.includes('e')) nw = Math.max(1, Math.round((origW + dxMm) * 10) / 10);
+        if (handle.includes('s')) nh = Math.max(0.8, Math.round((origH + dyMm) * 10) / 10);
+        if (handle.includes('w')) { nw = Math.max(1, Math.round((origW - dxMm) * 10) / 10); nx = Math.round((origX + origW - nw) * 10) / 10; }
+        if (handle.includes('n')) { nh = Math.max(0.8, Math.round((origH - dyMm) * 10) / 10); ny = Math.round((origY + origH - nh) * 10) / 10; }
+        obj.x = nx; obj.y = ny; obj.w = nw; obj.h = nh;
+        if (obj.type === 'barcode') obj.barHeightMm = Math.max(1.5, Math.round((nh - 2.2) * 10) / 10);
+        el.style.left = `${nx * ppm}px`;
+        el.style.top = `${ny * ppm}px`;
+        el.style.width = `${nw * ppm}px`;
+        el.style.height = `${nh * ppm}px`;
+      }
+
+      tip.textContent = `X: ${obj.x.toFixed(1)} mm, Y: ${obj.y.toFixed(1)} mm (${obj.w.toFixed(1)}×${obj.h.toFixed(1)})`;
+      tip.style.left = `${ev.clientX + 12}px`;
+      tip.style.top = `${ev.clientY + 12}px`;
+      tip.classList.remove('hidden');
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      tip.classList.add('hidden');
+      snapXEl.classList.add('hidden');
+      snapYEl.classList.add('hidden');
+      if (moved) {
+        renderCanvas();
+      } else if (clickWasAlreadySelected && obj.type === 'text') {
+        // 原版 Allow Single Click Edit：單擊已選取文字物件可快速編輯文字/範例值
+        const ss = obj.subStrings?.[0];
+        if (ss && ss.type === 'embedded') {
+          const nv = prompt('原地修改內嵌文字內容（支援 \\n 換行）：', ss.value || '');
+          if (nv !== null) { pushUndo(); ss.value = nv.replace(/\\n/g, '\n'); renderCanvas(); }
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  // 雙擊物件開啟原版樹狀屬性視窗
+  el.addEventListener('dblclick', e => {
+    e.stopPropagation();
+    selectedObjId = obj.id;
+    openObjectPropsModal();
+  });
+
+  // 拖曳欄位直接放置於條碼或文字物件上以替換綁定欄位
+  el.addEventListener('dragover', e => e.preventDefault());
+  el.addEventListener('drop', e => {
+    const field = e.dataTransfer.getData('text/bt-field');
+    if (!field) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    obj.subStrings = [{ id: 'ss_' + Date.now(), type: 'db_field', field, sample: field, prefix: '', suffix: '' }];
+    selectedObjId = obj.id;
+    renderCanvas();
+    toast('ok', `已將「${obj.name}」綁定至欄位 [${field}]`);
+  });
+}
+
+// ---------------- 右側屬性檢查器與多子字串編輯 (Region 4) ----------------
+function getSelectedObj() {
+  return (template.objects || []).find(o => o.id === selectedObjId) || null;
+}
+
+function renderInspector() {
+  const obj = getSelectedObj();
+  $('prop-inspector-empty').classList.toggle('hidden', Boolean(obj));
+  $('prop-inspector-body').classList.toggle('hidden', !obj);
+  if (!obj) return;
+
+  $('insp-name').value = obj.name || '';
+  $('insp-x').value = obj.x ?? 0;
+  $('insp-y').value = obj.y ?? 0;
+  $('insp-w').value = obj.w ?? 10;
+  $('insp-h').value = obj.h ?? 4;
+  $('insp-rot').value = String(obj.rotation || 0);
+  $('insp-donotprint').checked = Boolean(obj.doNotPrint);
+
+  const isText = obj.type === 'text';
+  const isBc = obj.type === 'barcode';
+  $('insp-text-sec').classList.toggle('hidden', !isText);
+  $('insp-bc-sec').classList.toggle('hidden', !isBc);
+  $('insp-ds-sec').classList.toggle('hidden', !(isText || isBc));
+
+  if (isText) {
+    $('insp-font').value = obj.fontFamily || 'Microsoft JhengHei';
+    $('insp-pt').value = obj.fontPt ?? 8;
+    $('insp-wscale').value = obj.widthScale ?? 100;
+    $('insp-autofit').checked = Boolean(obj.autoFit);
+    // 同步頂部工具列
+    $('tb-font-family').value = obj.fontFamily || 'Microsoft JhengHei';
+    $('tb-font-pt').value = obj.fontPt ?? 8;
+    $('tb-width-scale').value = obj.widthScale ?? 100;
+    $('tb-bold').classList.toggle('active', Boolean(obj.bold));
+    $('tb-inverse').classList.toggle('active', Boolean(obj.inverse));
+  }
+  if (isBc) {
+    $('insp-sym').value = obj.symbology || 'Code 128';
+    $('insp-subset').value = obj.subset || 'Auto';
+    $('insp-xdots').value = obj.xDots ?? 2;
+    $('insp-bh').value = obj.barHeightMm ?? 6;
+    $('insp-hr-pos').value = obj.humanPos || 'below';
+    $('insp-hr-align').value = obj.humanAlign || 'center';
+    $('insp-hr-pt').value = obj.humanPt ?? 5;
+  }
+
+  if (isText || isBc) {
+    renderSubStringsEditor(obj, $('insp-substrings-list'));
+  }
+}
+
+function renderSubStringsEditor(obj, containerEl) {
+  if (!Array.isArray(obj.subStrings) || !obj.subStrings.length) {
+    obj.subStrings = [{ id: 'ss_' + Date.now(), type: 'embedded', value: '文字', prefix: '', suffix: '' }];
+  }
+  containerEl.innerHTML = obj.subStrings.map((ss, idx) => {
+    const fieldOpts = dbColumns.map(c => `<option value="${c}" ${ss.field === c ? 'selected' : ''}>${c}</option>`).join('');
+    const extraField = ss.field && !dbColumns.includes(ss.field) ? `<option value="${ss.field}" selected>${ss.field}</option>` : '';
+    let detailHtml = '';
+    if (ss.type === 'embedded') {
+      detailHtml = `<input type="text" data-ss-val="${idx}" class="bt-input-sm" style="width:100%;" value="${(ss.value || '').replace(/"/g, '&quot;')}" placeholder="輸入固定常數文字（如：元、全素）" />`;
+    } else if (ss.type === 'db_field') {
+      detailHtml = `
+        <div class="bt-prop-2col" style="margin-bottom:4px;">
+          <select data-ss-field="${idx}" class="bt-select-sm" style="width:100%;">${extraField}${fieldOpts}</select>
+          <input type="text" data-ss-sample="${idx}" class="bt-input-sm" style="width:100%;" value="${(ss.sample || '').replace(/"/g, '&quot;')}" placeholder="預設範例值" />
+        </div>`;
+    } else if (ss.type === 'clock') {
+      detailHtml = `
+        <div class="bt-prop-2col" style="margin-bottom:4px;">
+          <select data-ss-clkfmt="${idx}" class="bt-select-sm">
+            <option value="YYYYMMDD" ${ss.clockFormat === 'YYYYMMDD' ? 'selected' : ''}>YYYYMMDD</option>
+            <option value="YYYY/MM/DD" ${ss.clockFormat === 'YYYY/MM/DD' ? 'selected' : ''}>YYYY/MM/DD</option>
+            <option value="ROC" ${ss.clockFormat === 'ROC' ? 'selected' : ''}>民國年</option>
+          </select>
+          <input type="number" data-ss-clkoff="${idx}" class="bt-input-sm" value="${ss.offsetDays || 0}" placeholder="+保存天數" title="加上保存期限天數" />
+        </div>`;
+    } else if (ss.type === 'serial') {
+      detailHtml = `
+        <div class="bt-prop-2col" style="margin-bottom:4px;">
+          <input type="text" data-ss-serstart="${idx}" class="bt-input-sm" value="${ss.serialStart || '001'}" placeholder="起始序號" />
+          <input type="number" data-ss-serstep="${idx}" class="bt-input-sm" value="${ss.serialStep || 1}" placeholder="遞增步進" />
+        </div>`;
+    } else if (ss.type === 'named') {
+      detailHtml = `<input type="text" data-ss-named="${idx}" class="bt-input-sm" style="width:100%;margin-bottom:4px;" value="${ss.namedKey || 'product_name'}" placeholder="具名變數名稱" />`;
+    }
+
+    return `
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;padding:6px;margin-bottom:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:4px;">
+          <span style="font-size:11px;font-weight:700;color:#334155;">#${idx + 1}</span>
+          <select data-ss-type="${idx}" class="bt-select-sm" style="flex:1;">
+            <option value="db_field" ${ss.type === 'db_field' ? 'selected' : ''}>資料庫欄位</option>
+            <option value="embedded" ${ss.type === 'embedded' ? 'selected' : ''}>內嵌固定文字</option>
+            <option value="clock" ${ss.type === 'clock' ? 'selected' : ''}>時鐘 / 有效日期</option>
+            <option value="serial" ${ss.type === 'serial' ? 'selected' : ''}>序列化遞增序號</option>
+            <option value="named" ${ss.type === 'named' ? 'selected' : ''}>具名資料來源</option>
+          </select>
+          ${obj.subStrings.length > 1 ? `<button type="button" data-ss-del="${idx}" class="bt-btn" style="height:20px;padding:0 5px;color:#dc2626;">✕</button>` : ''}
+        </div>
+        ${detailHtml}
+        <div class="bt-prop-2col" style="margin-top:4px;">
+          <input type="text" data-ss-pre="${idx}" class="bt-input-sm" value="${(ss.prefix || '').replace(/"/g, '&quot;')}" placeholder="前綴 (如 $)" />
+          <input type="text" data-ss-suf="${idx}" class="bt-input-sm" value="${(ss.suffix || '').replace(/"/g, '&quot;')}" placeholder="後綴 (如 元)" />
+        </div>
+      </div>`;
+  }).join('');
+
+  containerEl.querySelectorAll('[data-ss-type]').forEach(sel => sel.onchange = () => {
+    pushUndo();
+    const ss = obj.subStrings[Number(sel.dataset.ssType)];
+    ss.type = sel.value;
+    if (ss.type === 'db_field' && !ss.field) ss.field = dbColumns[0] || 'porduct_name';
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-del]').forEach(b => b.onclick = () => {
+    pushUndo();
+    obj.subStrings.splice(Number(b.dataset.ssDel), 1);
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-val]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssVal)].value = inp.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-field]').forEach(sel => sel.onchange = () => {
+    obj.subStrings[Number(sel.dataset.ssField)].field = sel.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-sample]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssSample)].sample = inp.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-clkfmt]').forEach(sel => sel.onchange = () => {
+    obj.subStrings[Number(sel.dataset.ssClkfmt)].clockFormat = sel.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-clkoff]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssClkoff)].offsetDays = Number(inp.value) || 0;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-serstart]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssSerstart)].serialStart = inp.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-serstep]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssSerstep)].serialStep = Number(inp.value) || 1;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-named]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssNamed)].namedKey = inp.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-pre]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssPre)].prefix = inp.value;
+    renderCanvas();
+  });
+  containerEl.querySelectorAll('[data-ss-suf]').forEach(inp => inp.oninput = () => {
+    obj.subStrings[Number(inp.dataset.ssSuf)].suffix = inp.value;
+    renderCanvas();
+  });
+}
+
+// ---------------- 原版雙擊樹狀屬性對話框 (Property Page Dialog) ----------------
+let activePropTab = 'general';
+function openObjectPropsModal() {
+  const obj = getSelectedObj();
+  if (!obj) return;
+  $('obj-modal-title').textContent = `${obj.type === 'barcode' ? '條碼屬性' : '文字／物件屬性'} — ${obj.name || obj.id}`;
+  renderObjectPropTabContent();
+  $('modal-obj-props').classList.remove('hidden');
+}
+
+function renderObjectPropTabContent() {
+  const obj = getSelectedObj();
+  const box = $('obj-prop-content');
+  if (!obj || !box) return;
+  document.querySelectorAll('#obj-prop-tree button').forEach(b => b.classList.toggle('active', b.dataset.ptab === activePropTab));
+
+  if (activePropTab === 'general') {
+    box.innerHTML = `
+      <h4 style="margin:0 0 10px;color:#162847;">一般與精確毫米位置</h4>
+      <div class="bt-prop-row"><label>物件名稱</label><input id="mp-name" class="bt-input-sm" value="${obj.name || ''}" /></div>
+      <div class="bt-prop-2col" style="margin-bottom:8px;">
+        <div><label>X 座標 (mm)</label><input id="mp-x" type="number" step="0.05" class="bt-input-sm" style="width:100%;" value="${obj.x}" /></div>
+        <div><label>Y 座標 (mm)</label><input id="mp-y" type="number" step="0.05" class="bt-input-sm" style="width:100%;" value="${obj.y}" /></div>
+      </div>
+      <div class="bt-prop-2col" style="margin-bottom:8px;">
+        <div><label>寬度 (mm)</label><input id="mp-w" type="number" step="0.05" class="bt-input-sm" style="width:100%;" value="${obj.w}" /></div>
+        <div><label>高度 (mm)</label><input id="mp-h" type="number" step="0.05" class="bt-input-sm" style="width:100%;" value="${obj.h}" /></div>
+      </div>`;
+    box.querySelector('#mp-name').oninput = e => { obj.name = e.target.value; renderCanvas(); };
+    box.querySelector('#mp-x').oninput = e => { obj.x = Number(e.target.value) || 0; renderCanvas(); };
+    box.querySelector('#mp-y').oninput = e => { obj.y = Number(e.target.value) || 0; renderCanvas(); };
+    box.querySelector('#mp-w').oninput = e => { obj.w = Number(e.target.value) || 1; renderCanvas(); };
+    box.querySelector('#mp-h').oninput = e => { obj.h = Number(e.target.value) || 1; renderCanvas(); };
+  } else if (activePropTab === 'font') {
+    box.innerHTML = `
+      <h4 style="margin:0 0 10px;color:#162847;">字型與水平字寬縮放比例（Width Scale %）</h4>
+      <div class="bt-prop-row"><label>字型名稱</label>
+        <select id="mp-font" class="bt-select-sm">
+          <option value="Microsoft JhengHei" ${obj.fontFamily === 'Microsoft JhengHei' ? 'selected' : ''}>Microsoft JhengHei (微軟正黑體)</option>
+          <option value="PMingLiU" ${obj.fontFamily === 'PMingLiU' ? 'selected' : ''}>新細明體</option>
+          <option value="DFKai-SB" ${obj.fontFamily === 'DFKai-SB' ? 'selected' : ''}>標楷體</option>
+          <option value="Arial" ${obj.fontFamily === 'Arial' ? 'selected' : ''}>Arial</option>
+        </select>
+      </div>
+      <div class="bt-prop-2col" style="margin-bottom:8px;">
+        <div><label>字級大小 (pt)</label><input id="mp-pt" type="number" step="0.5" value="${obj.fontPt || 8}" class="bt-input-sm" style="width:100%;" /></div>
+        <div><label>水平字寬縮放 (%)</label><input id="mp-ws" type="number" step="0.1" value="${obj.widthScale || 100}" class="bt-input-sm" style="width:100%;" /></div>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px;">
+        <button type="button" class="bt-btn bt-btn-outline" data-ws-preset="69.2">套用原版 69.2% 窄體效期比例</button>
+        <button type="button" class="bt-btn bt-btn-outline" data-ws-preset="100">恢復 100% 標準字寬</button>
+      </div>`;
+    box.querySelector('#mp-font').onchange = e => { obj.fontFamily = e.target.value; renderCanvas(); };
+    box.querySelector('#mp-pt').oninput = e => { obj.fontPt = Number(e.target.value) || 8; renderCanvas(); };
+    box.querySelector('#mp-ws').oninput = e => { obj.widthScale = Number(e.target.value) || 100; renderCanvas(); };
+    box.querySelectorAll('[data-ws-preset]').forEach(b => b.onclick = () => {
+      obj.widthScale = Number(b.dataset.wsPreset);
+      box.querySelector('#mp-ws').value = obj.widthScale;
+      renderCanvas();
+    });
+  } else if (activePropTab === 'barcode') {
+    box.innerHTML = `
+      <h4 style="margin:0 0 10px;color:#162847;">條碼幾何與人眼可讀字元對齊</h4>
+      <div class="bt-prop-row"><label>條碼碼制</label>
+        <select id="mp-sym" class="bt-select-sm">
+          ${['Code 128','EAN-13','EAN-8','UPC-A','Code 39','ITF-14','QR Code','Data Matrix'].map(s => `<option ${obj.symbology === s ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>
+      </div>
+      <div class="bt-prop-2col" style="margin-bottom:8px;">
+        <div><label>X 維度窄條 (dots)</label><input id="mp-dots" type="number" min="1" max="20" value="${obj.xDots || 2}" class="bt-input-sm" style="width:100%;" /></div>
+        <div><label>條碼線高 (mm)</label><input id="mp-bh" type="number" step="0.2" value="${obj.barHeightMm || 6}" class="bt-input-sm" style="width:100%;" /></div>
+      </div>
+      <div class="bt-prop-row"><label>可讀碼對齊</label>
+        <select id="mp-hralign" class="bt-select-sm">
+          <option value="center" ${obj.humanAlign === 'center' ? 'selected' : ''}>置中一般字距</option>
+          <option value="justify" ${obj.humanAlign === 'justify' ? 'selected' : ''}>隨條碼寬度左右分散對齊</option>
+        </select>
+      </div>`;
+    box.querySelector('#mp-sym').onchange = e => { obj.symbology = e.target.value; renderCanvas(); };
+    box.querySelector('#mp-dots').oninput = e => { obj.xDots = Number(e.target.value) || 2; renderCanvas(); };
+    box.querySelector('#mp-bh').oninput = e => { obj.barHeightMm = Number(e.target.value) || 6; renderCanvas(); };
+    box.querySelector('#mp-hralign').onchange = e => { obj.humanAlign = e.target.value; renderCanvas(); };
+  } else {
+    box.innerHTML = `<h4 style="margin:0 0 10px;color:#162847;">多子字串串接清單（SubStrings）</h4><div id="mp-ss-mount"></div>`;
+    renderSubStringsEditor(obj, box.querySelector('#mp-ss-mount'));
+  }
+}
+
+document.querySelectorAll('#obj-prop-tree button').forEach(b => b.onclick = () => {
+  activePropTab = b.dataset.ptab;
+  renderObjectPropTabContent();
+});
+
+// ---------------- F5: Excel / CSV / 智慧核商品庫 資料庫連線精靈 ----------------
+function setActiveRecords(label, rows) {
+  dbSourceLabel = label;
+  const cleanRows = rows.filter(r => Object.values(r).some(v => String(v ?? '').trim() !== ''));
+  dbRecords = cleanRows.length ? cleanRows : [{ porduct_name: '無資料列', barcode: '0000', price: '0', valid_date: '', print: 1 }];
+  const colSet = new Set();
+  dbRecords.slice(0, 50).forEach(r => Object.keys(r).forEach(k => colSet.add(k)));
+  ['porduct_name', 'barcode', 'price', 'valid_date', 'print'].forEach(k => colSet.add(k));
+  dbColumns = [...colSet];
+  curRecIdx = 0;
+  recordSelectedSet = new Set(dbRecords.map((_, idx) => idx));
+  recordCopiesOverride = new Map();
+  renderDbPreviewTable();
+  renderCanvas();
+  if (activeView === 'preview') renderBackingPreviewView();
+}
+
+function renderDbPreviewTable() {
+  const tbl = $('db-preview-table');
+  if (!tbl) return;
+  const cols = dbColumns.slice(0, 9);
+  const head = `<thead><tr><th>#</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>`;
+  const body = `<tbody>${dbRecords.slice(0, 40).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${normalizeCellValue(lookupRecordField(r, c) ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  tbl.innerHTML = head + body;
+}
+
+function rebuildFromWorkbook() {
+  if (!activeWorkbook || !window.XLSX) return;
+  const mainSheet = $('db-sheet-select').value;
+  const joinSheet = $('db-join-sheet-select').value;
+  const ws = activeWorkbook.Sheets[mainSheet];
+  if (!ws) return;
+
+  const rawRows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: true });
+  let rows = rawRows.map(r => {
+    const out = {};
+    for (const [k, v] of Object.entries(r)) out[String(k).trim()] = normalizeCellValue(v);
+    return out;
+  });
+
+  if (joinSheet && activeWorkbook.Sheets[joinSheet]) {
+    const jRaw = window.XLSX.utils.sheet_to_json(activeWorkbook.Sheets[joinSheet], { defval: '', raw: true });
+    const joinMap = new Map();
+    jRaw.forEach(jr => {
+      const clean = {};
+      for (const [k, v] of Object.entries(jr)) clean[String(k).trim()] = normalizeCellValue(v);
+      const key = clean['no.'] || clean['no'] || clean['barcode'] || clean['id'];
+      if (key) joinMap.set(key, clean);
+    });
+    rows = rows.map(r => {
+      const key = r['no.'] || r['no'] || r['barcode'] || r['id'];
+      return key && joinMap.has(key) ? { ...joinMap.get(key), ...r } : r;
+    });
+  }
+
+  if ($('db-filter-print-gt0').checked) {
+    rows = rows.filter(r => Number(lookupRecordField(r, 'print') || 0) > 0);
+  }
+  if ($('db-filter-status-empty').checked) {
+    rows = rows.filter(r => !String(lookupRecordField(r, 'status') || '').trim());
+  }
+
+  setActiveRecords(`Excel: ${mainSheet} (${rows.length} 筆)`, rows);
+}
+
+async function handleExcelUpload(file) {
+  if (!file) return;
+  if (!window.XLSX) return toast('err', 'Excel 解析元件載入中，請稍候 1 秒再試');
+  const buf = await file.arrayBuffer();
+  activeWorkbook = window.XLSX.read(buf, { type: 'array' });
+  const names = activeWorkbook.SheetNames || [];
+  if (!names.length) return toast('err', '此檔案內沒有工作表');
+  $('db-sheet-select').innerHTML = names.map(n => `<option value="${n}">${n}</option>`).join('');
+  $('db-join-sheet-select').innerHTML = `<option value="">（不關聯其他工作表）</option>` + names.map(n => `<option value="${n}">${n}</option>`).join('');
+  $('db-xlsx-sheet-box').classList.remove('hidden');
+
+  // 若目前範本有指定工作表名稱則自動選中
+  const pref = template.dbConfig?.sheetName;
+  if (pref && names.includes(pref)) $('db-sheet-select').value = pref;
+  rebuildFromWorkbook();
+  toast('ok', `已載入 ${file.name}（共 ${names.length} 個工作表）`);
+}
+
+// ---------------- F7: 三排拼版計算、Ctrl+P 列印對話框、CSS @page 與 WebUSB 出紙 ----------------
+function getRecordCopies(rec, idx) {
+  if (recordCopiesOverride.has(idx)) return Math.max(0, Number(recordCopiesOverride.get(idx)) || 0);
+  const mode = $('pr-copies-mode')?.value || template.page.copiesMode || 'field';
+  if (mode === 'fixed') return Math.max(1, Number($('pr-copies-fixed')?.value) || 1);
+  const col = $('pr-copies-field')?.value || template.page.copiesField || 'print';
+  const raw = lookupRecordField(rec, col);
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function parseRangeIndices(rangeStr, maxLen) {
+  const s = String(rangeStr || '').trim();
+  if (!s) return null;
+  const set = new Set();
+  for (const part of s.split(',')) {
+    const t = part.trim();
+    if (!t) continue;
+    const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) {
+      const a = Math.max(1, parseInt(m[1], 10));
+      const b = Math.min(maxLen, parseInt(m[2], 10));
+      for (let i = a; i <= b; i++) set.add(i - 1);
+    } else if (/^\d+$/.test(t)) {
+      const idx = parseInt(t, 10) - 1;
+      if (idx >= 0 && idx < maxLen) set.add(idx);
+    }
+  }
+  return set;
+}
+
+/**
+ * 將選取的商品紀錄與份數拼成實體底紙列（例如 1x3 每列 3 格，支援起始貼紙格 1~3 與跨商品連續排滿）
+ */
+function buildPhysicalRows() {
+  const cols = Math.max(1, Number(template.page.cols) || 1);
+  const serialGroups = Math.max(1, Number($('pr-serial-count')?.value) || 1);
+  const continuous = $('pr-continuous-pack') ? $('pr-continuous-pack').checked : true;
+  const rangeSet = parseRangeIndices($('pr-range-input')?.value, dbRecords.length);
+
+  const cells = [];
+  // 起始貼紙格偏移（例如從第 2 格開始印，則第 1 格填 null 空白跳過）
+  const safeStart = Math.min(cols, Math.max(1, startCell));
+  for (let s = 1; s < safeStart; s++) cells.push(null);
+
+  let totalStickers = 0;
+  const jobSummaryRecords = [];
+
+  dbRecords.forEach((rec, idx) => {
+    if (rangeSet ? !rangeSet.has(idx) : !recordSelectedSet.has(idx)) return;
+    const copies = getRecordCopies(rec, idx);
+    if (copies <= 0) return;
+
+    if (!continuous && cells.length % cols !== 0) {
+      while (cells.length % cols !== 0) cells.push(null);
+    }
+    for (let sr = 0; sr < serialGroups; sr++) {
+      for (let c = 0; c < copies; c++) {
+        cells.push({ record: rec, recordIndex: idx, serialIndex: sr });
+        totalStickers++;
+      }
+    }
+    jobSummaryRecords.push({
+      name: String(lookupRecordField(rec, 'porduct_name') || '未命名').slice(0, 120),
+      barcode: String(lookupRecordField(rec, 'barcode') || '').slice(0, 80),
+      price: String(lookupRecordField(rec, 'price') || '').slice(0, 30),
+      valid_date: String(lookupRecordField(rec, 'valid_date') || '').slice(0, 30),
+      copies: copies * serialGroups
+    });
+  });
+
+  const rows = [];
+  for (let i = 0; i < cells.length; i += cols) {
+    const slice = cells.slice(i, i + cols);
+    if (slice.some(Boolean)) {
+      while (slice.length < cols) slice.push(null);
+      rows.push(slice);
+    }
+  }
+  const lastRowUsed = rows.length ? rows[rows.length - 1].reduce((acc, c, i) => (c ? i + 1 : acc), 0) : 0;
+  return { rows, totalStickers, lastRowUsed, cols, jobSummaryRecords };
+}
+
+function renderStartCellButtons(containerEl) {
+  if (!containerEl) return;
+  const cols = Math.max(1, Number(template.page.cols) || 1);
+  if (startCell > cols) startCell = 1;
+  const labels = ['(1) 左', '(2) 中', '(3) 右'];
+  containerEl.innerHTML = Array.from({ length: cols }, (_, i) => {
+    const n = i + 1;
+    const text = cols === 3 ? labels[i] : `第 ${n} 格`;
+    return `<button type="button" class="bt-start-cell-btn ${startCell === n ? 'active' : ''}" data-scell="${n}">${text}</button>`;
+  }).join('');
+  containerEl.querySelectorAll('[data-scell]').forEach(b => b.onclick = () => {
+    startCell = Number(b.dataset.scell);
+    renderStartCellButtons($('pr-start-cells'));
+    renderStartCellButtons($('preview-start-cells'));
+    updatePrintPackSummary();
+    if (activeView === 'preview') renderBackingPreviewView();
+  });
+}
+
+function updatePrintPackSummary() {
+  const { rows, totalStickers, lastRowUsed, cols } = buildPhysicalRows();
+  const el = $('pr-pack-summary');
+  if (el) {
+    el.textContent = `本次共印 ${totalStickers} 張標籤 · 消耗 ${rows.length} 排底紙（每排 ${cols} 格，最後一排停在第 ${lastRowUsed || 0} 格）`;
+  }
+}
+
+function openPrintDialog() {
+  $('pr-printer').value = `${template.printerName || 'TSC TTP-345'} (${template.dpi || 300} dpi)`;
+  $('pr-speed').value = template.page.speed || 3.0;
+  $('pr-density').value = template.page.density || 8;
+
+  const cfSel = $('pr-copies-field');
+  cfSel.innerHTML = dbColumns.map(c => `<option value="${c}">${c}</option>`).join('');
+  const preferredCol = dbColumns.find(c => /^(print|count|copies)$/i.test(c)) || dbColumns[0];
+  cfSel.value = preferredCol;
+
+  // 若所有紀錄該欄皆為 0 或無此欄，自動切換為固定張數 1 張方便立即列印
+  const anyPositiveField = dbRecords.some(r => Number(lookupRecordField(r, preferredCol)) > 0);
+  $('pr-copies-mode').value = anyPositiveField ? 'field' : 'fixed';
+  syncCopiesModeUI();
+  renderStartCellButtons($('pr-start-cells'));
+  renderPrintRecordsTable();
+  updatePrintPackSummary();
+  $('modal-print').classList.remove('hidden');
+}
+
+function syncCopiesModeUI() {
+  const isField = $('pr-copies-mode').value === 'field';
+  $('pr-copies-field-wrap').classList.toggle('hidden', !isField);
+  $('pr-copies-fixed-wrap').classList.toggle('hidden', isField);
+}
+
+function renderPrintRecordsTable() {
+  const q = ($('pr-search-rec')?.value || '').trim().toLowerCase();
+  const tb = $('pr-records-tbody');
+  if (!tb) return;
+  tb.innerHTML = dbRecords.map((rec, idx) => {
+    const name = normalizeCellValue(lookupRecordField(rec, 'porduct_name') ?? '');
+    const bc = normalizeCellValue(lookupRecordField(rec, 'barcode') ?? '');
+    const price = normalizeCellValue(lookupRecordField(rec, 'price') ?? '');
+    const vdate = normalizeCellValue(lookupRecordField(rec, 'valid_date') ?? '');
+    if (q && !name.toLowerCase().includes(q) && !bc.toLowerCase().includes(q)) return '';
+    const checked = recordSelectedSet.has(idx);
+    const copies = getRecordCopies(rec, idx);
+    return `
+      <tr>
+        <td><input type="checkbox" data-pr-chk="${idx}" ${checked ? 'checked' : ''} /></td>
+        <td>${idx + 1}</td>
+        <td><strong>${name || '—'}</strong></td>
+        <td style="font-family:monospace;">${bc || '—'}</td>
+        <td>${price ? `$${price}` : '—'}</td>
+        <td>${vdate || '—'}</td>
+        <td><input type="number" min="0" data-pr-qty="${idx}" value="${copies}" class="bt-input-sm" style="width:70px;text-align:right;" /></td>
+      </tr>`;
+  }).join('');
+
+  tb.querySelectorAll('[data-pr-chk]').forEach(chk => chk.onchange = () => {
+    const i = Number(chk.dataset.prChk);
+    if (chk.checked) recordSelectedSet.add(i); else recordSelectedSet.delete(i);
+    updatePrintPackSummary();
+  });
+  tb.querySelectorAll('[data-pr-qty]').forEach(inp => inp.oninput = () => {
+    recordCopiesOverride.set(Number(inp.dataset.prQty), Math.max(0, Number(inp.value) || 0));
+    recordSelectedSet.add(Number(inp.dataset.prQty));
+    updatePrintPackSummary();
+  });
+}
+
+// 渲染「列印預覽（1x3 底紙真實拼版）」頁籤
+function renderBackingPreviewView() {
+  renderStartCellButtons($('preview-start-cells'));
+  const { rows, totalStickers, lastRowUsed, cols } = buildPhysicalRows();
+  $('preview-summary-title').textContent = `底紙真實拼版預覽（共 ${totalStickers} 張貼紙 / ${rows.length} 排底紙）`;
+  $('preview-summary-sub').textContent = rows.length
+    ? `起始於第 ${startCell} 格，最後一排停在第 ${lastRowUsed} / ${cols} 格`
+    : '目前選取紀錄之列印張數為 0（請開啟 Ctrl+P 列印設定調整份數）';
+
+  const strip = $('bt-preview-strip');
+  strip.innerHTML = '';
+  const ppm = BASE_PX_PER_MM * 2.4;
+  const p = template.page;
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const labelW = Number(p.labelWidth) || (pageW / cols);
+  const labelH = Number(p.labelHeight) || pageH;
+  const gapH = Number(p.gapHorz) || 0;
+  const marginL = Number(p.marginLeft) || 0;
+  const marginT = Number(p.marginTop) || 0;
+  const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : 0;
+
+  rows.slice(0, 60).forEach((rowCells, rIdx) => {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'bt-preview-row';
+    rowEl.style.width = `${pageW * ppm}px`;
+    rowEl.style.height = `${pageH * ppm}px`;
+
+    rowCells.forEach((cell, cIdx) => {
+      const cellEl = document.createElement('div');
+      cellEl.style.position = 'absolute';
+      cellEl.style.left = `${(marginL + cIdx * (labelW + gapH)) * ppm}px`;
+      cellEl.style.top = `${marginT * ppm}px`;
+      cellEl.style.width = `${labelW * ppm}px`;
+      cellEl.style.height = `${labelH * ppm}px`;
+      cellEl.style.borderRadius = `${radiusPx}px`;
+
+      if (!cell) {
+        cellEl.style.border = '1px dashed #94a3b8';
+        cellEl.style.background = 'rgba(255,255,255,0.35)';
+        cellEl.style.display = 'flex';
+        cellEl.style.alignItems = 'center';
+        cellEl.style.justifyContent = 'center';
+        cellEl.style.fontSize = '10px';
+        cellEl.style.color = '#64748b';
+        cellEl.textContent = rIdx === 0 ? '（已撕除跳過）' : '（空白格）';
+      } else {
+        cellEl.style.background = '#fff';
+        cellEl.style.border = '1px solid #64748b';
+        cellEl.style.overflow = 'hidden';
+        (template.objects || []).forEach(obj => {
+          if (obj.doNotPrint) return;
+          cellEl.appendChild(renderObjectDOM(obj, cell.record, ppm, false));
+        });
+      }
+      rowEl.appendChild(cellEl);
+    });
+    strip.appendChild(rowEl);
+  });
+}
+
+// 記錄列印歷史與回寫進貨單列印狀態 (F8-02)
+async function recordPrintJob(channel, packInfo) {
+  if (!currentUser || !packInfo.totalStickers) return;
+  const now = new Date().toISOString();
+  const opName = currentUserProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0] || '系統人員';
+  try {
+    await addDoc(collection(db, 'label_print_jobs'), {
+      ...(template.id ? { templateId: template.id } : {}),
+      templateName: (template.name || '未命名範本').slice(0, 150),
+      printerName: (template.printerName || 'TSC TTP-345').slice(0, 120),
+      channel,
+      totalLabels: packInfo.totalStickers,
+      totalRows: packInfo.rows.length,
+      startCell,
+      ...(activeHandoffReceiptNo ? { batchReceiptNo: activeHandoffReceiptNo.slice(0, 60) } : {}),
+      records: packInfo.jobSummaryRecords.slice(0, 500),
+      operatorName: opName,
+      terminalId: localStorage.getItem('fycd_active_terminal') || 'POS-1',
+      createdAt: now,
+      createdBy: currentUser.uid
+    });
+
+    // 若本次是由進貨單拋轉而來，自動回寫列印狀態至 batches
+    if (activeHandoffBatchIds.length) {
+      const shortTime = fmtTime(now).slice(5);
+      const statusText = `${shortTime} 已印 ${packInfo.totalStickers} 張`;
+      await Promise.all(activeHandoffBatchIds.map(bid =>
+        updateDoc(doc(db, 'batches', bid), {
+          printStatus: statusText,
+          printedAt: now,
+          printedCount: packInfo.totalStickers
+        }).catch(() => {})
+      ));
+    }
+  } catch (err) {
+    console.warn('Record print job warning:', err);
+  }
+}
+
+// 通道 1：精確毫米 CSS @page 瀏覽器標準列印
+async function executeBrowserPrint() {
+  const pack = buildPhysicalRows();
+  if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
+
+  const p = template.page;
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const cols = pack.cols;
+  const labelW = Number(p.labelWidth) || (pageW / cols);
+  const labelH = Number(p.labelHeight) || pageH;
+  const gapH = Number(p.gapHorz) || 0;
+  const marginL = Number(p.marginLeft) || 0;
+  const marginT = Number(p.marginTop) || 0;
+  const offX = Number(p.offsetX) || 0;
+  const offY = Number(p.offsetY) || 0;
+
+  $('bt-dynamic-page-style').textContent = `@page { size: ${pageW}mm ${pageH}mm; margin: 0; }`;
+
+  const mount = $('bt-print-mount');
+  mount.innerHTML = '';
+  const ptToMm = 25.4 / 72;
+
+  pack.rows.forEach(rowCells => {
+    const rowDiv = document.createElement('div');
+    rowDiv.className = 'bt-print-page-row';
+    rowDiv.style.width = `${pageW}mm`;
+    rowDiv.style.height = `${pageH}mm`;
+
+    rowCells.forEach((cell, cIdx) => {
+      if (!cell) return;
+      const baseLeftMm = marginL + cIdx * (labelW + gapH) + offX;
+      const baseTopMm = marginT + offY;
+
+      for (const obj of (template.objects || [])) {
+        if (obj.doNotPrint) continue;
+        const val = resolveObjectValue(obj, cell.record, cell.serialIndex);
+        const wrap = document.createElement('div');
+        wrap.style.position = 'absolute';
+        wrap.style.left = `${(baseLeftMm + (Number(obj.x) || 0)).toFixed(3)}mm`;
+        wrap.style.top = `${(baseTopMm + (Number(obj.y) || 0)).toFixed(3)}mm`;
+        wrap.style.width = `${(Number(obj.w) || 10).toFixed(3)}mm`;
+        wrap.style.height = `${(Number(obj.h) || 4).toFixed(3)}mm`;
+        if (obj.rotation) wrap.style.transform = `rotate(${Number(obj.rotation)}deg)`;
+
+        if (obj.type === 'barcode') {
+          const res = renderBarcodeSVG({
+            value: val || '0000',
+            symbology: obj.symbology || 'Code 128',
+            subset: obj.subset || 'Auto',
+            xDots: obj.xDots || 2,
+            dpi: template.dpi || 300,
+            barHeightMm: obj.barHeightMm || 6,
+            humanPos: obj.humanPos || 'below',
+            humanAlign: obj.humanAlign || 'center',
+            humanFont: obj.humanFont || 'Microsoft JhengHei',
+            humanPt: obj.humanPt || 5,
+            humanBold: Boolean(obj.humanBold)
+          });
+          wrap.style.width = `${res.widthMm.toFixed(3)}mm`;
+          wrap.style.height = `${res.heightMm.toFixed(3)}mm`;
+          wrap.innerHTML = res.svg;
+        } else if (obj.type === 'rect') {
+          wrap.style.border = `${(Number(obj.strokeMm) || 0.25).toFixed(3)}mm solid #000`;
+          if (obj.filled) wrap.style.background = '#000';
+        } else if (obj.type === 'line') {
+          wrap.style.height = `${(Number(obj.strokeMm) || 0.25).toFixed(3)}mm`;
+          wrap.style.background = '#000';
+        } else if (obj.type === 'image' && obj.dataUrl) {
+          wrap.innerHTML = `<img src="${obj.dataUrl}" style="width:100%;height:100%;object-fit:contain;" />`;
+        } else {
+          const scaleX = Math.max(0.1, Math.min(2.0, (Number(obj.widthScale) || 100) / 100));
+          let fontMm = (Number(obj.fontPt) || 8) * ptToMm;
+          if (obj.autoFit && val) {
+            const longest = Math.max(...String(val).split(/\r?\n/).map(l => l.length));
+            const estMm = longest * fontMm * 0.88 * scaleX;
+            if (estMm > obj.w) fontMm = Math.max(1.2, fontMm * (obj.w / estMm));
+          }
+          const inner = document.createElement('div');
+          inner.style.fontFamily = `"${obj.fontFamily || 'Microsoft JhengHei'}", sans-serif`;
+          inner.style.fontSize = `${fontMm.toFixed(3)}mm`;
+          inner.style.fontWeight = obj.bold ? '700' : '400';
+          inner.style.fontStyle = obj.italic ? 'italic' : 'normal';
+          inner.style.textDecoration = obj.underline ? 'underline' : 'none';
+          inner.style.textAlign = obj.align || 'left';
+          inner.style.lineHeight = '1.15';
+          inner.style.whiteSpace = 'pre-line';
+          inner.style.width = `${100 / scaleX}%`;
+          inner.style.transformOrigin = 'left top';
+          inner.style.transform = `scaleX(${scaleX})`;
+          if (obj.inverse) {
+            wrap.style.background = '#000';
+            inner.style.color = '#fff';
+          } else {
+            inner.style.color = '#000';
+          }
+          inner.textContent = val;
+          wrap.appendChild(inner);
+        }
+        rowDiv.appendChild(wrap);
+      }
+    });
+    mount.appendChild(rowDiv);
+  });
+
+  $('modal-print').classList.add('hidden');
+  await recordPrintJob('css', pack);
+  setTimeout(() => window.print(), 60);
+}
+
+// 通道 2：Chrome/Edge WebUSB 300dpi TSPL2 免彈窗直印
+async function executeWebUSBPrint() {
+  const pack = buildPhysicalRows();
+  if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
+
+  template.page.speed = Number($('pr-speed').value) || 3.0;
+  template.page.density = Number($('pr-density').value) || 8;
+  try {
+    for (const rowCells of pack.rows) {
+      const payload = buildTSPL2RowPayload(template, rowCells, resolveObjectValue);
+      await sendRawBytesToUSB(payload);
+    }
+    const name = getConnectedUSBPrinterName();
+    if (name) {
+      $('bt-usb-badge').textContent = `USB: ${name}`;
+      $('bt-usb-badge').classList.remove('hidden');
+    }
+    $('modal-print').classList.add('hidden');
+    await recordPrintJob('webusb', pack);
+    toast('ok', `已透過 WebUSB 直傳 ${pack.totalStickers} 張標籤（${pack.rows.length} 排）至標籤機！`);
+  } catch (err) {
+    toast('err', 'WebUSB 直印失敗：' + (err?.message || err));
+  }
+}
+
+// ---------------- 雲端範本儲存與載入 (F1-03) ----------------
+async function saveTemplateToCloud() {
+  if (!currentUser) return toast('err', '請先於主系統完成 Google 登入');
+  template.name = ($('prop-tpl-name').value || template.name || '未命名範本').trim();
+  template.categoryMap = $('prop-tpl-cat').value || '';
+  const now = new Date().toISOString();
+  const payload = {
+    name: template.name.slice(0, 150),
+    categoryMap: (template.categoryMap || '').slice(0, 100),
+    sourceFileName: (template.sourceFileName || '').slice(0, 200),
+    printerName: (template.printerName || 'TSC TTP-345').slice(0, 120),
+    dpi: Number(template.dpi) || 300,
+    page: template.page,
+    objects: template.objects || [],
+    namedSources: template.namedSources || [],
+    formFields: template.formFields || [],
+    dbConfig: template.dbConfig || {},
+    referencePreview: (template.referencePreview || '').slice(0, 340000),
+    updatedAt: now,
+    updatedBy: currentUser.uid
+  };
+  try {
+    if (template.id) {
+      await updateDoc(doc(db, 'label_templates', template.id), payload);
+    } else {
+      const ref = await addDoc(collection(db, 'label_templates'), {
+        ...payload,
+        createdAt: now,
+        createdBy: currentUser.uid
+      });
+      template.id = ref.id;
+    }
+    saveLocalDraft();
+    renderCanvas();
+    toast('ok', `已儲存雲端範本「${template.name}」！`);
+  } catch (err) {
+    toast('err', '儲存雲端範本失敗：' + (err?.message || err));
+  }
+}
+
+function renderCloudLibraryModal() {
+  const tb = $('cloud-lib-tbody');
+  if (!tb) return;
+  if (!cloudTemplates.length) {
+    tb.innerHTML = `<tr><td colspan="6" class="text-center" style="padding:22px;color:#64748b;">尚無已儲存的雲端範本 — 請先匯入 .btw 或調整畫布後點擊「儲存雲端範本 (Ctrl+S)」慢慢累積紀錄！</td></tr>`;
+    return;
+  }
+  tb.innerHTML = cloudTemplates.map(t => `
+    <tr>
+      <td><strong>${t.name}</strong></td>
+      <td style="color:#64748b;">${t.sourceFileName || '網頁新建'}</td>
+      <td>${t.page?.pageWidth}×${t.page?.pageHeight} (${t.page?.rows || 1}×${t.page?.cols || 1})</td>
+      <td>${t.categoryMap ? `<span style="background:#e0f2fe;color:#0369a1;padding:2px 6px;border-radius:99px;">${t.categoryMap}</span>` : '—'}</td>
+      <td style="color:#64748b;">${fmtTime(t.updatedAt || t.createdAt)}</td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="bt-btn bt-btn-primary" style="height:22px;font-size:11px;" data-load-tpl="${t.id}">載入</button>
+        ${currentUserProfile?.role === 'admin' ? `<button type="button" class="bt-btn" style="height:22px;font-size:11px;color:#dc2626;" data-del-tpl="${t.id}">刪</button>` : ''}
+      </td>
+    </tr>`).join('');
+
+  tb.querySelectorAll('[data-load-tpl]').forEach(b => b.onclick = () => {
+    const found = cloudTemplates.find(x => x.id === b.dataset.loadTpl);
+    if (!found) return;
+    pushUndo();
+    template = clone(found);
+    selectedObjId = null;
+    $('modal-cloud-lib').classList.add('hidden');
+    renderCanvas();
+    toast('ok', `已載入雲端範本「${template.name}」`);
+  });
+  tb.querySelectorAll('[data-del-tpl]').forEach(b => b.onclick = async () => {
+    if (!confirm('確定要刪除此雲端範本？')) return;
+    await deleteDoc(doc(db, 'label_templates', b.dataset.delTpl));
+    toast('ok', '已刪除範本');
+  });
+}
+
+// ---------------- 重印主控台 (Reprint Console, F8-02) ----------------
+function renderReprintModal() {
+  const tb = $('reprint-tbody');
+  if (!tb) return;
+  if (!printJobs.length) {
+    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;color:#64748b;">尚無歷史列印紀錄</td></tr>`;
+    return;
+  }
+  tb.innerHTML = printJobs.map(j => `
+    <tr>
+      <td>${fmtTime(j.createdAt)}</td>
+      <td>${j.operatorName || '—'}</td>
+      <td><strong>${j.templateName}</strong></td>
+      <td>${j.channel === 'webusb' ? '⚡ WebUSB' : '🖨 驅動列印'} · ${j.printerName || ''}</td>
+      <td><strong>${j.totalLabels} 張</strong> (${j.totalRows || 1} 排)</td>
+      <td>${j.batchReceiptNo || '—'}</td>
+      <td><button type="button" class="bt-btn bt-btn-outline" style="height:22px;font-size:11px;" data-reprint-job="${j.id}">原樣重印</button></td>
+    </tr>`).join('');
+
+  tb.querySelectorAll('[data-reprint-job]').forEach(b => b.onclick = () => {
+    const job = printJobs.find(x => x.id === b.dataset.reprintJob);
+    if (!job) return;
+    if (job.templateId) {
+      const tpl = cloudTemplates.find(t => t.id === job.templateId);
+      if (tpl) template = clone(tpl);
+    }
+    const rows = (job.records || []).map(r => ({
+      porduct_name: r.name,
+      barcode: r.barcode,
+      price: r.price,
+      valid_date: r.valid_date,
+      print: r.copies
+    }));
+    setActiveRecords(`重印批次 (${fmtTime(job.createdAt)})`, rows);
+    $('modal-reprint').classList.add('hidden');
+    openPrintDialog();
+  });
+}
+
+// ---------------- F6: 資料輸入表 (Data Entry Form) ----------------
+function renderDataEntryForm() {
+  const wrap = $('bt-prompt-fields');
+  if (!wrap) return;
+  const cur = dbRecords[curRecIdx] || {};
+  const fields = [
+    { key: 'porduct_name', label: '商品名稱 (支援多行)', value: lookupRecordField(cur, 'porduct_name') || '' },
+    { key: 'barcode', label: '商品條碼 (Code 128 / EAN)', value: lookupRecordField(cur, 'barcode') || '' },
+    { key: 'price', label: '售價 (NT$)', value: lookupRecordField(cur, 'price') || '' },
+    { key: 'valid_date', label: '有效日期 (如 20261231)', value: lookupRecordField(cur, 'valid_date') || '' },
+    { key: 'veget', label: '素別 / 規格備註', value: lookupRecordField(cur, 'veget') || '' },
+    { key: 'print', label: '列印張數', value: lookupRecordField(cur, 'print') || 3 }
+  ];
+  wrap.innerHTML = fields.map(f => `
+    <div style="margin-bottom:10px;">
+      <label style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">${f.label}</label>
+      <input type="text" data-prompt-key="${f.key}" value="${String(f.value).replace(/"/g, '&quot;')}" class="bt-input-sm" style="width:100%;height:32px;font-size:13px;" />
+    </div>`).join('');
+}
+
+$('bt-prompt-form').onsubmit = e => {
+  e.preventDefault();
+  const rec = {};
+  document.querySelectorAll('[data-prompt-key]').forEach(inp => {
+    rec[inp.dataset.promptKey] = inp.value.trim();
+  });
+  rec.print = Math.max(1, Number(rec.print) || 1);
+  setActiveRecords('現場資料輸入表 (1 筆)', [rec]);
+  openPrintDialog();
+};
+
+// ---------------- F1-01: 匯入 .btw 處理流程 ----------------
+async function handleBtwFileImport(file) {
+  if (!file) return;
+  try {
+    const { template: imported, report } = await parseBtwFile(file);
+    pushUndo();
+    template = imported;
+    selectedObjId = null;
+    if (imported.dbConfig?.detectedFields?.length) {
+      const merged = new Set([...dbColumns, ...imported.dbConfig.detectedFields]);
+      dbColumns = [...merged];
+    }
+    renderCanvas();
+    const detail = report.type === 'btw'
+      ? `已解包 ${report.fileName}（印表機：${report.detectedPrinter}、內嵌預覽：${report.previewPixelSize}、擷取欄位：${report.detectedFields.join(', ') || '自動對應'}）。可對照畫布上的原版底圖微調後按 Ctrl+S 儲存至雲端範本庫！`
+      : `已載入 JSON 範本「${template.name}」`;
+    toast('ok', detail);
+  } catch (err) {
+    toast('err', '解析 .btw 檔案失敗：' + (err?.message || err));
+  }
+}
+
+// ---------------- F8-01: 接收來自進銷存「產品總表 / 進貨入庫單」之一鍵拋轉套印 ----------------
+function consumeInboundHandoffIfPresent() {
+  try {
+    const raw = localStorage.getItem(HANDOFF_KEY);
+    if (!raw) return;
+    localStorage.removeItem(HANDOFF_KEY);
+    const payload = JSON.parse(raw);
+    if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+
+    activeHandoffBatchIds = Array.isArray(payload.batchIds) ? payload.batchIds : [];
+    activeHandoffReceiptNo = payload.receiptNo || '';
+
+    const rows = payload.items.map(it => ({
+      porduct_name: it.name || '',
+      product_name: it.name || '',
+      barcode: it.barcode || '',
+      price: normalizeCellValue(it.price ?? ''),
+      valid_date: it.validDate || '',
+      unit: it.unit || '',
+      veget: it.veget || '',
+      category: it.category || '',
+      count: Number(it.qty) || 1,
+      print: Number(it.print ?? it.qty) || 1
+    }));
+    setActiveRecords(payload.title || `進銷存拋轉 (${rows.length} 筆)`, rows);
+
+    // 若雲端範本庫已有綁定該商品分類的範本，自動掛載！
+    const firstCat = payload.items[0]?.category;
+    if (firstCat && cloudTemplates.length) {
+      const matched = cloudTemplates.find(t => t.categoryMap === firstCat);
+      if (matched) {
+        template = clone(matched);
+        renderCanvas();
+        toast('ok', `已依分類「${firstCat}」自動掛載雲端範本「${matched.name}」`);
+      }
+    }
+    setTimeout(() => openPrintDialog(), 180);
+  } catch {}
+}
+
+// ---------------- 事件綁定與快捷鍵 ----------------
+function updateRecNavUI() {
+  $('rec-cur-input').value = curRecIdx + 1;
+  $('rec-total-label').textContent = String(dbRecords.length);
+}
+
+$('rec-first').onclick = () => { curRecIdx = 0; renderCanvas(); };
+$('rec-prev').onclick = () => { curRecIdx = Math.max(0, curRecIdx - 1); renderCanvas(); };
+$('rec-next').onclick = () => { curRecIdx = Math.min(dbRecords.length - 1, curRecIdx + 1); renderCanvas(); };
+$('rec-last').onclick = () => { curRecIdx = Math.max(0, dbRecords.length - 1); renderCanvas(); };
+$('rec-cur-input').onchange = e => {
+  const n = Math.min(dbRecords.length, Math.max(1, parseInt(e.target.value, 10) || 1));
+  curRecIdx = n - 1;
+  renderCanvas();
+};
+
+// 底部三大檢視頁籤切換
+document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
+  activeView = btn.dataset.btView;
+  document.querySelectorAll('[data-bt-view]').forEach(b => b.classList.toggle('active', b === btn));
+  $('view-design').classList.toggle('hidden', activeView !== 'design');
+  $('view-form').classList.toggle('hidden', activeView !== 'form');
+  $('view-preview').classList.toggle('hidden', activeView !== 'preview');
+  if (activeView === 'form') renderDataEntryForm();
+  if (activeView === 'preview') renderBackingPreviewView();
+});
+
+// 工具箱新增物件
+document.querySelectorAll('[data-add-obj]').forEach(card => card.onclick = () => {
+  const t = card.dataset.addObj;
+  if (t === 'image') { $('img-file-input').click(); return; }
+  pushUndo();
+  let obj;
+  if (t === 'barcode') {
+    obj = {
+      id: 'obj_' + Date.now(), type: 'barcode', name: '新增條碼',
+      x: 2, y: 4, w: 20, h: 8, rotation: 0,
+      symbology: 'Code 128', subset: 'Auto', xDots: 2, barHeightMm: 5.8,
+      humanPos: 'below', humanAlign: 'justify', humanFont: 'Microsoft JhengHei', humanPt: 5, humanBold: false, doNotPrint: false,
+      subStrings: [{ id: 'ss_' + Date.now(), type: 'db_field', field: 'barcode', sample: 'CY-0001', prefix: '', suffix: '' }]
+    };
+  } else if (t === 'rect') {
+    obj = { id: 'obj_' + Date.now(), type: 'rect', name: '矩形框', x: 1, y: 1, w: 15, h: 8, strokeMm: 0.3, radiusMm: 0.8, filled: false };
+  } else if (t === 'line') {
+    obj = { id: 'obj_' + Date.now(), type: 'line', name: '分隔線', x: 1, y: 7, w: 24, h: 0.3, strokeMm: 0.3 };
+  } else {
+    obj = {
+      id: 'obj_' + Date.now(), type: 'text', name: '新增文字',
+      x: 2, y: 2, w: 18, h: 4, rotation: 0,
+      fontFamily: 'Microsoft JhengHei', fontPt: 8, bold: true, italic: false, underline: false, inverse: false,
+      widthScale: 100, align: 'left', autoFit: true, doNotPrint: false,
+      subStrings: [{ id: 'ss_' + Date.now(), type: 'embedded', value: '雙擊編輯文字', prefix: '', suffix: '' }]
+    };
+  }
+  template.objects.push(obj);
+  selectedObjId = obj.id;
+  renderCanvas();
+});
+
+$('img-file-input').onchange = e => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pushUndo();
+    const obj = { id: 'obj_' + Date.now(), type: 'image', name: f.name, x: 2, y: 2, w: 10, h: 10, dataUrl: reader.result };
+    template.objects.push(obj);
+    selectedObjId = obj.id;
+    renderCanvas();
+  };
+  reader.readAsDataURL(f);
+  e.target.value = '';
+};
+
+// 畫布拖放欄位與點擊空白取消選取／雙擊空白開啟頁面設定
+$('view-design').addEventListener('pointerdown', e => {
+  if (e.target === $('view-design') || e.target === $('bt-stock-backing') || e.target === $('bt-label-stage')) {
+    selectedObjId = null;
+    renderCanvas();
+  }
+});
+$('view-design').addEventListener('dblclick', e => {
+  if (e.target === $('view-design') || e.target === $('bt-stock-backing') || e.target === $('bt-label-stage')) {
+    openPageSetupModal();
+  }
+});
+$('bt-label-stage').addEventListener('dragover', e => e.preventDefault());
+$('bt-label-stage').addEventListener('drop', e => {
+  const field = e.dataTransfer.getData('text/bt-field');
+  if (!field) return;
+  e.preventDefault();
+  const rect = $('bt-label-stage').getBoundingClientRect();
+  const ppm = pxPerMm();
+  const xMm = Math.max(0, Math.round(((e.clientX - rect.left) / ppm) * 10) / 10);
+  const yMm = Math.max(0, Math.round(((e.clientY - rect.top) / ppm) * 10) / 10);
+  addFieldObjectToCanvas(field, xMm, yMm);
+});
+
+// 全畫面拖放 .btw 或 .xlsx
+$('bt-drop-zone').addEventListener('dragover', e => e.preventDefault());
+$('bt-drop-zone').addEventListener('drop', e => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.btw') || lower.endsWith('.json')) handleBtwFileImport(file);
+  else if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) handleExcelUpload(file);
+});
+
+// 右側面板即時更新綁定
+$('prop-tpl-name').oninput = e => { template.name = e.target.value; $('bt-doc-title-badge').textContent = template.name || '未命名'; saveLocalDraft(); };
+$('prop-tpl-cat').onchange = e => { template.categoryMap = e.target.value; saveLocalDraft(); };
+$('insp-name').oninput = e => { const o = getSelectedObj(); if (o) { o.name = e.target.value; renderLeftTrees(); } };
+$('insp-x').oninput = e => { const o = getSelectedObj(); if (o) { o.x = Number(e.target.value) || 0; renderCanvas(); } };
+$('insp-y').oninput = e => { const o = getSelectedObj(); if (o) { o.y = Number(e.target.value) || 0; renderCanvas(); } };
+$('insp-w').oninput = e => { const o = getSelectedObj(); if (o) { o.w = Math.max(0.5, Number(e.target.value) || 1); renderCanvas(); } };
+$('insp-h').oninput = e => { const o = getSelectedObj(); if (o) { o.h = Math.max(0.5, Number(e.target.value) || 1); renderCanvas(); } };
+$('insp-rot').onchange = e => { const o = getSelectedObj(); if (o) { pushUndo(); o.rotation = Number(e.target.value) || 0; renderCanvas(); } };
+$('insp-donotprint').onchange = e => { const o = getSelectedObj(); if (o) { o.doNotPrint = e.target.checked; renderCanvas(); } };
+$('insp-font').onchange = e => { const o = getSelectedObj(); if (o) { pushUndo(); o.fontFamily = e.target.value; renderCanvas(); } };
+$('insp-pt').oninput = e => { const o = getSelectedObj(); if (o) { o.fontPt = Number(e.target.value) || 8; renderCanvas(); } };
+$('insp-wscale').oninput = e => { const o = getSelectedObj(); if (o) { o.widthScale = Number(e.target.value) || 100; renderCanvas(); } };
+$('insp-autofit').onchange = e => { const o = getSelectedObj(); if (o) { o.autoFit = e.target.checked; renderCanvas(); } };
+$('insp-sym').onchange = e => { const o = getSelectedObj(); if (o) { pushUndo(); o.symbology = e.target.value; renderCanvas(); } };
+$('insp-subset').onchange = e => { const o = getSelectedObj(); if (o) { o.subset = e.target.value; renderCanvas(); } };
+$('insp-xdots').oninput = e => { const o = getSelectedObj(); if (o) { o.xDots = Math.max(1, Number(e.target.value) || 2); renderCanvas(); } };
+$('insp-bh').oninput = e => { const o = getSelectedObj(); if (o) { o.barHeightMm = Math.max(1.5, Number(e.target.value) || 6); renderCanvas(); } };
+$('insp-hr-pos').onchange = e => { const o = getSelectedObj(); if (o) { o.humanPos = e.target.value; renderCanvas(); } };
+$('insp-hr-align').onchange = e => { const o = getSelectedObj(); if (o) { o.humanAlign = e.target.value; renderCanvas(); } };
+$('insp-hr-pt').oninput = e => { const o = getSelectedObj(); if (o) { o.humanPt = Number(e.target.value) || 5; renderCanvas(); } };
+$('btn-add-substring').onclick = () => {
+  const o = getSelectedObj();
+  if (!o) return;
+  pushUndo();
+  o.subStrings = o.subStrings || [];
+  o.subStrings.push({ id: 'ss_' + Date.now(), type: 'embedded', value: '元', prefix: '', suffix: '' });
+  renderCanvas();
+};
+
+// 頂部工具列文字快捷操作
+$('tb-font-family').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'text') { pushUndo(); o.fontFamily = e.target.value; renderCanvas(); } };
+$('tb-font-pt').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.fontPt = Number(e.target.value) || 8; renderCanvas(); } };
+$('tb-width-scale').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.widthScale = Number(e.target.value) || 100; renderCanvas(); } };
+$('tb-bold').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { pushUndo(); o.bold = !o.bold; renderCanvas(); } };
+$('tb-inverse').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { pushUndo(); o.inverse = !o.inverse; renderCanvas(); } };
+$('tb-align-left').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'left'; renderCanvas(); } };
+$('tb-align-center').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'center'; renderCanvas(); } };
+$('tb-align-right').onclick = () => { const o = getSelectedObj(); if (o && o.type === 'text') { o.align = 'right'; renderCanvas(); } };
+$('tb-zoom').onchange = e => { zoomFactor = Number(e.target.value) || 3; renderCanvas(); };
+$('tb-show-ref').onchange = renderCanvas;
+$('tb-ref-opacity').oninput = renderCanvas;
+
+// 刪除、復原、重做
+function deleteSelectedObject() {
+  if (!selectedObjId) return;
+  pushUndo();
+  template.objects = (template.objects || []).filter(o => o.id !== selectedObjId);
+  selectedObjId = null;
+  renderCanvas();
+}
+$('btn-del-obj').onclick = deleteSelectedObject;
+$('tb-undo').onclick = () => {
+  if (!undoStack.length) return;
+  redoStack.push(clone(template));
+  template = undoStack.pop();
+  renderCanvas();
+};
+$('tb-redo').onclick = () => {
+  if (!redoStack.length) return;
+  undoStack.push(clone(template));
+  template = redoStack.pop();
+  renderCanvas();
+};
+
+// 頁面設定對話框 (F2)
+function openPageSetupModal() {
+  const p = template.page;
+  $('ps-printer').value = template.printerName || 'TSC TTP-345';
+  $('ps-dpi').value = String(template.dpi || 300);
+  $('ps-pw').value = p.pageWidth;
+  $('ps-ph').value = p.pageHeight;
+  $('ps-rows').value = p.rows || 1;
+  $('ps-cols').value = p.cols || 1;
+  $('ps-lw').value = p.labelWidth;
+  $('ps-lh').value = p.labelHeight;
+  $('ps-gaph').value = p.gapHorz ?? 0;
+  $('ps-gapv').value = p.gapVert ?? 3;
+  $('ps-ml').value = p.marginLeft ?? 0;
+  $('ps-mt').value = p.marginTop ?? 0;
+  $('ps-offx').value = p.offsetX ?? 0;
+  $('ps-offy').value = p.offsetY ?? 0;
+  $('ps-prompt-start').checked = p.promptStartCell !== false;
+  $('modal-page-setup').classList.remove('hidden');
+}
+
+document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () => {
+  const k = btn.dataset.psPreset;
+  if (k === '99x15_1x3') {
+    $('ps-pw').value = 99.0; $('ps-ph').value = 15.0; $('ps-rows').value = 1; $('ps-cols').value = 3;
+    $('ps-lw').value = 30.6; $('ps-lh').value = 15.0; $('ps-gaph').value = 3.6; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  } else if (k === '100x15_1x3') {
+    $('ps-pw').value = 100.0; $('ps-ph').value = 15.0; $('ps-rows').value = 1; $('ps-cols').value = 3;
+    $('ps-lw').value = 31.6; $('ps-lh').value = 15.0; $('ps-gaph').value = 2.5; $('ps-gapv').value = 3.0; $('ps-ml').value = 0.1; $('ps-mt').value = 0;
+  } else if (k === '71.3x50_1x1') {
+    $('ps-pw').value = 71.3; $('ps-ph').value = 50.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 71.3; $('ps-lh').value = 50.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  } else if (k === '40x30_1x1') {
+    $('ps-pw').value = 40.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 40.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  } else if (k === '50x30_1x1') {
+    $('ps-pw').value = 50.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 50.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  }
+});
+
+$('btn-apply-page-setup').onclick = () => {
+  pushUndo();
+  template.printerName = $('ps-printer').value.trim() || 'TSC TTP-345';
+  template.dpi = Number($('ps-dpi').value) || 300;
+  const p = template.page;
+  p.pageWidth = Number($('ps-pw').value) || 99;
+  p.pageHeight = Number($('ps-ph').value) || 15;
+  p.rows = Math.max(1, Number($('ps-rows').value) || 1);
+  p.cols = Math.max(1, Number($('ps-cols').value) || 1);
+  p.labelWidth = Number($('ps-lw').value) || (p.pageWidth / p.cols);
+  p.labelHeight = Number($('ps-lh').value) || p.pageHeight;
+  p.gapHorz = Number($('ps-gaph').value) || 0;
+  p.gapVert = Number($('ps-gapv').value) ?? 3;
+  p.marginLeft = Number($('ps-ml').value) || 0;
+  p.marginTop = Number($('ps-mt').value) || 0;
+  p.offsetX = Number($('ps-offx').value) || 0;
+  p.offsetY = Number($('ps-offy').value) || 0;
+  p.promptStartCell = $('ps-prompt-start').checked;
+  $('modal-page-setup').classList.add('hidden');
+  renderCanvas();
+};
+
+// 選單與按鈕綁定
+$('menu-new-wiz').onclick = () => {
+  if (!confirm('要建立新的空白標籤範本嗎？（未儲存的變更可按 Ctrl+Z 復原）')) return;
+  pushUndo();
+  template = createStarterTemplate();
+  selectedObjId = null;
+  renderCanvas();
+  openPageSetupModal();
+};
+$('menu-open-btw').onclick = () => $('btw-file-input').click();
+$('tb-open-btw').onclick = () => $('btw-file-input').click();
+$('lib-import-btw-btn').onclick = () => $('btw-file-input').click();
+$('btw-file-input').onchange = e => { handleBtwFileImport(e.target.files?.[0]); e.target.value = ''; };
+
+$('menu-save-cloud').onclick = saveTemplateToCloud;
+$('tb-save-cloud').onclick = saveTemplateToCloud;
+$('menu-cloud-lib').onclick = () => { renderCloudLibraryModal(); $('modal-cloud-lib').classList.remove('hidden'); };
+$('menu-export-json').onclick = () => {
+  const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${template.name || 'label-template'}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('menu-page-setup').onclick = openPageSetupModal;
+$('tb-page-setup').onclick = openPageSetupModal;
+$('menu-db-setup').onclick = () => { renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); };
+$('tb-db-setup').onclick = () => { renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); };
+$('btn-open-records-modal').onclick = openPrintDialog;
+$('tb-print-dlg').onclick = openPrintDialog;
+$('btn-open-prop-modal').onclick = openObjectPropsModal;
+$('menu-reprint').onclick = () => { renderReprintModal(); $('modal-reprint').classList.remove('hidden'); };
+
+$('menu-connect-usb').onclick = async () => {
+  try {
+    const name = await connectWebUSBPrinter();
+    $('bt-usb-badge').textContent = `USB: ${name}`;
+    $('bt-usb-badge').classList.remove('hidden');
+    toast('ok', `已成功連線 USB 標籤機：${name}`);
+  } catch (err) {
+    toast('err', err?.message || String(err));
+  }
+};
+
+// 資料庫精靈按鈕
+$('db-pick-xlsx-btn').onclick = () => $('xlsx-file-input').click();
+$('xlsx-file-input').onchange = e => { handleExcelUpload(e.target.files?.[0]); e.target.value = ''; };
+$('db-sheet-select').onchange = rebuildFromWorkbook;
+$('db-join-sheet-select').onchange = rebuildFromWorkbook;
+$('db-filter-print-gt0').onchange = rebuildFromWorkbook;
+$('db-filter-status-empty').onchange = rebuildFromWorkbook;
+
+function loadSystemProductsAsRecords() {
+  if (!sysProducts.length) return toast('err', '目前雲端商品庫尚無資料（請確認已登入）');
+  const rows = sysProducts.map(p => ({
+    porduct_name: p.name || '',
+    product_name: p.name || '',
+    barcode: p.barcode || '',
+    price: normalizeCellValue(p.price ?? ''),
+    valid_date: '',
+    category: p.category || '',
+    supplier: p.supplier || '',
+    print: 1
+  }));
+  setActiveRecords(`智慧核產品總表 (${rows.length} 筆)`, rows);
+  toast('ok', `已連線智慧核產品總表，共 ${rows.length} 項商品`);
+}
+$('db-connect-products-btn').onclick = loadSystemProductsAsRecords;
+$('btn-load-sys-products').onclick = loadSystemProductsAsRecords;
+
+$('db-connect-batches-btn').onclick = () => {
+  const validBatches = sysBatches.filter(b => !b.isVoid);
+  if (!validBatches.length) return toast('err', '目前尚無進貨入庫紀錄');
+  const rows = validBatches.slice(0, 100).map(b => {
+    const prod = sysProducts.find(p => p.id === b.productId);
+    return {
+      porduct_name: b.productName || '',
+      barcode: prod?.barcode || '',
+      price: normalizeCellValue(prod?.price ?? ''),
+      valid_date: '',
+      supplier: b.supplier || '',
+      receiptNo: b.receiptNo || '',
+      status: b.printStatus || '',
+      print: Math.max(1, Number(b.qty) || 1)
+    };
+  });
+  setActiveRecords(`最近進貨明細 (${rows.length} 筆)`, rows);
+  toast('ok', `已載入最近 ${rows.length} 筆進貨入庫明細`);
+};
+
+// 列印對話框互動
+$('pr-copies-mode').onchange = () => { syncCopiesModeUI(); renderPrintRecordsTable(); updatePrintPackSummary(); };
+$('pr-copies-field').onchange = () => { renderPrintRecordsTable(); updatePrintPackSummary(); };
+$('pr-copies-fixed').oninput = () => { renderPrintRecordsTable(); updatePrintPackSummary(); };
+$('pr-serial-count').oninput = updatePrintPackSummary;
+$('pr-range-input').oninput = updatePrintPackSummary;
+$('pr-search-rec').oninput = renderPrintRecordsTable;
+$('pr-continuous-pack').onchange = updatePrintPackSummary;
+$('pr-check-all').onchange = e => {
+  if (e.target.checked) dbRecords.forEach((_, i) => recordSelectedSet.add(i));
+  else recordSelectedSet.clear();
+  renderPrintRecordsTable();
+  updatePrintPackSummary();
+};
+$('pr-round-3x-btn').onclick = () => {
+  dbRecords.forEach((rec, i) => {
+    if (!recordSelectedSet.has(i)) return;
+    const c = getRecordCopies(rec, i);
+    if (c > 0) recordCopiesOverride.set(i, Math.ceil(c / 3) * 3);
+  });
+  renderPrintRecordsTable();
+  updatePrintPackSummary();
+};
+
+$('btn-pr-preview').onclick = () => {
+  $('modal-print').classList.add('hidden');
+  document.querySelector('[data-bt-view="preview"]').click();
+};
+$('preview-print-now-btn').onclick = openPrintDialog;
+$('btn-pr-browser').onclick = executeBrowserPrint;
+$('btn-pr-webusb').onclick = executeWebUSBPrint;
+$('btn-pr-download-tspl').onclick = () => {
+  const pack = buildPhysicalRows();
+  if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的商品');
+  const txt = generateReadableTSPL2(template, pack.rows, resolveObjectValue);
+  const blob = new Blob([txt], { type: 'text/plain;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${template.name || 'labels'}_${getTaipeiDateISO()}.prn`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+// 關閉對話框與原版鍵盤快捷鍵 (Ctrl+O / Ctrl+S / Ctrl+D / Ctrl+P / Ctrl+Z / 方向鍵 0.1mm 微調)
+document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => {
+  $(b.dataset.closeModal)?.classList.add('hidden');
+});
+
+window.addEventListener('keydown', e => {
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btw-file-input').click(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveTemplateToCloud(); return; }
+  if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); return; }
+  if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); openPrintDialog(); return; }
+  if (mod && !inInput && e.key.toLowerCase() === 'z') { e.preventDefault(); $('tb-undo').click(); return; }
+  if (mod && !inInput && e.key.toLowerCase() === 'y') { e.preventDefault(); $('tb-redo').click(); return; }
+
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.bt-modal-backdrop').forEach(m => m.classList.add('hidden'));
+    return;
+  }
+  if (!inInput && (e.key === 'Delete' || e.key === 'Backspace') && selectedObjId) {
+    e.preventDefault();
+    deleteSelectedObject();
+    return;
+  }
+  if (!inInput && selectedObjId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+    const o = getSelectedObj();
+    if (!o) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 1.0 : 0.1;
+    if (e.key === 'ArrowLeft') o.x = Math.round((o.x - step) * 100) / 100;
+    if (e.key === 'ArrowRight') o.x = Math.round((o.x + step) * 100) / 100;
+    if (e.key === 'ArrowUp') o.y = Math.round((o.y - step) * 100) / 100;
+    if (e.key === 'ArrowDown') o.y = Math.round((o.y + step) * 100) / 100;
+    renderCanvas();
+  }
+});
+
+// ---------------- 初始化：還原上次草稿 + Firebase 登入與雲端即時同步 ----------------
+try {
+  const cached = localStorage.getItem(LAST_TPL_CACHE_KEY);
+  if (cached) {
+    const parsed = JSON.parse(cached);
+    if (parsed && parsed.page && Array.isArray(parsed.objects)) template = parsed;
+  }
+} catch {}
+renderCanvas();
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  if (!user) {
+    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">尚未登入（點此回首頁登入以同步雲端範本與商品）</a>`;
+    return;
+  }
+  const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
+  try {
+    const uSnap = await getDoc(doc(db, 'users', user.uid));
+    currentUserProfile = uSnap.exists() ? uSnap.data() : { role: isBoot ? 'admin' : 'staff' };
+    if (isBoot) currentUserProfile.role = 'admin';
+  } catch {
+    currentUserProfile = { role: isBoot ? 'admin' : 'staff' };
+  }
+  $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${currentUserProfile.role})`;
+
+  onSnapshot(collection(db, 'products'), snap => {
+    sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // 支援 URL ?productId=xxx 單品快速開啟
+    const params = new URLSearchParams(window.location.search);
+    const pid = params.get('productId');
+    if (pid) {
+      const p = sysProducts.find(x => x.id === pid);
+      if (p) {
+        window.history.replaceState({}, '', window.location.pathname);
+        setActiveRecords(`單品套印：${p.name}`, [{
+          porduct_name: p.name, product_name: p.name, barcode: p.barcode || '', price: normalizeCellValue(p.price), valid_date: '', category: p.category || '', print: 3
+        }]);
+        const matched = cloudTemplates.find(t => t.categoryMap && t.categoryMap === p.category);
+        if (matched) { template = clone(matched); renderCanvas(); }
+        openPrintDialog();
+      }
+    }
+  });
+
+  onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
+    sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }, () => {});
+
+  onSnapshot(collection(db, 'label_templates'), snap => {
+    cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    // 若本機還是預設空白範本且雲端已有儲存的範本，自動載入最近一筆雲端範本
+    if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
+      template = clone(cloudTemplates[0]);
+      renderCanvas();
+    }
+    consumeInboundHandoffIfPresent();
+  }, () => { consumeInboundHandoffIfPresent(); });
+
+  onSnapshot(query(collection(db, 'label_print_jobs'), orderBy('createdAt', 'desc')), snap => {
+    printJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }, () => {});
+});

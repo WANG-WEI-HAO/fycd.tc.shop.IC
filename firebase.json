@@ -46,6 +46,10 @@
     ],
     "rewrites": [
       {
+        "source": "/labels{,/**}",
+        "destination": "/labels.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
