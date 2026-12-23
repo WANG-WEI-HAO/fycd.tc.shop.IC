@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.12.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.13.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.12.0</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.13.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -46,39 +46,30 @@
         </div>
       </div>
 
-      <!-- 主功能表列 -->
-      <div class="bt-menubar">
-        <button type="button" class="bt-menu-item" id="menu-new-wiz" title="建立全新空白標籤檔案並選擇紙張規格 (Alt+N)">📄 開新空白檔<span class="bt-kbd-hint"> (Alt+N)</span></button>
-        <button type="button" class="bt-menu-item" id="menu-clear-canvas" title="清空目前標籤上的所有元件與底圖，保留紙張尺寸（可復原）">🧹 清空畫布</button>
-        <button type="button" class="bt-menu-item" id="menu-open-btw">匯入 .btw<span class="bt-kbd-hint"> (Ctrl+O)</span></button>
-        <button type="button" class="bt-menu-item" id="menu-cloud-lib">雲端範本庫</button>
-        <button type="button" class="bt-menu-item" id="menu-save-cloud">儲存雲端範本<span class="bt-kbd-hint"> (Ctrl+S)</span></button>
-        <button type="button" class="bt-menu-item" id="menu-export-json">匯出 JSON</button>
-        <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-menu-item" id="menu-page-setup">頁面設定</button>
-        <button type="button" class="bt-menu-item" id="menu-db-setup">資料庫設定<span class="bt-kbd-hint"> (Ctrl+D)</span></button>
-        <button type="button" class="bt-menu-item" id="menu-reprint">歷史與重印</button>
-        <button type="button" class="bt-menu-item" id="menu-connect-usb">連接 USB 標籤機</button>
-        <button type="button" class="bt-menu-item" id="menu-toggle-relay-host" title="將本機設為店內無線列印主機，手機／其他 POS 可透過 Wi-Fi 遠端傳送至此標籤機自動出紙">📡 店內列印主機：關</button>
-      </div>
-
-      <!-- 標準快捷工具列（開新空白/清空/匯入/儲存/字型/字級/字寬%/對齊/列印） -->
+      <!-- 整併後單一快捷工具列（無重複按鈕：檔案 / 版面與 A4·A5 放大 / 列印 / 更多工具 / 縮放與格式） -->
       <div class="bt-toolbar">
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-new-blank" title="開新空白標籤頁並選擇尺寸 (Alt+N)">📄 開新空白</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-new-blank" title="開新空白標籤或 A4/A5 頁面 (Alt+N)">📄 開新空白</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-clear-canvas" title="清空目前畫布所有元件（保留紙張尺寸，可按 Ctrl+Z 復原）">🧹 清空</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw 檔">📂 匯入 .btw</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw 或 JSON 檔 (Ctrl+O)">📂 匯入 .btw</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="menu-cloud-lib" title="開啟雲端範本庫">☁ 範本庫</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup">📐 頁面</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup">🗄 資料庫</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="設定貼紙尺寸、A4/A5 一般文件、直印/橫印與印表機">📐 頁面/A4</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-flip-orient" title="一鍵切換直印 (Portrait) ／ 橫印 (Landscape)">🔄 直/橫印</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-scale-fit" title="將目前條碼與文字一鍵等比放大／縮放至鋪滿紙張（適合放大成 A5/A4 參照單）">🔍 等比放大</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
         <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印<span class="bt-kbd-hint"> (Ctrl+P)</span></button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-more-btn" title="更多工具：歷史重印、連接 USB、店內列印主機、匯出 JSON">⚙ 更多 ▾</button>
         <span class="bt-tool-sep"></span>
 
         <label style="font-size:11px;color:#475569;">縮放</label>
         <select id="tb-zoom" class="bt-select-sm" style="width:88px;">
           <option value="fit">適應畫面</option>
+          <option value="0.25">25%</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
           <option value="1">100%</option>
           <option value="1.5">150%</option>
           <option value="2">200%</option>
@@ -97,7 +88,7 @@
           <option value="Arial">Arial</option>
           <option value="Consolas">Consolas</option>
         </select>
-        <input id="tb-font-pt" type="number" step="0.5" min="3" max="72" value="8" class="bt-input-sm" style="width:54px;" title="字級 (pt)" />
+        <input id="tb-font-pt" type="number" step="0.5" min="3" max="300" value="8" class="bt-input-sm" style="width:58px;" title="字級 (pt，支援放大至 300pt)" />
         <span style="font-size:11px;color:#64748b;">pt</span>
         <label style="font-size:11px;color:#475569;margin-left:2px;">字寬%</label>
         <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:58px;" title="水平字寬縮放比例（如 69.2%）" />
@@ -112,6 +103,14 @@
         </label>
       </div>
     </header>
+
+    <!-- 更多工具收納選單（避免上方出現兩排重複按鈕） -->
+    <div id="tb-more-menu" class="bt-more-popover hidden">
+      <button type="button" class="bt-more-item" id="menu-reprint">🕘 歷史與重印紀錄</button>
+      <button type="button" class="bt-more-item" id="menu-connect-usb">🔌 連接 USB 標籤機</button>
+      <button type="button" class="bt-more-item" id="menu-toggle-relay-host" title="將本機設為店內無線列印主機，手機／其他 POS 可透過 Wi-Fi 遠端傳送至此標籤機自動出紙">📡 店內列印主機：關</button>
+      <button type="button" class="bt-more-item" id="menu-export-json">⬇ 匯出 JSON 範本檔</button>
+    </div>
 
     <!-- 手機／平板抽屜遮罩 -->
     <div id="bt-drawer-backdrop" class="bt-drawer-backdrop hidden"></div>
@@ -298,7 +297,7 @@
               </select>
             </div>
             <div class="bt-prop-2col" style="margin-bottom:6px;">
-              <div><label style="font-size:11px;color:#64748b;">大小 (pt)</label><input id="insp-pt" type="number" step="0.5" min="3" max="72" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">大小 (pt)</label><input id="insp-pt" type="number" step="0.5" min="3" max="300" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;color:#0369a1;font-weight:700;">字寬比例 (%)</label><input id="insp-wscale" type="number" step="0.1" min="10" max="200" class="bt-input-sm" style="width:100%;" /></div>
             </div>
             <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
@@ -332,8 +331,8 @@
               </select>
             </div>
             <div class="bt-prop-2col" style="margin-bottom:6px;">
-              <div><label style="font-size:11px;color:#64748b;">窄條 X (dots)</label><input id="insp-xdots" type="number" min="1" max="20" step="1" class="bt-input-sm" style="width:100%;" /></div>
-              <div><label style="font-size:11px;color:#64748b;">條高 (mm)</label><input id="insp-bh" type="number" min="1.5" max="80" step="0.2" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">窄條 X (dots)</label><input id="insp-xdots" type="number" min="1" max="100" step="1" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:11px;color:#64748b;">條高 (mm)</label><input id="insp-bh" type="number" min="1.5" max="260" step="0.2" class="bt-input-sm" style="width:100%;" /></div>
             </div>
             <div class="bt-prop-row">
               <label>可讀字元位置</label>
@@ -352,7 +351,7 @@
             </div>
             <div class="bt-prop-row">
               <label>可讀字級 (pt)</label>
-              <input id="insp-hr-pt" type="number" step="0.5" min="2.5" max="24" class="bt-input-sm" />
+              <input id="insp-hr-pt" type="number" step="0.5" min="2.5" max="120" class="bt-input-sm" />
             </div>
           </div>
 
@@ -454,8 +453,8 @@
             </select>
           </div>
         </div>
-        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:10px;">
-          <div style="font-weight:700;font-size:12px;color:#0067b8;margin-bottom:6px;">快速套用常用耗材規格（或於下方自訂）</div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:8px;">
+          <div style="font-weight:700;font-size:12px;color:#0067b8;margin-bottom:6px;">① 常用條碼貼紙耗材（熱感／熱轉印機）</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="99x15_1x3">三排小貼 99×15mm (1×3)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="100x15_1x3">三排小貼 100×15mm (1×3)</button>
@@ -465,21 +464,40 @@
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="50x30_1x1">單排 50×30mm (1×1)</button>
           </div>
         </div>
-        <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">底紙總寬度 (mm)</label><input id="ps-pw" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">底紙單列高度 (mm)</label><input id="ps-ph" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:10px;margin-bottom:10px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
+            <span style="font-weight:700;font-size:12px;color:#166534;">② 一般文件／放大條碼參照單（A4 / A5 / B5 · 一般印表機或 PDF）</span>
+            <span style="display:inline-flex;gap:4px;">
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-ps-portrait" style="height:24px;padding:0 8px;font-size:11.5px;">↕ 直印</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-ps-landscape" style="height:24px;padding:0 8px;font-size:11.5px;">↔ 橫印</button>
+            </span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_p_1x1">A4 直印 (210×297mm 放大)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_l_1x1">A4 橫印 (297×210mm 放大)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a5_p_1x1">A5 直印 (148×210mm 放大)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a5_l_1x1">A5 橫印 (210×148mm 放大)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="b5_l_1x1">B5 橫印 (250×176mm 放大)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_grid_2x5">A4 刷碼參照表 (2×5=10格)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a4_grid_3x7">A4 貼紙/目錄表 (3×7=21格)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="a5_grid_2x4">A5 刷碼參照表 (2×4=8格)</button>
+          </div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">列數 (Rows)</label><input id="ps-rows" type="number" min="1" max="20" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">欄數 (Columns，三排=3)</label><input id="ps-cols" type="number" min="1" max="10" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">紙張／底紙總寬度 (mm)</label><input id="ps-pw" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">紙張／底紙總高度 (mm)</label><input id="ps-ph" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
-          <div><label style="font-size:12px;">單張標籤寬度 (mm)</label><input id="ps-lw" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">單張標籤高度 (mm)</label><input id="ps-lh" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">每頁列數 (Rows)</label><input id="ps-rows" type="number" min="1" max="30" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">每頁欄數 (Columns，三排=3)</label><input id="ps-cols" type="number" min="1" max="12" class="bt-input-sm" style="width:100%;" /></div>
+        </div>
+        <div class="bt-prop-2col" style="margin-bottom:8px;">
+          <div><label style="font-size:12px;">單格標籤寬度 (mm)</label><input id="ps-lw" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">單格標籤高度 (mm)</label><input id="ps-lh" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div><label style="font-size:12px;">水平欄間距 (mm)</label><input id="ps-gaph" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
-          <div><label style="font-size:12px;">垂直電眼間距 (mm)</label><input id="ps-gapv" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
+          <div><label style="font-size:12px;">垂直列／電眼間距 (mm)</label><input id="ps-gapv" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
         </div>
         <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div><label style="font-size:12px;">左邊距 (mm)</label><input id="ps-ml" type="number" step="0.01" class="bt-input-sm" style="width:100%;" /></div>
@@ -489,8 +507,11 @@
           <div><label style="font-size:12px;">水平偏移 X (mm)</label><input id="ps-offx" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
           <div><label style="font-size:12px;">垂直偏移 Y (mm)</label><input id="ps-offy" type="number" step="0.1" class="bt-input-sm" style="width:100%;" /></div>
         </div>
+        <label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-bottom:6px;color:#0369a1;font-weight:700;">
+          <input type="checkbox" id="ps-scale-objects" /> 套用新尺寸時，將畫布現有的條碼與文字自動等比放大／縮放鋪滿單格
+        </label>
         <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
-          <input type="checkbox" id="ps-prompt-start" checked /> 多排貼紙列印時提示選擇起始貼紙格（1~3 格）
+          <input type="checkbox" id="ps-prompt-start" checked /> 多格貼紙列印時提示選擇起始格位置
         </label>
       </div>
       <div class="bt-dialog-foot" style="justify-content:space-between;flex-wrap:wrap;">
@@ -744,6 +765,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.12.0"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.13.0"></script>
 </body>
 </html>

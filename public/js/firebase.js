@@ -37,7 +37,7 @@ import {
   initializeAppCheck,
   ReCaptchaEnterpriseProvider
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app-check.js';
-import { FIREBASE_CONFIG, RECAPTCHA_SITE_KEY } from './config.js?v=1.12.0';
+import { FIREBASE_CONFIG, RECAPTCHA_SITE_KEY } from './config.js?v=1.13.0';
 
 export const app = initializeApp(FIREBASE_CONFIG);
 

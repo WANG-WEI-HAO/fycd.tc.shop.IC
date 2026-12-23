@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.12.0';
+} from '../config.js?v=1.13.0';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.12.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.12.0';
-import { initPWA } from '../pwa.js?v=1.12.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.12.0';
-import { parseBtwFile } from './btw-parser.js?v=1.12.0';
+} from '../firebase.js?v=1.13.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.13.0';
+import { initPWA } from '../pwa.js?v=1.13.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.13.0';
+import { parseBtwFile } from './btw-parser.js?v=1.13.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -38,7 +38,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.12.0';
+} from './tspl-webusb.js?v=1.13.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -241,17 +241,19 @@ function computeFitZoom() {
   const availH = Math.max(160, (scrollEl?.clientHeight || (window.innerHeight * 0.55)) - padY);
   const p = template.page || {};
   const cols = Math.max(1, Number(p.cols) || 1);
+  const rows = Math.max(1, Number(p.rows) || 1);
   const pageW = Number(p.pageWidth) || 99;
   const pageH = Number(p.pageHeight) || 15;
   const labelW = Number(p.labelWidth) || (pageW / cols);
-  const labelH = Number(p.labelHeight) || pageH;
-  // 手機窄螢幕若為多排貼紙（如 1x3 99mm），優先讓「單張編輯區 + 右側鄰格對照邊緣」放大至清晰可觸控；平板則完整容納整排底紙
-  const targetW = (isPhone && cols > 1)
+  const labelH = Number(p.labelHeight) || (pageH / rows);
+  // 手機窄螢幕若為單列多排小貼紙（如 1x3 99mm），優先讓單張編輯區放大至清晰可觸控；A4/A5 文件或多列拼版紙則完整容納整張紙
+  const targetW = (isPhone && cols > 1 && rows === 1 && pageW <= 120)
     ? Math.min(pageW, Math.max(labelW * 1.32, labelW + 10))
     : pageW;
   const zx = availW / (targetW * BASE_PX_PER_MM);
   const zy = availH / (Math.max(pageH, labelH) * BASE_PX_PER_MM);
-  return Math.max(0.75, Math.min(4, Math.round(Math.min(zx, zy) * 100) / 100));
+  const minFloor = (pageW >= 130 || pageH >= 130) ? 0.18 : 0.72;
+  return Math.max(minFloor, Math.min(4, Math.round(Math.min(zx, zy) * 100) / 100));
 }
 
 function openMobileDrawer(which) {
@@ -705,36 +707,43 @@ function renderCanvas() {
   const ppm = pxPerMm();
   const p = template.page;
   const cols = Math.max(1, Number(p.cols) || 1);
+  const pageRows = Math.max(1, Number(p.rows) || 1);
   const pageW = Number(p.pageWidth) || 99;
   const pageH = Number(p.pageHeight) || 15;
   const labelW = Number(p.labelWidth) || ((pageW - (p.marginLeft || 0) - (p.marginRight || 0) - (cols - 1) * (p.gapHorz || 0)) / cols);
-  const labelH = Number(p.labelHeight) || pageH;
+  const labelH = Number(p.labelHeight) || (pageRows > 1 ? ((pageH - (p.marginTop || 0) - (p.marginBottom || 0) - (pageRows - 1) * (p.gapVert || 0)) / pageRows) : pageH);
   const gapH = Number(p.gapHorz) || 0;
+  const gapV = pageRows > 1 ? (Number(p.gapVert) || 0) : 0;
   const marginL = Number(p.marginLeft) || 0;
   const marginT = Number(p.marginTop) || 0;
   const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : (p.shape === 'ellipse' ? 999 : 0);
+  const orientLabel = pageW > pageH ? '橫印' : (pageH > pageW ? '直印' : '正方');
 
   $('bt-doc-title-badge').textContent = template.name || '未命名範本';
   $('prop-tpl-name').value = template.name || '';
   $('prop-tpl-cat').value = template.categoryMap || '';
-  $('prop-page-summary').textContent = `底紙：${pageW} × ${pageH} mm（${p.rows || 1}×${cols}，單張 ${labelW}×${labelH} mm，${template.dpi || 300} dpi）`;
+  $('prop-page-summary').textContent = `紙張：${pageW} × ${pageH} mm（${orientLabel} · ${pageRows}×${cols}，單格 ${labelW}×${labelH} mm）`;
 
   const backing = $('bt-stock-backing');
   backing.style.width = `${pageW * ppm}px`;
   backing.style.height = `${pageH * ppm}px`;
 
-  // 清除並重建多排同列預覽虛線框（第 2、3 格顯示為連排對照框）
+  // 清除並重建同頁多格預覽虛線框（1x3 顯示第 2、3 格，A4/A5 多格參照表顯示整頁格位）
   backing.querySelectorAll('.bt-ghost-label').forEach(g => g.remove());
-  for (let c = 1; c < cols; c++) {
-    const ghost = document.createElement('div');
-    ghost.className = 'bt-ghost-label';
-    ghost.style.left = `${(marginL + c * (labelW + gapH)) * ppm}px`;
-    ghost.style.top = `${marginT * ppm}px`;
-    ghost.style.width = `${labelW * ppm}px`;
-    ghost.style.height = `${labelH * ppm}px`;
-    ghost.style.borderRadius = `${radiusPx}px`;
-    ghost.textContent = `第 ${c + 1} 排同步套印`;
-    backing.appendChild(ghost);
+  for (let r = 0; r < pageRows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r === 0 && c === 0) continue;
+      const slotNo = r * cols + c + 1;
+      const ghost = document.createElement('div');
+      ghost.className = 'bt-ghost-label';
+      ghost.style.left = `${(marginL + c * (labelW + gapH)) * ppm}px`;
+      ghost.style.top = `${(marginT + r * (labelH + gapV)) * ppm}px`;
+      ghost.style.width = `${labelW * ppm}px`;
+      ghost.style.height = `${labelH * ppm}px`;
+      ghost.style.borderRadius = `${radiusPx}px`;
+      ghost.textContent = pageRows === 1 ? `第 ${slotNo} 格同步套印` : `#${slotNo} 同步套印格`;
+      backing.appendChild(ghost);
+    }
   }
 
   const stage = $('bt-label-stage');
@@ -884,6 +893,9 @@ function attachObjectInteractions(el, obj) {
     const origY = Number(obj.y) || 0;
     const origW = Number(obj.w) || 10;
     const origH = Number(obj.h) || 4;
+    const origXDots = Number(obj.xDots) || 2;
+    const origBarH = Number(obj.barHeightMm) || 6;
+    const origHumanPt = Number(obj.humanPt) || 5;
     let moved = false;
     let undoSaved = false;
 
@@ -964,7 +976,26 @@ function attachObjectInteractions(el, obj) {
           }
         }
         obj.x = nx; obj.y = ny; obj.w = nw; obj.h = nh;
-        if (obj.type === 'barcode') obj.barHeightMm = Math.max(1.5, Math.round((nh - 2.2) * 10) / 10);
+        if (obj.type === 'barcode') {
+          const hasH = handle.includes('e') || handle.includes('w');
+          const hasV = handle.includes('n') || handle.includes('s');
+          if (/QR|MATRIX/i.test(obj.symbology || '')) {
+            const side = hasH && hasV ? Math.min(nw, nh) : (hasH ? nw : nh);
+            obj.barHeightMm = Math.min(260, Math.max(4, Math.round(side * 10) / 10));
+          } else {
+            if (hasH) {
+              obj.xDots = Math.max(1, Math.min(100, Math.round(origXDots * (nw / Math.max(1, origW)))));
+            }
+            if (hasV) {
+              const hRatio = nh / Math.max(1, origH);
+              obj.barHeightMm = Math.min(260, Math.max(1.5, Math.round(origBarH * hRatio * 10) / 10));
+              if (hasH) {
+                const uRatio = Math.min(nw / Math.max(1, origW), hRatio);
+                obj.humanPt = Math.min(120, Math.max(2.5, Math.round(origHumanPt * uRatio * 2) / 2));
+              }
+            }
+          }
+        }
         el.style.left = `${nx * ppm}px`;
         el.style.top = `${ny * ppm}px`;
         el.style.width = `${nw * ppm}px`;
@@ -1405,17 +1436,19 @@ function parseRangeIndices(rangeStr, maxLen) {
 }
 
 /**
- * 將選取的商品紀錄與份數拼成實體底紙列（例如 1x3 每列 3 格，支援起始貼紙格 1~3 與跨商品連續排滿）
+ * 將選取的商品紀錄與份數拼成實體底紙列／整頁紙張（支援 1x3 熱感捲紙、1x1 單張 A4/A5 放大，以及 A4 2x5 / 3x7 多格參照表）
  */
 function buildPhysicalRows() {
   const cols = Math.max(1, Number(template.page.cols) || 1);
+  const pageRows = Math.max(1, Number(template.page.rows) || 1);
+  const perSheet = pageRows * cols;
   const serialGroups = Math.max(1, Number($('pr-serial-count')?.value) || 1);
   const continuous = $('pr-continuous-pack') ? $('pr-continuous-pack').checked : true;
   const rangeSet = parseRangeIndices($('pr-range-input')?.value, dbRecords.length);
 
   const cells = [];
   // 起始貼紙格偏移（例如從第 2 格開始印，則第 1 格填 null 空白跳過）
-  const safeStart = Math.min(cols, Math.max(1, startCell));
+  const safeStart = Math.min(Math.min(50, perSheet), Math.max(1, startCell));
   for (let s = 1; s < safeStart; s++) cells.push(null);
 
   let totalStickers = 0;
@@ -1426,8 +1459,8 @@ function buildPhysicalRows() {
     const copies = getRecordCopies(rec, idx);
     if (copies <= 0) return;
 
-    if (!continuous && cells.length % cols !== 0) {
-      while (cells.length % cols !== 0) cells.push(null);
+    if (!continuous && cells.length % perSheet !== 0) {
+      while (cells.length % perSheet !== 0) cells.push(null);
     }
     for (let sr = 0; sr < serialGroups; sr++) {
       for (let c = 0; c < copies; c++) {
@@ -1445,25 +1478,43 @@ function buildPhysicalRows() {
   });
 
   const rows = [];
-  for (let i = 0; i < cells.length; i += cols) {
-    const slice = cells.slice(i, i + cols);
+  for (let i = 0; i < cells.length; i += perSheet) {
+    const slice = cells.slice(i, i + perSheet);
     if (slice.some(Boolean)) {
-      while (slice.length < cols) slice.push(null);
+      while (slice.length < perSheet) slice.push(null);
       rows.push(slice);
     }
   }
   const lastRowUsed = rows.length ? rows[rows.length - 1].reduce((acc, c, i) => (c ? i + 1 : acc), 0) : 0;
-  return { rows, totalStickers, lastRowUsed, cols, jobSummaryRecords };
+  return { rows, totalStickers, lastRowUsed, cols, pageRows, perSheet, jobSummaryRecords };
 }
 
 function renderStartCellButtons(containerEl) {
   if (!containerEl) return;
   const cols = Math.max(1, Number(template.page.cols) || 1);
-  if (startCell > cols) startCell = 1;
+  const pageRows = Math.max(1, Number(template.page.rows) || 1);
+  const perSheet = Math.min(50, pageRows * cols);
+  if (startCell > perSheet) startCell = 1;
   const labels = ['(1) 左', '(2) 中', '(3) 右'];
-  containerEl.innerHTML = Array.from({ length: cols }, (_, i) => {
+
+  if (perSheet > 9) {
+    containerEl.innerHTML = `<span style="font-size:12px;color:#334155;">從第 <input type="number" min="1" max="${perSheet}" value="${startCell}" data-scell-input="1" class="bt-input-sm" style="width:54px;text-align:center;" /> / ${perSheet} 格起印</span>`;
+    const inp = containerEl.querySelector('[data-scell-input]');
+    if (inp) {
+      inp.onchange = () => {
+        startCell = Math.min(perSheet, Math.max(1, parseInt(inp.value, 10) || 1));
+        renderStartCellButtons($('pr-start-cells'));
+        renderStartCellButtons($('preview-start-cells'));
+        updatePrintPackSummary();
+        if (activeView === 'preview') renderBackingPreviewView();
+      };
+    }
+    return;
+  }
+
+  containerEl.innerHTML = Array.from({ length: perSheet }, (_, i) => {
     const n = i + 1;
-    const text = cols === 3 ? labels[i] : `第 ${n} 格`;
+    const text = (perSheet === 3 && pageRows === 1) ? labels[i] : `第 ${n} 格`;
     return `<button type="button" class="bt-start-cell-btn ${startCell === n ? 'active' : ''}" data-scell="${n}">${text}</button>`;
   }).join('');
   containerEl.querySelectorAll('[data-scell]').forEach(b => b.onclick = () => {
@@ -1476,10 +1527,11 @@ function renderStartCellButtons(containerEl) {
 }
 
 function updatePrintPackSummary() {
-  const { rows, totalStickers, lastRowUsed, cols } = buildPhysicalRows();
+  const { rows, totalStickers, lastRowUsed, perSheet, pageRows } = buildPhysicalRows();
   const el = $('pr-pack-summary');
   if (el) {
-    el.textContent = `本次共印 ${totalStickers} 張標籤 · 消耗 ${rows.length} 排底紙（每排 ${cols} 格，最後一排停在第 ${lastRowUsed || 0} 格）`;
+    const unitName = pageRows > 1 || Number(template.page.pageWidth) >= 130 || Number(template.page.pageHeight) >= 130 ? '頁紙張' : '排底紙';
+    el.textContent = `本次共印 ${totalStickers} 格 · 共 ${rows.length} ${unitName}（每頁 ${perSheet} 格，最後一頁停在第 ${lastRowUsed || 0} 格）`;
   }
 }
 
@@ -1597,40 +1649,45 @@ function renderPrintRecordsTable() {
   });
 }
 
-// 渲染「列印預覽（1x3 底紙真實拼版）」頁籤
+// 渲染「列印預覽（1x3 底紙或 A4/A5 整頁真實拼版）」頁籤
 function renderBackingPreviewView() {
   renderStartCellButtons($('preview-start-cells'));
-  const { rows, totalStickers, lastRowUsed, cols } = buildPhysicalRows();
-  $('preview-summary-title').textContent = `底紙真實拼版預覽（共 ${totalStickers} 張貼紙 / ${rows.length} 排底紙）`;
+  const { rows, totalStickers, lastRowUsed, cols, pageRows, perSheet } = buildPhysicalRows();
+  const p = template.page;
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const unitName = pageRows > 1 || pageW >= 130 || pageH >= 130 ? '頁紙張' : '排底紙';
+  const orientTag = pageW > pageH ? '橫印' : '直印';
+  $('preview-summary-title').textContent = `真實拼版預覽（${pageW}×${pageH}mm ${orientTag} · 共 ${totalStickers} 格 / ${rows.length} ${unitName}）`;
   $('preview-summary-sub').textContent = rows.length
-    ? `起始於第 ${startCell} 格，最後一排停在第 ${lastRowUsed} / ${cols} 格`
+    ? `起始於第 ${startCell} 格，最後一頁停在第 ${lastRowUsed} / ${perSheet} 格`
     : '目前選取紀錄之列印張數為 0（請開啟 Ctrl+P 列印設定調整份數）';
 
   const strip = $('bt-preview-strip');
   strip.innerHTML = '';
-  const p = template.page;
-  const pageW = Number(p.pageWidth) || 99;
-  const pageH = Number(p.pageHeight) || 15;
   const availW = Math.max(240, ($('view-preview')?.clientWidth || window.innerWidth) - 36);
   const ppm = Math.min(BASE_PX_PER_MM * 2.4, availW / pageW);
   const labelW = Number(p.labelWidth) || (pageW / cols);
-  const labelH = Number(p.labelHeight) || pageH;
+  const labelH = Number(p.labelHeight) || (pageRows > 1 ? (pageH / pageRows) : pageH);
   const gapH = Number(p.gapHorz) || 0;
+  const gapV = pageRows > 1 ? (Number(p.gapVert) || 0) : 0;
   const marginL = Number(p.marginLeft) || 0;
   const marginT = Number(p.marginTop) || 0;
   const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : 0;
 
-  rows.slice(0, 60).forEach((rowCells, rIdx) => {
+  rows.slice(0, 60).forEach((sheetCells, sIdx) => {
     const rowEl = document.createElement('div');
     rowEl.className = 'bt-preview-row';
     rowEl.style.width = `${pageW * ppm}px`;
     rowEl.style.height = `${pageH * ppm}px`;
 
-    rowCells.forEach((cell, cIdx) => {
+    sheetCells.forEach((cell, slotIdx) => {
+      const rIdx = Math.floor(slotIdx / cols);
+      const cIdx = slotIdx % cols;
       const cellEl = document.createElement('div');
       cellEl.style.position = 'absolute';
       cellEl.style.left = `${(marginL + cIdx * (labelW + gapH)) * ppm}px`;
-      cellEl.style.top = `${marginT * ppm}px`;
+      cellEl.style.top = `${(marginT + rIdx * (labelH + gapV)) * ppm}px`;
       cellEl.style.width = `${labelW * ppm}px`;
       cellEl.style.height = `${labelH * ppm}px`;
       cellEl.style.borderRadius = `${radiusPx}px`;
@@ -1643,7 +1700,7 @@ function renderBackingPreviewView() {
         cellEl.style.justifyContent = 'center';
         cellEl.style.fontSize = '10px';
         cellEl.style.color = '#64748b';
-        cellEl.textContent = rIdx === 0 ? '（已撕除跳過）' : '（空白格）';
+        cellEl.textContent = sIdx === 0 && slotIdx < startCell - 1 ? '（起印前跳過）' : '（空白格）';
       } else {
         cellEl.style.background = '#fff';
         cellEl.style.border = '1px solid #64748b';
@@ -1700,7 +1757,18 @@ async function recordPrintJob(channel, packInfo) {
   }
 }
 
-// 通道 1：精確毫米 CSS @page 瀏覽器標準列印
+function buildCssPageSizeRule(pageW, pageH) {
+  const near = (a, b) => Math.abs(a - b) <= 1.2;
+  if (near(pageW, 210) && near(pageH, 297)) return 'A4 portrait';
+  if (near(pageW, 297) && near(pageH, 210)) return 'A4 landscape';
+  if (near(pageW, 148) && near(pageH, 210)) return 'A5 portrait';
+  if (near(pageW, 210) && near(pageH, 148)) return 'A5 landscape';
+  if (near(pageW, 176) && near(pageH, 250)) return 'B5 portrait';
+  if (near(pageW, 250) && near(pageH, 176)) return 'B5 landscape';
+  return `${pageW}mm ${pageH}mm`;
+}
+
+// 通道 1：精確毫米 CSS @page 瀏覽器標準列印（支援熱感貼紙、A4/A5/B5 直印／橫印與 PDF 匯出）
 async function executeBrowserPrint() {
   const pack = buildPhysicalRows();
   if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
@@ -1709,30 +1777,34 @@ async function executeBrowserPrint() {
   const pageW = Number(p.pageWidth) || 99;
   const pageH = Number(p.pageHeight) || 15;
   const cols = pack.cols;
+  const pageRows = pack.pageRows;
   const labelW = Number(p.labelWidth) || (pageW / cols);
-  const labelH = Number(p.labelHeight) || pageH;
+  const labelH = Number(p.labelHeight) || (pageRows > 1 ? (pageH / pageRows) : pageH);
   const gapH = Number(p.gapHorz) || 0;
+  const gapV = pageRows > 1 ? (Number(p.gapVert) || 0) : 0;
   const marginL = Number(p.marginLeft) || 0;
   const marginT = Number(p.marginTop) || 0;
   const offX = Number(p.offsetX) || 0;
   const offY = Number(p.offsetY) || 0;
 
-  $('bt-dynamic-page-style').textContent = `@page { size: ${pageW}mm ${pageH}mm; margin: 0; }`;
+  $('bt-dynamic-page-style').textContent = `@page { size: ${buildCssPageSizeRule(pageW, pageH)}; margin: 0; }`;
 
   const mount = $('bt-print-mount');
   mount.innerHTML = '';
   const ptToMm = 25.4 / 72;
 
-  pack.rows.forEach(rowCells => {
+  pack.rows.forEach(sheetCells => {
     const rowDiv = document.createElement('div');
     rowDiv.className = 'bt-print-page-row';
     rowDiv.style.width = `${pageW}mm`;
     rowDiv.style.height = `${pageH}mm`;
 
-    rowCells.forEach((cell, cIdx) => {
+    sheetCells.forEach((cell, slotIdx) => {
       if (!cell) return;
+      const rIdx = Math.floor(slotIdx / cols);
+      const cIdx = slotIdx % cols;
       const baseLeftMm = marginL + cIdx * (labelW + gapH) + offX;
-      const baseTopMm = marginT + offY;
+      const baseTopMm = marginT + rIdx * (labelH + gapV) + offY;
 
       for (const obj of (template.objects || [])) {
         if (obj.doNotPrint) continue;
@@ -2653,8 +2725,184 @@ $('tb-redo').onclick = () => {
   renderCanvas();
 };
 
+// ---------------- 一鍵等比放大／縮放畫布元件（支援將小條碼標籤放大至 A5 / A4 直印或橫印參照單） ----------------
+function scaleTemplateObjectsToFitLabel(targetW, targetH) {
+  const objs = template.objects || [];
+  if (!objs.length || targetW <= 0 || targetH <= 0) return false;
+  const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
+  const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
+
+  // 先精確計算目前每個元件（含條碼實際渲染寬高）的整體外框
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  objs.forEach(obj => {
+    const ox = Number(obj.x) || 0;
+    const oy = Number(obj.y) || 0;
+    let ow = Math.max(1, Number(obj.w) || 10);
+    let oh = Math.max(1, Number(obj.h) || 4);
+    if (obj.type === 'barcode') {
+      const res = renderBarcodeSVG({
+        value: resolveObjectValue(obj, curRecord, 0) || 'CY-0001',
+        symbology: obj.symbology || 'Code 128',
+        subset: obj.subset || 'Auto',
+        xDots: obj.xDots || 2,
+        dpi,
+        barHeightMm: obj.barHeightMm || 6,
+        humanPos: obj.humanPos || 'below',
+        humanAlign: obj.humanAlign || 'center',
+        humanPt: obj.humanPt || 5
+      });
+      ow = res.widthMm;
+      oh = res.heightMm;
+    }
+    if (ox < minX) minX = ox;
+    if (oy < minY) minY = oy;
+    if (ox + ow > maxX) maxX = ox + ow;
+    if (oy + oh > maxY) maxY = oy + oh;
+  });
+
+  const spanW = Math.max(1, maxX - minX);
+  const spanH = Math.max(1, maxY - minY);
+  const padX = Math.max(1.2, Math.round(targetW * 0.06 * 10) / 10);
+  const padY = Math.max(1.0, Math.round(targetH * 0.06 * 10) / 10);
+  const availW = Math.max(4, targetW - padX * 2);
+  const availH = Math.max(3, targetH - padY * 2);
+  const scale = Math.min(availW / spanW, availH / spanH);
+
+  const newSpanW = spanW * scale;
+  const newSpanH = spanH * scale;
+  const startX = (targetW - newSpanW) / 2;
+  const startY = (targetH - newSpanH) / 2;
+
+  objs.forEach(obj => {
+    const relX = (Number(obj.x) || 0) - minX;
+    const relY = (Number(obj.y) || 0) - minY;
+    obj.x = Math.max(0, Math.round((startX + relX * scale) * 10) / 10);
+    obj.y = Math.max(0, Math.round((startY + relY * scale) * 10) / 10);
+    obj.w = Math.max(2, Math.round((Number(obj.w) || 10) * scale * 10) / 10);
+    obj.h = Math.max(1, Math.round((Number(obj.h) || 4) * scale * 10) / 10);
+
+    if (obj.type === 'text') {
+      obj.fontPt = Math.min(300, Math.max(4, Math.round((Number(obj.fontPt) || 8) * scale * 2) / 2));
+    } else if (obj.type === 'rect' || obj.type === 'line') {
+      obj.strokeMm = Math.min(8, Math.max(0.15, Math.round((Number(obj.strokeMm) || 0.25) * scale * 100) / 100));
+      if (obj.radiusMm) obj.radiusMm = Math.round(Number(obj.radiusMm) * scale * 10) / 10;
+    } else if (obj.type === 'barcode') {
+      if (/QR|MATRIX/i.test(obj.symbology || '')) {
+        obj.barHeightMm = Math.min(260, Math.max(4, Math.round((Number(obj.barHeightMm) || 12) * scale * 10) / 10));
+      } else {
+        const rawDots = (Number(obj.xDots) || 2) * scale;
+        let nextDots = Math.max(1, Math.min(100, Math.round(rawDots)));
+        obj.barHeightMm = Math.min(260, Math.max(1.5, Math.round((Number(obj.barHeightMm) || 6) * scale * 10) / 10));
+        obj.humanPt = Math.min(120, Math.max(3, Math.round((Number(obj.humanPt) || 5) * scale * 2) / 2));
+        // 驗證整數點量化後條碼總寬度不超出標籤邊界
+        const testRes = renderBarcodeSVG({
+          value: resolveObjectValue(obj, curRecord, 0) || 'CY-0001',
+          symbology: obj.symbology || 'Code 128',
+          subset: obj.subset || 'Auto',
+          xDots: nextDots,
+          dpi,
+          barHeightMm: obj.barHeightMm,
+          humanPos: obj.humanPos || 'below',
+          humanAlign: obj.humanAlign || 'center',
+          humanPt: obj.humanPt
+        });
+        if (nextDots > 1 && (obj.x + testRes.widthMm) > (targetW - Math.min(2, padX * 0.5))) {
+          nextDots = Math.max(1, Math.floor(rawDots));
+        }
+        obj.xDots = nextDots;
+      }
+    }
+  });
+  return true;
+}
+
+function flipCurrentPageOrientation() {
+  pushUndo();
+  const p = template.page;
+  const oldPW = Number(p.pageWidth) || 99;
+  const oldPH = Number(p.pageHeight) || 15;
+  const oldLW = Number(p.labelWidth) || oldPW;
+  const oldLH = Number(p.labelHeight) || oldPH;
+  const oldRows = Math.max(1, Number(p.rows) || 1);
+  const oldCols = Math.max(1, Number(p.cols) || 1);
+  const oldML = Number(p.marginLeft) || 0;
+  const oldMT = Number(p.marginTop) || 0;
+  const oldGH = Number(p.gapHorz) || 0;
+  const oldGV = Number(p.gapVert) || 0;
+
+  p.pageWidth = oldPH;
+  p.pageHeight = oldPW;
+  p.labelWidth = oldLH;
+  p.labelHeight = oldLW;
+  p.rows = oldCols;
+  p.cols = oldRows;
+  p.marginLeft = oldMT;
+  p.marginTop = oldML;
+  if (oldRows > 1 || oldCols > 1) {
+    p.gapHorz = oldGV;
+    p.gapVert = oldGH || 3;
+  }
+  if ((template.objects || []).length) {
+    scaleTemplateObjectsToFitLabel(p.labelWidth, p.labelHeight);
+  }
+  if (p.pageWidth >= 130 || p.pageHeight >= 130) {
+    zoomMode = 'fit';
+  }
+  renderCanvas();
+  const orient = p.pageWidth > p.pageHeight ? '橫印 (Landscape)' : '直印 (Portrait)';
+  toast('ok', `🔄 已切換為 ${orient}（${p.pageWidth}×${p.pageHeight} mm）並自動調整版面比例`);
+}
+
+function scaleCurrentObjectsToPage() {
+  if (!(template.objects || []).length) {
+    return toast('err', '目前畫布尚無文字或條碼元件可放大');
+  }
+  pushUndo();
+  const p = template.page;
+  const cols = Math.max(1, Number(p.cols) || 1);
+  const rows = Math.max(1, Number(p.rows) || 1);
+  const targetW = Number(p.labelWidth) || ((Number(p.pageWidth) || 99) / cols);
+  const targetH = Number(p.labelHeight) || ((Number(p.pageHeight) || 15) / rows);
+  scaleTemplateObjectsToFitLabel(targetW, targetH);
+  renderCanvas();
+  toast('ok', `🔍 已將條碼與文字等比縮放鋪滿單格（${targetW}×${targetH} mm）！誤觸可按 Ctrl+Z 復原`);
+}
+
 // 頁面設定與開新空白檔案對話框 (F2)
 let pageSetupIsNewFile = false;
+
+function syncPageSetupOrientButtons() {
+  const pw = Number($('ps-pw')?.value) || 0;
+  const ph = Number($('ps-ph')?.value) || 0;
+  $('btn-ps-portrait')?.classList.toggle('active', ph >= pw);
+  $('btn-ps-landscape')?.classList.toggle('active', pw > ph);
+}
+
+function setPageSetupOrientation(targetOrient) {
+  const pw = Number($('ps-pw').value) || 210;
+  const ph = Number($('ps-ph').value) || 297;
+  const wantLandscape = targetOrient === 'landscape';
+  if ((wantLandscape && pw < ph) || (!wantLandscape && pw > ph)) {
+    const lw = Number($('ps-lw').value) || pw;
+    const lh = Number($('ps-lh').value) || ph;
+    const rows = Math.max(1, Number($('ps-rows').value) || 1);
+    const cols = Math.max(1, Number($('ps-cols').value) || 1);
+    const ml = Number($('ps-ml').value) || 0;
+    const mt = Number($('ps-mt').value) || 0;
+    $('ps-pw').value = ph;
+    $('ps-ph').value = pw;
+    $('ps-lw').value = lh;
+    $('ps-lh').value = lw;
+    $('ps-rows').value = cols;
+    $('ps-cols').value = rows;
+    $('ps-ml').value = mt;
+    $('ps-mt').value = ml;
+    if (!pageSetupIsNewFile && (template.objects || []).length && $('ps-scale-objects')) {
+      $('ps-scale-objects').checked = true;
+    }
+  }
+  syncPageSetupOrientButtons();
+}
 
 function openPageSetupModal(opts = {}) {
   pageSetupIsNewFile = Boolean(opts && opts.isNewFile === true);
@@ -2666,14 +2914,17 @@ function openPageSetupModal(opts = {}) {
 
   if ($('ps-modal-title')) {
     $('ps-modal-title').textContent = pageSetupIsNewFile
-      ? '📄 開新空白標籤檔案 — 選擇印表機與紙張規格（預設 TSC TTP-345）'
-      : '頁面設定與多廠牌印表機配置（預設 TSC TTP-345）';
+      ? '📄 開新檔案 — 選擇貼紙或 A4/A5 紙張規格（預設 TSC TTP-345）'
+      : '頁面設定、A4/A5 一般文件與多廠牌印表機配置';
   }
   $('ps-new-mode-box')?.classList.toggle('hidden', !pageSetupIsNewFile);
   $('btn-ps-clear-objects')?.classList.toggle('hidden', pageSetupIsNewFile);
   if (pageSetupIsNewFile) {
     const blankRadio = document.querySelector('input[name="ps-new-mode"][value="blank"]');
     if (blankRadio) blankRadio.checked = true;
+  }
+  if ($('ps-scale-objects')) {
+    $('ps-scale-objects').checked = false;
   }
 
   $('ps-printer').value = pName;
@@ -2694,6 +2945,7 @@ function openPageSetupModal(opts = {}) {
   $('ps-offx').value = p.offsetX ?? 0;
   $('ps-offy').value = p.offsetY ?? 0;
   $('ps-prompt-start').checked = p.promptStartCell !== false;
+  syncPageSetupOrientButtons();
   $('modal-page-setup').classList.remove('hidden');
 }
 
@@ -2719,6 +2971,11 @@ function clearCurrentCanvas() {
   toast('ok', '🧹 已清空畫布所有元件（保留紙張尺寸；若誤觸可點 ↩ 或按 Ctrl+Z 復原）');
 }
 
+if ($('btn-ps-portrait')) $('btn-ps-portrait').onclick = () => setPageSetupOrientation('portrait');
+if ($('btn-ps-landscape')) $('btn-ps-landscape').onclick = () => setPageSetupOrientation('landscape');
+$('ps-pw').oninput = syncPageSetupOrientButtons;
+$('ps-ph').oninput = syncPageSetupOrientButtons;
+
 $('ps-printer-preset').onchange = e => {
   const hit = PRINTER_PRESETS.find(p => p.id === e.target.value);
   if (hit) {
@@ -2737,6 +2994,19 @@ $('ps-printer').oninput = e => {
     $('ps-lang').value = spec.lang;
   }
 };
+
+function selectGeneralDriverPrinterInPageSetup() {
+  const wifiPreset = PRINTER_PRESETS.find(p => p.id === 'wifi_driver');
+  if (wifiPreset) {
+    $('ps-printer-preset').value = wifiPreset.id;
+    $('ps-printer').value = wifiPreset.name;
+    $('ps-dpi').value = String(wifiPreset.dpi);
+    $('ps-lang').value = wifiPreset.lang;
+  }
+  if (!pageSetupIsNewFile && (template.objects || []).length && $('ps-scale-objects')) {
+    $('ps-scale-objects').checked = true;
+  }
+}
 
 document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () => {
   const k = btn.dataset.psPreset;
@@ -2758,13 +3028,47 @@ document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () =>
   } else if (k === '50x30_1x1') {
     $('ps-pw').value = 50.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
     $('ps-lw').value = 50.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  } else if (k === 'a4_p_1x1') {
+    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 194.0; $('ps-lh').value = 281.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 8.0; $('ps-mt').value = 8.0;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a4_l_1x1') {
+    $('ps-pw').value = 297.0; $('ps-ph').value = 210.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 281.0; $('ps-lh').value = 194.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 8.0; $('ps-mt').value = 8.0;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a5_p_1x1') {
+    $('ps-pw').value = 148.0; $('ps-ph').value = 210.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 136.0; $('ps-lh').value = 198.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 6.0; $('ps-mt').value = 6.0;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a5_l_1x1') {
+    $('ps-pw').value = 210.0; $('ps-ph').value = 148.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 198.0; $('ps-lh').value = 136.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 6.0; $('ps-mt').value = 6.0;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'b5_l_1x1') {
+    $('ps-pw').value = 250.0; $('ps-ph').value = 176.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 236.0; $('ps-lh').value = 162.0; $('ps-gaph').value = 0; $('ps-gapv').value = 0; $('ps-ml').value = 7.0; $('ps-mt').value = 7.0;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a4_grid_2x5') {
+    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 5; $('ps-cols').value = 2;
+    $('ps-lw').value = 96.0; $('ps-lh').value = 54.0; $('ps-gaph').value = 6.0; $('ps-gapv').value = 3.0; $('ps-ml').value = 6.0; $('ps-mt').value = 7.5;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a4_grid_3x7') {
+    $('ps-pw').value = 210.0; $('ps-ph').value = 297.0; $('ps-rows').value = 7; $('ps-cols').value = 3;
+    $('ps-lw').value = 63.5; $('ps-lh').value = 38.1; $('ps-gaph').value = 2.5; $('ps-gapv').value = 0; $('ps-ml').value = 7.2; $('ps-mt').value = 15.1;
+    selectGeneralDriverPrinterInPageSetup();
+  } else if (k === 'a5_grid_2x4') {
+    $('ps-pw').value = 148.0; $('ps-ph').value = 210.0; $('ps-rows').value = 4; $('ps-cols').value = 2;
+    $('ps-lw').value = 66.0; $('ps-lh').value = 47.0; $('ps-gaph').value = 6.0; $('ps-gapv').value = 3.0; $('ps-ml').value = 5.0; $('ps-mt').value = 6.5;
+    selectGeneralDriverPrinterInPageSetup();
   }
+  syncPageSetupOrientButtons();
 });
 
 $('btn-apply-page-setup').onclick = () => {
   pushUndo();
+  let newMode = 'blank';
   if (pageSetupIsNewFile) {
-    const newMode = document.querySelector('input[name="ps-new-mode"]:checked')?.value || 'blank';
+    newMode = document.querySelector('input[name="ps-new-mode"]:checked')?.value || 'blank';
     template = newMode === 'starter' ? createStarterTemplate() : createBlankTemplate();
     selectedObjId = null;
   }
@@ -2778,7 +3082,7 @@ $('btn-apply-page-setup').onclick = () => {
   p.rows = Math.max(1, Number($('ps-rows').value) || 1);
   p.cols = Math.max(1, Number($('ps-cols').value) || 1);
   p.labelWidth = Number($('ps-lw').value) || (p.pageWidth / p.cols);
-  p.labelHeight = Number($('ps-lh').value) || p.pageHeight;
+  p.labelHeight = Number($('ps-lh').value) || (p.pageHeight / p.rows);
   p.gapHorz = Number($('ps-gaph').value) || 0;
   p.gapVert = Number($('ps-gapv').value) ?? 3;
   p.marginLeft = Number($('ps-ml').value) || 0;
@@ -2786,6 +3090,16 @@ $('btn-apply-page-setup').onclick = () => {
   p.offsetX = Number($('ps-offx').value) || 0;
   p.offsetY = Number($('ps-offy').value) || 0;
   p.promptStartCell = $('ps-prompt-start').checked;
+
+  const shouldScale = Boolean($('ps-scale-objects')?.checked)
+    || (pageSetupIsNewFile && newMode === 'starter' && (p.labelWidth >= 45 || p.labelHeight >= 30));
+  if (shouldScale && (template.objects || []).length) {
+    scaleTemplateObjectsToFitLabel(p.labelWidth, p.labelHeight);
+  }
+  if (p.pageWidth >= 130 || p.pageHeight >= 130) {
+    zoomMode = 'fit';
+  }
+
   const wasNew = pageSetupIsNewFile;
   pageSetupIsNewFile = false;
   $('modal-page-setup').classList.add('hidden');
@@ -2794,25 +3108,56 @@ $('btn-apply-page-setup').onclick = () => {
   }
   renderCanvas();
   if (wasNew) {
-    toast('ok', `📄 已建立「${template.name}」（${p.labelWidth}×${p.labelHeight} mm）！誤觸可點 ↩ 或 Ctrl+Z 復原`);
+    toast('ok', `📄 已建立「${template.name}」（${p.pageWidth}×${p.pageHeight} mm）！誤觸可點 ↩ 或 Ctrl+Z 復原`);
+  } else if (shouldScale) {
+    toast('ok', `📐 已切換至 ${p.pageWidth}×${p.pageHeight} mm 並將條碼與文字自動等比放大鋪滿！`);
   }
 };
 
-// 選單與按鈕綁定
-$('menu-new-wiz').onclick = openNewBlankFileWizard;
+// 整併後單一工具列與「⚙ 更多 ▾」收納選單綁定
+function closeMoreMenu() {
+  $('tb-more-menu')?.classList.add('hidden');
+  $('tb-more-btn')?.classList.remove('active');
+}
+
+if ($('tb-more-btn')) {
+  $('tb-more-btn').onclick = e => {
+    e.stopPropagation();
+    const menu = $('tb-more-menu');
+    if (!menu) return;
+    const opening = menu.classList.contains('hidden');
+    if (!opening) {
+      closeMoreMenu();
+      return;
+    }
+    const r = $('tb-more-btn').getBoundingClientRect();
+    const menuW = 216;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, r.left));
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.style.left = `${Math.round(left)}px`;
+    menu.classList.remove('hidden');
+    $('tb-more-btn').classList.add('active');
+  };
+}
+document.addEventListener('click', e => {
+  const menu = $('tb-more-menu');
+  if (!menu || menu.classList.contains('hidden')) return;
+  if (!menu.contains(e.target) && e.target !== $('tb-more-btn')) closeMoreMenu();
+});
+
 if ($('tb-new-blank')) $('tb-new-blank').onclick = openNewBlankFileWizard;
-if ($('menu-clear-canvas')) $('menu-clear-canvas').onclick = clearCurrentCanvas;
 if ($('tb-clear-canvas')) $('tb-clear-canvas').onclick = clearCurrentCanvas;
 if ($('btn-ps-clear-objects')) $('btn-ps-clear-objects').onclick = clearCurrentCanvas;
-$('menu-open-btw').onclick = () => $('btw-file-input').click();
+if ($('tb-flip-orient')) $('tb-flip-orient').onclick = flipCurrentPageOrientation;
+if ($('tb-scale-fit')) $('tb-scale-fit').onclick = scaleCurrentObjectsToPage;
 $('tb-open-btw').onclick = () => $('btw-file-input').click();
 $('lib-import-btw-btn').onclick = () => $('btw-file-input').click();
 $('btw-file-input').onchange = e => { handleBtwFileImport(e.target.files?.[0]); e.target.value = ''; };
 
-$('menu-save-cloud').onclick = saveTemplateToCloud;
 $('tb-save-cloud').onclick = saveTemplateToCloud;
 $('menu-cloud-lib').onclick = () => { renderCloudLibraryModal(); $('modal-cloud-lib').classList.remove('hidden'); };
 $('menu-export-json').onclick = () => {
+  closeMoreMenu();
   const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -2821,16 +3166,15 @@ $('menu-export-json').onclick = () => {
   URL.revokeObjectURL(a.href);
 };
 
-$('menu-page-setup').onclick = openPageSetupModal;
 $('tb-page-setup').onclick = openPageSetupModal;
-$('menu-db-setup').onclick = () => { renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); };
 $('tb-db-setup').onclick = () => { renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); };
 $('btn-open-records-modal').onclick = openPrintDialog;
 $('tb-print-dlg').onclick = openPrintDialog;
 $('btn-open-prop-modal').onclick = openObjectPropsModal;
-$('menu-reprint').onclick = () => { renderReprintModal(); $('modal-reprint').classList.remove('hidden'); };
+$('menu-reprint').onclick = () => { closeMoreMenu(); renderReprintModal(); $('modal-reprint').classList.remove('hidden'); };
 
 $('menu-connect-usb').onclick = async () => {
+  closeMoreMenu();
   try {
     const name = await connectWebUSBPrinter();
     $('bt-usb-badge').textContent = `USB: ${name}`;
@@ -2844,7 +3188,7 @@ $('menu-connect-usb').onclick = async () => {
     toast('err', err?.message || String(err));
   }
 };
-if ($('menu-toggle-relay-host')) $('menu-toggle-relay-host').onclick = toggleRelayHostMode;
+if ($('menu-toggle-relay-host')) $('menu-toggle-relay-host').onclick = () => { closeMoreMenu(); toggleRelayHostMode(); };
 
 // 資料庫精靈按鈕
 $('db-pick-xlsx-btn').onclick = () => $('xlsx-file-input').click();
@@ -2988,6 +3332,7 @@ window.addEventListener('keydown', e => {
 
   if (e.key === 'Escape') {
     pageSetupIsNewFile = false;
+    closeMoreMenu();
     closeMobileDrawers();
     document.querySelectorAll('.bt-modal-backdrop').forEach(m => m.classList.add('hidden'));
     return;
