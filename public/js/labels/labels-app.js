@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.11.1';
+} from '../config.js?v=1.11.2';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.11.1';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.1';
-import { initPWA } from '../pwa.js?v=1.11.1';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.1';
-import { parseBtwFile } from './btw-parser.js?v=1.11.1';
+} from '../firebase.js?v=1.11.2';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.2';
+import { initPWA } from '../pwa.js?v=1.11.2';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.2';
+import { parseBtwFile } from './btw-parser.js?v=1.11.2';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -38,7 +38,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.11.1';
+} from './tspl-webusb.js?v=1.11.2';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -2871,6 +2871,7 @@ $('btn-pr-preview').onclick = () => {
   document.querySelector('[data-bt-view="preview"]').click();
 };
 $('preview-print-now-btn').onclick = openPrintDialog;
+if ($('btn-bottom-quick-print')) $('btn-bottom-quick-print').onclick = openPrintDialog;
 $('btn-pr-browser').onclick = executeBrowserPrint;
 $('btn-pr-webusb').onclick = executeWebUSBPrint;
 if ($('btn-pr-wifi-http')) $('btn-pr-wifi-http').onclick = executeWifiHttpPrint;
@@ -2936,6 +2937,44 @@ window.addEventListener('keydown', e => {
     renderCanvas();
   }
 });
+
+// ---------------- 手機系統導覽列（Android Edge-to-Edge / PWA Standalone）底部防遮擋補償 ----------------
+function syncMobileSafeInsets() {
+  try {
+    const innerH = Number(window.innerHeight) || 0;
+    const vv = window.visualViewport;
+    // 若無虛擬鍵盤彈出（高度差 < 120px），自動補償視覺視窗底部被瀏覽器／系統工具列遮擋的高度
+    let vvBottomOccluded = 0;
+    if (vv && innerH > 0) {
+      const diff = Math.round(innerH - (vv.height + (vv.offsetTop || 0)));
+      if (diff > 2 && diff < 120) vvBottomOccluded = diff;
+    }
+
+    let androidStandaloneComp = 0;
+    if (/\bAndroid\b/i.test(navigator.userAgent || '')) {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;bottom:0;left:0;width:0;height:env(safe-area-inset-bottom,0px);pointer-events:none;visibility:hidden;';
+      document.body.appendChild(probe);
+      const cssSafeBottom = probe.getBoundingClientRect().height || 0;
+      probe.remove();
+
+      const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches
+        || window.matchMedia?.('(display-mode: minimal-ui)')?.matches
+        || window.matchMedia?.('(display-mode: fullscreen)')?.matches;
+      const screenH = Number(window.screen?.height) || 0;
+      const barGap = screenH - innerH;
+      // 當 Android PWA 延伸至底部三鍵(~48px)／手勢(~20px)導覽列後方，且 Chromium 回報 safe-area-inset-bottom = 0 時自動依缺口比例補償
+      if (isStandalone && screenH > 0 && barGap < 64 && cssSafeBottom < 20) {
+        androidStandaloneComp = Math.min(52, Math.max(20, Math.round(76 - Math.max(0, barGap))));
+      }
+    }
+    const safeBottomPx = Math.max(vvBottomOccluded, androidStandaloneComp);
+    document.documentElement.style.setProperty('--bt-safe-bottom', `${safeBottomPx}px`);
+  } catch {}
+}
+syncMobileSafeInsets();
+window.addEventListener('resize', syncMobileSafeInsets);
+window.visualViewport?.addEventListener('resize', syncMobileSafeInsets);
 
 // ---------------- 初始化：還原上次草稿 + Firebase 登入與雲端即時同步 ----------------
 try {
