@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.14.0" />
+  <link rel="stylesheet" href="/css/app.css?v=1.14.1" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.14.0</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.14.1</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -316,7 +316,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.14.0</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.14.1</span>
           </h2>
         </div>
 
@@ -508,6 +508,7 @@
                     <h6 class="font-weight-bold mb-0">進貨登錄</h6>
                     <div class="d-flex flex-wrap" style="gap: 6px;">
                       <button id="print-last-inbound-btn" type="button" class="btn btn-warning btn-sm font-weight-bold hidden">🖨 套印剛入庫標籤</button>
+                      <button id="purchase-new-prod-btn" type="button" class="btn btn-outline-success btn-sm font-weight-bold">+ 新增商品</button>
                       <a href="/labels" class="btn btn-outline-dark btn-sm">條碼工作台</a>
                       <button id="purchase-scan-btn" type="button" class="btn btn-outline-primary btn-sm">掃碼進貨</button>
                       <button id="open-ai-purchase-btn" type="button" class="btn btn-primary btn-sm">AI 拍照辨識</button>
@@ -516,7 +517,10 @@
                   <form id="stockin-form" class="bg-light border rounded p-3 mb-3">
                     <div class="form-row align-items-end">
                       <div class="col-md-4 mb-2 quick-suggest-wrap">
-                        <label class="small text-muted mb-1">搜尋並選擇商品</label>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                          <label class="small text-muted mb-0">搜尋並選擇商品</label>
+                          <button id="purchase-new-prod-link" type="button" class="btn btn-link btn-sm p-0 small font-weight-bold text-success">+ 建新商品</button>
+                        </div>
                         <input id="batch-product-search" type="search" class="form-control form-control-sm mb-1" placeholder="輸入品名或條碼快搜…" autocomplete="off" />
                         <ul id="batch-suggest" class="quick-suggest-list hidden"></ul>
                         <select id="batch-product" class="form-control form-control-sm" required></select>
@@ -1246,7 +1250,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.14.0"></script>
+  <script type="module" src="/js/app.js?v=1.14.1"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1286,6 +1290,6 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.14.0" defer></script>
+  <script src="/js/numpad.js?v=1.14.1" defer></script>
 </body>
 </html>

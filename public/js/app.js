@@ -15,7 +15,7 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.14.0';
+} from './config.js?v=1.14.1';
 import {
   app,
   auth,
@@ -44,7 +44,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.14.0';
+} from './firebase.js?v=1.14.1';
 import {
   $,
   fmtTime,
@@ -60,9 +60,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.14.0';
-import { initPWA } from './pwa.js?v=1.14.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.14.0';
+} from './utils.js?v=1.14.1';
+import { initPWA } from './pwa.js?v=1.14.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.14.1';
 
 let initialRoutePending = parseRoute();
 
@@ -2061,8 +2061,9 @@ function updateAdjPreview() {
   $('adj-preview').textContent = `試算預覽：${before} → ${after}（差異 ${delta >= 0 ? '+' : ''}${delta}）`;
 }
 
-// Modals
-function openProductModal(id = null) {
+let productModalFromPurchase = false;
+function openProductModal(id = null, opts = null) {
+  productModalFromPurchase = Boolean(!id && opts?.fromPurchase);
   if (id) {
     const p = productById.get(id);
     if (!p) return;
@@ -2077,10 +2078,13 @@ function openProductModal(id = null) {
     $('edit-stock').value = p.stock;
     $('edit-lowstock').value = p.lowStock ?? 5;
   } else {
-    $('modal-title').textContent = '新增商品';
+    $('modal-title').textContent = productModalFromPurchase ? '新增商品並帶入進貨' : '新增商品';
     $('product-form').reset();
     $('edit-id').value = '';
-    $('edit-barcode').value = '471' + String(Math.floor(1000000000 + Math.random() * 8999999999));
+    $('edit-barcode').value = opts?.barcode || ('471' + String(Math.floor(1000000000 + Math.random() * 8999999999)));
+    if (opts?.name) $('edit-name').value = opts.name;
+    if (opts?.supplier) $('edit-supplier').value = opts.supplier;
+    $('edit-stock').value = productModalFromPurchase ? 0 : ($('edit-stock').value || 0);
     $('edit-lowstock').value = 5;
   }
   $('product-modal').classList.remove('hidden');
@@ -2644,6 +2648,18 @@ $('sales-terminal-filter').addEventListener('change', renderAdmin);
 $('sales-pay-filter').addEventListener('change', renderAdmin);
 
 $('open-add-btn').onclick = () => openProductModal();
+function openNewProductFromPurchase() {
+  const q = ($('batch-product-search')?.value || '').trim();
+  const isBarcode = /^\d{6,}$/.test(q);
+  openProductModal(null, {
+    fromPurchase: true,
+    barcode: isBarcode ? q : '',
+    name: isBarcode ? '' : q,
+    supplier: ($('batch-supplier')?.value || '').trim()
+  });
+}
+if ($('purchase-new-prod-btn')) $('purchase-new-prod-btn').onclick = openNewProductFromPurchase;
+if ($('purchase-new-prod-link')) $('purchase-new-prod-link').onclick = openNewProductFromPurchase;
 $('close-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
 $('cancel-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
 
@@ -2682,8 +2698,27 @@ $('product-form').onsubmit = async e => {
     updatedBy: currentUser.uid
   };
   try {
-    if (id) await updateDoc(doc(db, 'products', id), payload);
-    else await addDoc(collection(db, 'products'), payload);
+    if (id) {
+      await updateDoc(doc(db, 'products', id), payload);
+    } else {
+      const ref = await addDoc(collection(db, 'products'), payload);
+      if (productModalFromPurchase) {
+        productModalFromPurchase = false;
+        const bp = $('batch-product');
+        if (bp && ![...bp.options].some(o => o.value === ref.id)) {
+          const opt = document.createElement('option');
+          opt.value = ref.id;
+          opt.textContent = `${payload.name}（現存 ${payload.stock}）`;
+          bp.appendChild(opt);
+        }
+        if (bp) bp.value = ref.id;
+        if ($('batch-product-search')) $('batch-product-search').value = payload.name;
+        if ($('batch-cost')) $('batch-cost').value = payload.cost;
+        if (payload.supplier && $('batch-supplier')) $('batch-supplier').value = payload.supplier;
+        showToast('success', `已建立新商品「${payload.name}」並自動帶入進貨表單，請填進貨數量後入庫！`);
+        setTimeout(() => $('batch-qty')?.focus(), 80);
+      }
+    }
     $('product-modal').classList.add('hidden');
   } catch (err) { showToast('error', '儲存失敗：' + (err.message || err)); }
 };
@@ -3450,7 +3485,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.14.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.14.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3564,7 +3599,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.14.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.14.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -3626,7 +3661,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.14.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.14.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3699,7 +3734,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.14.0: 批次實盤模式 ----------------
+// ---------------- v1.14.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3806,7 +3841,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.14.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.14.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
