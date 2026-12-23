@@ -1211,6 +1211,18 @@ body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
     box-shadow: none !important;
     background: #fff !important;
   }
+  body.printing-receipt #receipt-modal .card-header {
+    background: #fff !important;
+    color: #000 !important;
+    border-bottom: 1px dashed #666 !important;
+    text-align: center;
+    justify-content: center !important;
+  }
+  body.printing-receipt #rcpt-reprint-badge {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1.5px solid #000 !important;
+  }
   body.printing-receipt #receipt-modal .card-footer,
   body.printing-receipt #close-receipt-btn { display: none !important; }
 }

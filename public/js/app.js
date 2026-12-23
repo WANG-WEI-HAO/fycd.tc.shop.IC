@@ -15,7 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.15.3';
+} from './config.js?v=1.16.0';
+import {
+  showReceiptModal as renderSharedReceiptModal,
+  buildReceiptText,
+  triggerReceiptPrint
+} from './receipt.js?v=1.16.0';
 import {
   app,
   auth,
@@ -44,7 +49,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.15.3';
+} from './firebase.js?v=1.16.0';
 import {
   $,
   fmtTime,
@@ -60,9 +65,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.15.3';
-import { initPWA } from './pwa.js?v=1.15.3';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.15.3';
+} from './utils.js?v=1.16.0';
+import { initPWA } from './pwa.js?v=1.16.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.16.0';
 
 let initialRoutePending = parseRoute();
 
@@ -924,33 +929,11 @@ function updateCashCalc() {
   }
 }
 
-function showReceiptModal(rcpt) {
+let lastReceiptOptions = { isReprint: false };
+function showReceiptModal(rcpt, options = {}) {
   lastReceiptData = rcpt;
-  const modal = $('receipt-modal');
-  if (!modal) return;
-  $('rcpt-no').textContent = rcpt.receiptNo || rcpt.id?.slice(0, 8) || '—';
-  $('rcpt-meta').textContent = `${fmtTime(rcpt.createdAt)} · ${rcpt.terminalId} · ${rcpt.cashierName}`;
-  $('rcpt-items').innerHTML = (rcpt.items || []).map(i => {
-    const origP = Number(i.origPrice ?? i.price);
-    const curP = Number(i.price);
-    const hasD = origP > curP;
-    return `
-    <div class="d-flex justify-content-between py-1 border-bottom">
-      <span>${i.name} × ${i.qty}${hasD ? ` <small class="text-danger">(${i.discountNote || `折$${origP - curP}`})</small>` : ''}</span>
-      <span class="tabular-nums font-weight-bold">${hasD ? `<small class="text-muted mr-1" style="text-decoration:line-through;">$${origP * Number(i.qty)}</small>` : ''}NT$ ${(curP * Number(i.qty)).toLocaleString('zh-TW')}</span>
-    </div>`;
-  }).join('') + (Number(rcpt.orderDiscount || 0) > 0
-    ? `<div class="d-flex justify-content-between py-1 border-bottom text-danger small"><span>整單折讓${rcpt.discountReason ? `（${rcpt.discountReason}）` : ''}</span><span class="tabular-nums">-NT$ ${Number(rcpt.orderDiscount).toLocaleString('zh-TW')}</span></div>`
-    : '');
-  $('rcpt-pay').textContent = rcpt.payment;
-  $('rcpt-total').textContent = `NT$ ${Number(rcpt.total).toLocaleString('zh-TW')}`;
-  const isCash = rcpt.payment === '現金';
-  $('rcpt-recv-row').classList.toggle('hidden', !isCash);
-  $('rcpt-change-row').classList.toggle('hidden', !isCash);
-  $('rcpt-recv').textContent = `NT$ ${Number(rcpt.received).toLocaleString('zh-TW')}`;
-  $('rcpt-change').textContent = `NT$ ${Number(rcpt.change).toLocaleString('zh-TW')}`;
-  modal.classList.remove('hidden');
-  setTimeout(() => $('receipt-ok-btn')?.focus(), 40);
+  lastReceiptOptions = { ...options };
+  renderSharedReceiptModal(rcpt, lastReceiptOptions);
 }
 
 async function checkout() {
@@ -1665,16 +1648,26 @@ function renderAdmin() {
           </span>
         </div>`).join('')}
         ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${o.voidReason}</div>` : ''}
-        ${(canSettleCredit || canReturnSale) ? `
-          <div class="text-right mt-2 pt-2 border-top d-flex justify-content-end" style="gap:8px;">
-            ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
-            ${canReturnSale ? `<button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>` : ''}
-          </div>` : ''}
+        <div class="text-right mt-2 pt-2 border-top d-flex flex-wrap justify-content-end" style="gap:8px;">
+          <button type="button" data-reprint-sale="${o.id}" class="btn btn-outline-dark btn-sm font-weight-bold">🖨 補印小票</button>
+          ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
+          ${canReturnSale ? `<button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>` : ''}
+        </div>
       </td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">沒有符合條件的銷售紀錄</td></tr>`;
   $('sales-tbody').querySelectorAll('[data-sale]').forEach(tr => tr.onclick = () => {
     expandedSale = expandedSale === tr.dataset.sale ? null : tr.dataset.sale;
     renderAdmin();
+  });
+  $('sales-tbody').querySelectorAll('[data-reprint-sale]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      const target = sales.find(x => x.id === btn.dataset.reprintSale);
+      if (!target) return;
+      const opts = { isReprint: true, reprintAt: new Date().toISOString() };
+      showReceiptModal(target, opts);
+      triggerReceiptPrint(target, opts);
+    };
   });
   $('sales-tbody').querySelectorAll('[data-settle-credit]').forEach(btn => {
     btn.onclick = async e => {
@@ -3046,36 +3039,16 @@ if ($('receipt-ok-btn')) $('receipt-ok-btn').onclick = () => $('receipt-modal').
 if ($('monthly-date')) $('monthly-date').addEventListener('change', renderMonthlyAndARAP);
 if ($('receipt-copy-btn')) $('receipt-copy-btn').onclick = async () => {
   if (!lastReceiptData) return;
-  const r = lastReceiptData;
-  const lines = [
-    '【崇元福利社智慧核】銷售明細',
-    `單號：${r.receiptNo || r.id?.slice(0,8)}`,
-    `時間：${fmtTime(r.createdAt)}｜機台：${r.terminalId}`,
-    '----------------',
-    ...(r.items || []).map(i => {
-      const origP = Number(i.origPrice ?? i.price);
-      const curP = Number(i.price);
-      const discTag = origP > curP ? `（原價$${origP}，${i.discountNote || `折$${origP - curP}`}）` : '';
-      return `${i.name} × ${i.qty}${discTag}  NT$ ${(curP * Number(i.qty)).toLocaleString('zh-TW')}`;
-    }),
-    '----------------',
-    ...(Number(r.orderDiscount || 0) > 0 ? [`整單折讓${r.discountReason ? `（${r.discountReason}）` : ''}：-NT$ ${Number(r.orderDiscount).toLocaleString('zh-TW')}`] : []),
-    `總金額：NT$ ${Number(r.total).toLocaleString('zh-TW')}（${r.payment}）`,
-    ...(r.payment === '現金' ? [`實收：NT$ ${Number(r.received).toLocaleString('zh-TW')}｜找零：NT$ ${Number(r.change).toLocaleString('zh-TW')}`] : [])
-  ].join('\n');
+  const lines = buildReceiptText(lastReceiptData, lastReceiptOptions);
   try {
     await navigator.clipboard.writeText(lines);
-    showToast('success', '已複製銷售明細，可直接貼到 LINE');
+    showToast('success', lastReceiptOptions.isReprint ? '已複製銷售明細（補印），可直接貼到 LINE' : '已複製銷售明細，可直接貼到 LINE');
   } catch {
     prompt('請手動複製明細：', lines);
   }
 };
 if ($('receipt-print-btn')) $('receipt-print-btn').onclick = () => {
-  document.body.classList.add('printing-receipt');
-  const cleanup = () => document.body.classList.remove('printing-receipt');
-  window.addEventListener('afterprint', cleanup, { once: true });
-  window.print();
-  setTimeout(cleanup, 1200);
+  triggerReceiptPrint(lastReceiptData, lastReceiptOptions);
 };
 
 function renderPurchaseDraft() {
@@ -3557,7 +3530,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.15.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.16.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3671,7 +3644,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.15.3: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.16.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -3733,7 +3706,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.15.3: 低庫存叫貨清單 ----------------
+// ---------------- v1.16.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3806,7 +3779,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.15.3: 批次實盤模式 ----------------
+// ---------------- v1.16.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3913,7 +3886,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.15.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.16.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.15.3-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.16.0-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.15.3`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.16.0`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -23,7 +23,7 @@
 - **營運總覽與日結關帳（`/admin/overview`）**：即時毛利、近 14 日營收趨勢 SVG 圖表、付款佔比、月份報表與熱銷 Top 10、開班備用金／實點現金長短款核對與關帳存檔。
 - **產品管理（`/admin/products`）**：移動加權平均成本、安全庫存警示、低庫存叫貨清單（一鍵複製傳 LINE／匯出 CSV）、掃碼補綁條碼、單品一鍵拋轉印標籤。
 - **整批進貨與應付管理（`/admin/purchases`）**：多品項整批原子入庫、進貨頁直接 **`+ 新增商品`（含掃到新條碼自動開窗建檔並帶入入庫）**、供應商應付未結彙總與核銷、進貨單紅字作廢沖銷、入庫完成一鍵套印條碼標籤並回寫列印狀態。
-- **銷售明細與退貨沖銷（`/admin/sales`）**：整單或單品部分退貨（自動產生 `R-` 紅字沖銷單並回補庫存）、記帳應收彙總與核銷、CSV／完整 JSON 備份匯出。
+- **銷售明細與退貨沖銷（`/admin/sales`）**：展開單據明細支援 **「🖨 補印小票」**（與 POS 結帳共用 `js/receipt.js` 模組並自動標註 **`【補印】`** 與補印時間）、整單或單品部分退貨（自動產生 `R-` 紅字沖銷單並回補庫存）、記帳應收彙總與核銷、CSV／完整 JSON 備份匯出。
 - **盤點調整（`/admin/inventory`）**：單品盤點與多品項批次實盤模式，自動記錄盤盈虧流水帳與盤損成本合計。
 
 ### 3. 「一人多角」五角色權限與預先指派白名單（`/admin/staff`）
@@ -58,7 +58,7 @@
 | `/admin/overview` | 進銷存管理 — 營運總覽、日結關帳與月份報表 |
 | `/admin/products` | 進銷存管理 — 產品管理、低庫存叫貨清單與單品印標籤 |
 | `/admin/purchases` | 進銷存管理 — 整批進貨單、供應商應付核銷與進貨套印 |
-| `/admin/sales` | 進銷存管理 — 銷售明細、退貨沖銷與記帳應收核銷 |
+| `/admin/sales` | 進銷存管理 — 銷售明細、補印小票、退貨沖銷與記帳應收核銷 |
 | `/admin/inventory` | 進銷存管理 — 單品／批次實盤調整與盤損紀錄 |
 | `/admin/staff` | 進銷存管理 — 人員多角色權限、預先指派白名單與機台設定 |
 | `/guide.html` | 內建圖文操作說明書與完整版本更新紀錄（支援關鍵字搜尋與離線閱讀） |
@@ -85,6 +85,7 @@ fycd.tc.shop.IC/
 │       ├── config.js              # 版本常數、Firebase 設定與多角色權限矩陣（ROLE_ACCESS）
 │       ├── firebase.js            # Firebase Auth / Firestore / App Check / Vertex AI 初始化
 │       ├── router.js              # History API 前端路由管理
+│       ├── receipt.js             # 共用小票／收據渲染、LINE 複製明細與列印模組（支援補印標註）
 │       ├── utils.js               # 原子流水單號交易、加權平均成本、台北時區工具
 │       ├── pwa.js                 # Service Worker 註冊與非侵入式更新橫幅
 │       ├── numpad.js              # 自訂觸控數字鍵盤

@@ -33,6 +33,7 @@ const esmFiles = [
   'public/js/utils.js',
   'public/js/pwa.js',
   'public/js/router.js',
+  'public/js/receipt.js',
   'public/js/app.js',
   'public/js/labels/barcode-engine.js',
   'public/js/labels/btw-parser.js',
