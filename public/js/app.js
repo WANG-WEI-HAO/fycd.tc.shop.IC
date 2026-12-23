@@ -15,7 +15,7 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.15.0';
+} from './config.js?v=1.15.1';
 import {
   app,
   auth,
@@ -44,7 +44,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.15.0';
+} from './firebase.js?v=1.15.1';
 import {
   $,
   fmtTime,
@@ -60,9 +60,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.15.0';
-import { initPWA } from './pwa.js?v=1.15.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.15.0';
+} from './utils.js?v=1.15.1';
+import { initPWA } from './pwa.js?v=1.15.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.15.1';
 
 let initialRoutePending = parseRoute();
 
@@ -2169,6 +2169,22 @@ async function handleDecodedBarcode(decodedText) {
     return;
   }
 
+  // 新增／編輯商品視窗掃條碼模式：填入 #edit-barcode，不關閉商品視窗
+  if (scannerMode === 'product-edit') {
+    await closeCameraScanner();
+    $('edit-barcode').value = code;
+    const editingId = $('edit-id')?.value || '';
+    const dup = products.find(x => x.barcode === code && x.id !== editingId);
+    if (dup) {
+      showToast('warning', `注意：此條碼目前已綁定「${dup.name}」`);
+    } else {
+      showScanPopup(true, `已帶入條碼：${code}`, '請確認品名與售價後儲存');
+    }
+    scannerMode = 'pos';
+    setTimeout(() => $('edit-name')?.focus(), 80);
+    return;
+  }
+
   // 進貨頁掃條碼模式：關閉相機 → 自動帶入進貨表單
   if (scannerMode === 'purchase') {
     await closeCameraScanner();
@@ -2660,6 +2676,28 @@ function openNewProductFromPurchase() {
 }
 if ($('purchase-new-prod-btn')) $('purchase-new-prod-btn').onclick = openNewProductFromPurchase;
 if ($('purchase-new-prod-link')) $('purchase-new-prod-link').onclick = openNewProductFromPurchase;
+if ($('edit-barcode-scan-btn')) {
+  $('edit-barcode-scan-btn').onclick = () => {
+    scannerMode = 'product-edit';
+    if ($('scanner-live-cart')) $('scanner-live-cart').classList.add('hidden');
+    if ($('scanner-checkout-btn')) $('scanner-checkout-btn').classList.add('hidden');
+    $('scanner-last-result')?.classList.add('hidden');
+    $('scanner-modal').classList.remove('hidden');
+    startCameraScanner();
+  };
+}
+if ($('edit-barcode')) {
+  $('edit-barcode').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const code = e.target.value.trim();
+      const editingId = $('edit-id')?.value || '';
+      const dup = code ? products.find(x => x.barcode === code && x.id !== editingId) : null;
+      if (dup) showToast('warning', `注意：此條碼目前已綁定「${dup.name}」`);
+      $('edit-name')?.focus();
+    }
+  });
+}
 $('close-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
 $('cancel-modal-btn').onclick = () => $('product-modal').classList.add('hidden');
 
@@ -3485,7 +3523,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.15.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.15.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3599,7 +3637,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.15.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.15.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -3661,7 +3699,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.15.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.15.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3734,7 +3772,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.15.0: 批次實盤模式 ----------------
+// ---------------- v1.15.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3841,7 +3879,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.15.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.15.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
