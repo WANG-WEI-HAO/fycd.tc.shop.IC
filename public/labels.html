@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.10.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.11.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,9 +33,10 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.10.0</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.11.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
+          <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
         </div>
         <div class="bt-title-right">
           <span id="bt-user-label" class="bt-user-label">驗證登入中…</span>
@@ -57,6 +58,7 @@
         <button type="button" class="bt-menu-item" id="menu-db-setup">資料庫設定<span class="bt-kbd-hint"> (Ctrl+D)</span></button>
         <button type="button" class="bt-menu-item" id="menu-reprint">歷史與重印</button>
         <button type="button" class="bt-menu-item" id="menu-connect-usb">連接 USB 標籤機</button>
+        <button type="button" class="bt-menu-item" id="menu-toggle-relay-host" title="將本機設為店內無線列印主機，手機／其他 POS 可透過 Wi-Fi 遠端傳送至此標籤機自動出紙">📡 店內列印主機：關</button>
       </div>
 
       <!-- 標準快捷工具列（字型/字級/字寬%/對齊/列印） -->
@@ -388,24 +390,48 @@
   </div>
 
   <!-- ================= 對話框 1：頁面設定 / 新增範本精靈 (Page Setup) ================= -->
+  <datalist id="printer-presets-datalist"></datalist>
   <div id="modal-page-setup" class="bt-modal-backdrop hidden">
-    <div class="bt-dialog" style="max-width:560px;">
+    <div class="bt-dialog" style="max-width:580px;">
       <div class="bt-dialog-head">
-        <span>頁面設定與多排耗材配置（Page Setup）</span>
+        <span>頁面設定與多廠牌印表機配置（預設 TSC TTP-345）</span>
         <button type="button" class="bt-btn" data-close-modal="modal-page-setup" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
-        <div class="bt-prop-2col" style="margin-bottom:10px;">
+        <div style="margin-bottom:8px;">
+          <label style="font-size:12px;font-weight:700;">快速選擇常用廠牌型號（預設 TSC TTP-345，亦支援 Zebra / Godex / Argox / 芯燁 / 佳博 / Wi-Fi 印表機）</label>
+          <select id="ps-printer-preset" class="bt-select-sm" style="width:100%;"></select>
+        </div>
+        <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div>
-            <label style="font-size:12px;font-weight:700;">目標標籤印表機</label>
-            <input id="ps-printer" type="text" class="bt-input-sm" style="width:100%;" value="TSC TTP-345" />
+            <label style="font-size:12px;font-weight:700;">印表機型號名稱（可自訂）</label>
+            <input id="ps-printer" list="printer-presets-datalist" type="text" class="bt-input-sm" style="width:100%;" value="TSC TTP-345" />
           </div>
           <div>
             <label style="font-size:12px;font-weight:700;">解析度 (DPI)</label>
             <select id="ps-dpi" class="bt-select-sm" style="width:100%;">
-              <option value="300" selected>300 dpi (TSC TTP-345)</option>
-              <option value="203">203 dpi (TTP-244 / TE200)</option>
-              <option value="600">600 dpi</option>
+              <option value="300" selected>300 dpi (預設 TSC TTP-345 / 高解析)</option>
+              <option value="203">203 dpi (TTP-244 / ZD220 / G500 / 熱感機)</option>
+              <option value="600">600 dpi (超高解析標籤機)</option>
+            </select>
+          </div>
+        </div>
+        <div class="bt-prop-2col" style="margin-bottom:10px;">
+          <div>
+            <label style="font-size:12px;font-weight:700;">直印指令語言</label>
+            <select id="ps-lang" class="bt-select-sm" style="width:100%;">
+              <option value="TSPL" selected>TSPL / TSPL2（預設 TSC / 佳博 / 芯燁 / 漢印）</option>
+              <option value="ZPL">ZPL II（Zebra 斑馬 / Godex 科誠 / Argox 立象）</option>
+              <option value="ESCPOS">ESC/POS（Epson / Star / 熱感連續紙機）</option>
+              <option value="DRIVER">Wi-Fi / AirPrint / 系統驅動列印（@page）</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:12px;font-weight:700;">耗材電眼感應模式</label>
+            <select id="ps-media-type" class="bt-select-sm" style="width:100%;">
+              <option value="gap" selected>間隙標籤紙（Gap / 模切貼紙）</option>
+              <option value="continuous">連續紙（Continuous / 無間隙）</option>
+              <option value="bline">黑標紙（Black Mark）</option>
             </select>
           </div>
         </div>
@@ -500,19 +526,49 @@
 
   <!-- ================= 對話框 3：原版風格「列印 (Ctrl+P)」與選取紀錄表 ================= -->
   <div id="modal-print" class="bt-modal-backdrop hidden">
-    <div class="bt-dialog" style="max-width:780px;">
+    <div class="bt-dialog" style="max-width:820px;">
       <div class="bt-dialog-head">
-        <span>列印設定與紀錄選取</span>
+        <span>列印設定與紀錄選取（預設 TSC TTP-345 · 支援多廠牌與 Wi-Fi 列印）</span>
         <button type="button" class="bt-btn" data-close-modal="modal-print" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
         <div class="bt-modal-2panel" style="margin-bottom:10px;">
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
-            <div style="font-weight:700;color:#0067b8;margin-bottom:6px;">1. 印表機與濃度速度</div>
-            <div class="bt-prop-row"><label>目標印表機</label><input id="pr-printer" type="text" class="bt-input-sm" value="TSC TTP-345 (300 dpi)" /></div>
-            <div class="bt-prop-2col">
-              <div><label style="font-size:11px;">速度 (ips)</label><input id="pr-speed" type="number" step="0.5" min="1" max="8" value="3.0" class="bt-input-sm" style="width:100%;" /></div>
+            <div style="font-weight:700;color:#0067b8;margin-bottom:6px;">1. 印表機、指令集與 Wi-Fi 設定</div>
+            <div class="bt-prop-row">
+              <label>廠牌快速選</label>
+              <select id="pr-printer-preset" class="bt-select-sm"></select>
+            </div>
+            <div class="bt-prop-row">
+              <label>印表機型號</label>
+              <input id="pr-printer" list="printer-presets-datalist" type="text" class="bt-input-sm" value="TSC TTP-345" />
+            </div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div>
+                <label style="font-size:11px;">指令集語言</label>
+                <select id="pr-lang" class="bt-select-sm" style="width:100%;">
+                  <option value="TSPL" selected>TSPL2 (預設 TSC/佳博/芯燁)</option>
+                  <option value="ZPL">ZPL II (Zebra/Godex/Argox)</option>
+                  <option value="ESCPOS">ESC/POS (熱感小票/標籤機)</option>
+                  <option value="DRIVER">Wi-Fi / AirPrint / 系統驅動</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;">解析度 (DPI)</label>
+                <select id="pr-dpi" class="bt-select-sm" style="width:100%;">
+                  <option value="300" selected>300 dpi</option>
+                  <option value="203">203 dpi</option>
+                  <option value="600">600 dpi</option>
+                </select>
+              </div>
+            </div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:11px;">速度 (ips)</label><input id="pr-speed" type="number" step="0.5" min="1" max="12" value="3.0" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;">明暗濃度 (1-15)</label><input id="pr-density" type="number" min="1" max="15" value="8" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div class="bt-prop-row" style="margin-bottom:0;">
+              <label title="若為內建 HTTP 列印端點之 Wi-Fi 條碼機（如 Zebra http://192.168.1.100/pstprnt）或本機橋接器，可填入網址直接傳送">Wi-Fi IP 網址</label>
+              <input id="pr-wifi-url" type="url" class="bt-input-sm" placeholder="選填：如 http://192.168.1.100/pstprnt" />
             </div>
           </div>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;">
@@ -524,10 +580,15 @@
                 <option value="fixed">固定常數張數</option>
               </select>
             </div>
-            <div class="bt-prop-2col">
+            <div class="bt-prop-2col" style="margin-bottom:8px;">
               <div id="pr-copies-field-wrap"><label style="font-size:11px;">綁定份數欄</label><select id="pr-copies-field" class="bt-select-sm" style="width:100%;"></select></div>
               <div id="pr-copies-fixed-wrap" class="hidden"><label style="font-size:11px;">每筆列印張數</label><input id="pr-copies-fixed" type="number" min="1" value="3" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;">序列化組數</label><input id="pr-serial-count" type="number" min="1" value="1" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div style="background:#ffffff;border:1px dashed #cbd5e1;border-radius:5px;padding:7px 9px;font-size:11.5px;color:#475569;line-height:1.45;">
+              💡 <strong>無線／多機列印提示</strong>：<br/>
+              • 一般 Wi-Fi / AirPrint 印表機請點 <strong>「🖨 驅動 / Wi-Fi 列印」</strong>。<br/>
+              • 手機想無線遙控櫃台 USB 標籤機，可在櫃台電腦點上方選單開啟 <strong>「📡 店內列印主機」</strong>，手機點下方 <strong>「📡 傳送列印主機」</strong> 即秒出紙！
             </div>
           </div>
         </div>
@@ -575,12 +636,14 @@
       <div class="bt-dialog-foot bt-print-foot">
         <div class="bt-print-foot-group">
           <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-preview">👁 三排預覽</button>
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-download-tspl">⬇ 下載 .prn</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-download-tspl">⬇ 下載指令檔</button>
         </div>
         <div class="bt-print-foot-group">
           <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-print">取消</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-relay" style="border-color:#d97706;color:#b45309;font-weight:700;" title="透過雲端佇列傳送至已開啟「📡 店內列印主機」之櫃台標籤機自動出紙">📡 傳送列印主機</button>
+          <button type="button" class="bt-btn bt-btn-outline hidden" id="btn-pr-wifi-http" style="border-color:#0d9488;color:#0f766e;font-weight:700;">🌐 Wi-Fi IP 直傳</button>
           <button type="button" class="bt-btn bt-btn-outline" id="btn-pr-webusb" style="border-color:#0284c7;color:#0369a1;font-weight:700;">⚡ WebUSB 直印</button>
-          <button type="button" class="bt-btn bt-btn-primary" id="btn-pr-browser">🖨 瀏覽器列印</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="btn-pr-browser">🖨 驅動 / Wi-Fi 列印</button>
         </div>
       </div>
     </div>
@@ -658,6 +721,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.10.0"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.11.0"></script>
 </body>
 </html>

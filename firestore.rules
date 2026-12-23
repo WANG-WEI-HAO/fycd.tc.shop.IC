@@ -208,7 +208,9 @@ rules_version = '2';
 //   - name: string (required, 1..150 chars) - template display name
 //   - categoryMap: string (optional, 0..100 chars) - mapped product category for auto-matching
 //   - sourceFileName: string (optional, 0..200 chars) - imported source file name (e.g. '.btw')
-//   - printerName: string (optional, 0..120 chars) - target label printer name
+//   - printerName: string (optional, 0..120 chars) - target label printer name (default 'TSC TTP-345')
+//   - printerLang: string (optional, enum: ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER']) - printer command language / driver mode
+//   - wifiEndpoint: string (optional, 0..250 chars) - optional Wi-Fi / HTTP direct print endpoint URL or host
 //   - dpi: number (required, 100..1200) - printer resolution in DPI
 //   - page: map (required, 1..35 keys) - page & grid layout geometry settings
 //   - objects: list (required, 0..200 entries) - canvas design objects
@@ -228,7 +230,8 @@ rules_version = '2';
 //   - templateId: string (optional, 0..128 chars) - referenced label template ID
 //   - templateName: string (required, 1..150 chars) - snapshot of label template name
 //   - printerName: string (optional, 0..120 chars) - target printer name
-//   - channel: string (required, enum: ['css', 'webusb', 'tspl']) - print output channel
+//   - printerLang: string (optional, enum: ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER']) - printer command language / driver mode
+//   - channel: string (required, enum: ['css', 'webusb', 'tspl', 'relay', 'wifi_http']) - print output channel
 //   - totalLabels: number (required, 1..1000000) - total printed label count
 //   - totalRows: number (optional, 0..1000000) - total printed row/sheet count
 //   - startCell: number (optional, 1..50) - starting grid cell position
@@ -238,6 +241,31 @@ rules_version = '2';
 //   - terminalId: string (optional, 0..50 chars) - terminal code
 //   - createdAt: timestamp | ISO date string (required, immutable) - print timestamp
 //   - createdBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - operator UID
+//
+// Collection: label_print_queue/{queueId} (Wi-Fi／雲端遠端列印佇列中繼站)
+// Document ID: string (auto-ID or queue job ID)
+// Read by approved users; create by approved users (status locked to 'queued' & createdBy == request.auth.uid);
+// update by approved relay host / operator (only ['status', 'errorMsg', 'hostName', 'updatedAt'] mutable; payload immutable);
+// delete by admin or original approved creator
+// Fields:
+//   - templateName: string (required, 1..150 chars, immutable) - snapshot of label template name
+//   - printerName: string (optional, 0..120 chars, immutable) - target printer name
+//   - printerLang: string (required, enum: ['TSPL', 'ZPL', 'ESCPOS'], immutable) - raw printer command language
+//   - dpi: number (required, 100..1200, immutable) - printer resolution in DPI
+//   - totalLabels: number (required, 1..10000, immutable) - total queued label count
+//   - totalRows: number (required, 1..5000, immutable) - total queued row count
+//   - startCell: number (optional, 1..50, immutable) - starting grid cell position
+//   - batchReceiptNo: string (optional, 0..60 chars, immutable) - linked stock-in batch receipt number
+//   - templateSnapshot: map (required, 1..25 keys, immutable) - serialized label template geometry & objects snapshot
+//   - rowsData: list (required, 1..300 entries, first element must be a map, immutable) - packed row/cell label data
+//   - status: string (required, enum: ['queued', 'printing', 'printed', 'failed']) - relay execution status
+//   - errorMsg: string (optional, 0..300 chars) - failure diagnostic message from relay host
+//   - hostName: string (optional, 0..100 chars) - relay host workstation / terminal display name
+//   - operatorName: string (required, 1..100 chars, immutable) - sender operator display name
+//   - terminalId: string (optional, 0..50 chars, immutable) - sender terminal code
+//   - createdAt: timestamp | ISO date string (required, immutable) - enqueue timestamp
+//   - createdBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - sender UID
+//   - updatedAt: timestamp | ISO date string (optional) - last relay status update timestamp
 //
 // ===============================================================
 
@@ -723,8 +751,8 @@ service cloud.firestore {
     function isValidLabelTemplate(data) {
       let requiredFields = ['name', 'dpi', 'page', 'objects'];
       let allowedFields = [
-        'name', 'categoryMap', 'sourceFileName', 'printerName', 'dpi',
-        'page', 'objects', 'namedSources', 'formFields', 'dbConfig',
+        'name', 'categoryMap', 'sourceFileName', 'printerName', 'printerLang', 'wifiEndpoint',
+        'dpi', 'page', 'objects', 'namedSources', 'formFields', 'dbConfig',
         'referencePreview', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -733,6 +761,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'categoryMap', 0, 100) &&
         isValidOptionalString(data, 'sourceFileName', 0, 200) &&
         isValidOptionalString(data, 'printerName', 0, 120) &&
+        (!('printerLang' in data) || (data.printerLang is string && data.printerLang in ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'])) &&
+        isValidOptionalString(data, 'wifiEndpoint', 0, 250) &&
         isValidNumberRange(data.dpi, 100, 1200) &&
         data.page is map && data.page.size() >= 1 && data.page.size() <= 35 &&
         data.objects is list && data.objects.size() <= 200 &&
@@ -752,7 +782,7 @@ service cloud.firestore {
         'operatorName', 'createdAt', 'createdBy'
       ];
       let allowedFields = [
-        'templateId', 'templateName', 'printerName', 'channel',
+        'templateId', 'templateName', 'printerName', 'printerLang', 'channel',
         'totalLabels', 'totalRows', 'startCell', 'batchReceiptNo',
         'records', 'operatorName', 'terminalId', 'createdAt', 'createdBy'
       ];
@@ -761,7 +791,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'templateId', 0, 128) &&
         isValidString(data.templateName, 1, 150) &&
         isValidOptionalString(data, 'printerName', 0, 120) &&
-        data.channel is string && data.channel in ['css', 'webusb', 'tspl'] &&
+        (!('printerLang' in data) || (data.printerLang is string && data.printerLang in ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'])) &&
+        data.channel is string && data.channel in ['css', 'webusb', 'tspl', 'relay', 'wifi_http'] &&
         isValidNumberRange(data.totalLabels, 1, 1000000) &&
         isValidOptionalNumberRange(data, 'totalRows', 0, 1000000) &&
         isValidOptionalNumberRange(data, 'startCell', 1, 50) &&
@@ -772,6 +803,41 @@ service cloud.firestore {
         isValidOptionalString(data, 'terminalId', 0, 50) &&
         (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
         isValidString(data.createdBy, 1, 128);
+    }
+
+    function isValidLabelPrintQueueJob(data) {
+      let requiredFields = [
+        'templateName', 'printerLang', 'dpi', 'totalLabels', 'totalRows',
+        'templateSnapshot', 'rowsData', 'status', 'operatorName',
+        'createdAt', 'createdBy'
+      ];
+      let allowedFields = [
+        'templateName', 'printerName', 'printerLang', 'dpi', 'totalLabels',
+        'totalRows', 'startCell', 'batchReceiptNo', 'templateSnapshot',
+        'rowsData', 'status', 'errorMsg', 'hostName', 'operatorName',
+        'terminalId', 'createdAt', 'createdBy', 'updatedAt'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.templateName, 1, 150) &&
+        isValidOptionalString(data, 'printerName', 0, 120) &&
+        data.printerLang is string && data.printerLang in ['TSPL', 'ZPL', 'ESCPOS'] &&
+        isValidNumberRange(data.dpi, 100, 1200) &&
+        isValidNumberRange(data.totalLabels, 1, 10000) &&
+        isValidNumberRange(data.totalRows, 1, 5000) &&
+        isValidOptionalNumberRange(data, 'startCell', 1, 50) &&
+        isValidOptionalString(data, 'batchReceiptNo', 0, 60) &&
+        data.templateSnapshot is map && data.templateSnapshot.size() >= 1 && data.templateSnapshot.size() <= 25 &&
+        data.rowsData is list && data.rowsData.size() >= 1 && data.rowsData.size() <= 300 &&
+        data.rowsData[0] is map &&
+        data.status is string && data.status in ['queued', 'printing', 'printed', 'failed'] &&
+        isValidOptionalString(data, 'errorMsg', 0, 300) &&
+        isValidOptionalString(data, 'hostName', 0, 100) &&
+        isValidString(data.operatorName, 1, 100) &&
+        isValidOptionalString(data, 'terminalId', 0, 50) &&
+        (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
+        isValidString(data.createdBy, 1, 128) &&
+        isValidOptionalTimestampOrDateString(data, 'updatedAt');
     }
 
     // ===============================================================
@@ -1049,6 +1115,30 @@ service cloud.firestore {
         isValidLabelPrintJob(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
       allow delete: if isAdmin();
+    }
+
+    // Real-time Wi-Fi / Cloud Remote Print Relay Queue:
+    // - read: approved users (for sender status tracking & USB relay host polling/listening).
+    // - create: approved users (initial status locked to 'queued', creator UID locked to request.auth.uid).
+    // - update: approved relay host / operator (full validator enforced, core payload & provenance immutable,
+    //   only ['status', 'errorMsg', 'hostName', 'updatedAt'] mutable).
+    // - delete: admin, or the approved original creator cleaning up their queued/completed job.
+    match /label_print_queue/{queueId} {
+      allow read: if isApproved();
+      allow create: if isApproved() &&
+        isValidLabelPrintQueueJob(request.resource.data) &&
+        request.resource.data.status == 'queued' &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if isApproved() &&
+        isValidLabelPrintQueueJob(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'templateName', 'printerLang', 'dpi', 'totalLabels', 'totalRows',
+          'templateSnapshot', 'rowsData', 'operatorName', 'createdAt', 'createdBy'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'errorMsg', 'hostName', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() || (isApproved() && resource.data.createdBy == request.auth.uid);
     }
 
     // Default deny all other paths.

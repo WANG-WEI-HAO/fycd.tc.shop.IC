@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.10.0</span>
+        <span class="ver-pill">v1.11.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -692,7 +692,7 @@
       </article>
 
       <!-- 10. 條碼標籤設計與列印工作台 -->
-      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 bartender btw tspl webusb tsc ttp-345 列印 1x3 套印 範本 雲端範本庫">
+      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 套印 範本 雲端範本庫">
         <div class="card-head">
           <span class="step-badge">10</span>
           <h2>條碼標籤設計與列印工作台（相容 BarTender <span class="code">.btw</span>）</h2>
@@ -726,9 +726,9 @@
             <polygon points="532,62 525,57 525,67" fill="#64748b"/>
 
             <rect x="534" y="20" width="138" height="84" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
-            <text x="603" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">4. 雙通道精準列印</text>
-            <text x="603" y="70" text-anchor="middle" font-size="11" fill="#334155">1×3 指定起始第 1~3 格</text>
-            <text x="603" y="88" text-anchor="middle" font-size="11" fill="#334155">驅動列印 / WebUSB 直連</text>
+            <text x="603" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">4. 多廠牌 / Wi-Fi 印</text>
+            <text x="603" y="70" text-anchor="middle" font-size="11" fill="#334155">預設 TSC TTP-345 相容多牌</text>
+            <text x="603" y="88" text-anchor="middle" font-size="11" fill="#334155">Wi-Fi / WebUSB / 店內主機</text>
           </svg>
         </div>
         <ul>
@@ -742,7 +742,13 @@
               <li><strong>現場資料輸入表</strong>：切換底部 <strong>「資料輸入表」</strong> 頁籤，免改排版直接輸入品名、效期、售價與張數立即印出。</li>
             </ul>
           </li>
-          <li><strong><span class="code">1×3</span> 三排貼省紙拼版與雙通道列印（<span class="code">Ctrl+P</span>）</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）指定<strong>「起始列印位置：第 1 / 2 / 3 格」</strong>（續印已撕除貼紙不浪費）與一鍵「湊 3 倍數」；可選擇<strong>瀏覽器 <span class="code">@page</span> 原生驅動列印</strong>（手機支援 AirPrint／Wi-Fi 印表機）、<strong>Chrome / Edge WebUSB 直連 <span class="code">TSC TTP-345</span>（桌機與 Android OTG 支援 300dpi TSPL2 秒印）</strong>或下載 <span class="code">.prn</span> 檔，列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
+          <li><strong>多廠牌條碼機支援（預設 <span class="code">TSC TTP-345</span>）與四通道 Wi-Fi／直連列印（<span class="code">Ctrl+P</span>）</strong>：
+            <ul>
+              <li><strong>預設 <span class="code">TSC TTP-345</span> 並相容多廠牌型號</strong>：新範本與列印面板皆預設為 <strong><span class="code">TSC TTP-345</span>（<span class="code">300 dpi · TSPL2 · 間隙標籤紙 Gap</span>）</strong>，並內建 <strong>TSC（<span class="code">TE300 / TTP-244 Pro</span>）</strong>、<strong>Zebra 斑馬（<span class="code">ZD421 / ZD220 · ZPL II</span>）</strong>、<strong>Godex 科誠（<span class="code">G530 / G500 · ZPL</span>）</strong>、<strong>Argox 立象</strong>、<strong>Xprinter 芯燁／Gprinter 佳博／HPRT 漢印（<span class="code">203 dpi · TSPL2</span>）</strong>、<strong>ESC/POS 熱感機</strong>及 <strong>Wi-Fi／AirPrint 驅動印表機</strong>快速選單（亦支援自由輸入任意型號，匯入 <span class="code">.btw</span> 時自動辨識廠牌指令語言與 <span class="code">203 / 300 / 600 dpi</span> 解析度，並支援間隙紙、黑標紙與連續紙）。</li>
+              <li><strong><span class="code">1×3</span> 三排貼省紙拼版</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）指定<strong>「起始列印位置：第 1 / 2 / 3 格」</strong>（續印已撕除貼紙不浪費）與一鍵「湊 3 倍數」。</li>
+              <li><strong>四大列印通道（全面支援有線與 Wi-Fi 無線列印）</strong>：① <strong>「🖨 驅動 / Wi-Fi 列印」</strong>（透過瀏覽器 <span class="code">@page</span> 直接呼叫手機 AirPrint、Android Mopria 或電腦已連線之 Wi-Fi／區域網路共用印表機）；② <strong>「⚡ WebUSB 直印」</strong>（Chrome／Edge／Android OTG 直連多廠牌條碼機，自動輸出原生 <span class="code">TSPL2</span>、<span class="code">ZPL II</span> 或 <span class="code">ESC/POS</span> 1-bit 點陣指令）；③ <strong>「📡 店內列印主機」無線中繼</strong>（只要在接有條碼機的櫃台電腦開啟選單「<span class="code">📡 店內列印主機</span>」，店內任何連上 Wi-Fi／行動網路的手機、iPad 或其他 POS 點擊「<span class="code">📡 傳送列印主機</span>」，即可透過雲端佇列即時無線驅動櫃台條碼機秒印並回報完成）；④ <strong>「🌐 Wi-Fi IP 直傳」與指令檔下載</strong>（直傳內網印表機 HTTP 端點如 Zebra <span class="code">/pstprnt</span>，或下載 <span class="code">.tspl / .zpl / .prn</span> 原始指令檔）。列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
+            </ul>
+          </li>
         </ul>
       </article>
 
@@ -754,7 +760,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.10.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.11.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -772,6 +778,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.11.0</span><span class="changelog-date">2026-12-23</span></div>
+          <p><strong>條碼標籤工作台（<span class="code">/labels</span>）擴充多廠牌條碼機相容（預設維持 <span class="code">TSC TTP-345</span>）與 Wi-Fi／無線列印主機</strong>：保留 <strong><span class="code">TSC TTP-345</span>（<span class="code">300 dpi · TSPL2</span>）</strong>為全域預設機型，同時新增 12 組常用機型預設集（涵蓋 TSC、Zebra 斑馬、Godex 科誠、Argox 立象、Xprinter 芯燁、Gprinter 佳博、HPRT 漢印、ESC/POS 熱感機與 Wi-Fi／AirPrint 驅動印表機）與自由輸入型號自動推論引擎；原生支援 <strong><span class="code">TSPL2</span>、<span class="code">ZPL II</span>（<span class="code">^GFA</span>）與 <span class="code">ESC/POS</span>（<span class="code">GS v 0</span>）</strong>三大 1-bit 點陣指令集、多廠牌 WebUSB 裝置識別與紙張感應器（間隙／黑標／連續紙）設定；並新增 <strong>「📡 店內列印主機」無線雲端中繼佇列</strong>（手機與平板可無線驅動櫃台電腦連接之條碼機即時出紙並回報完成）與 <strong>「🌐 Wi-Fi IP 直傳」</strong>通道。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.10.0</span><span class="changelog-date">2026-12-23</span></div>

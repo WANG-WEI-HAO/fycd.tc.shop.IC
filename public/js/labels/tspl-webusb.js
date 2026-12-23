@@ -1,5 +1,55 @@
-// 崇元福利社智慧核 — Chrome/Edge 原生 WebUSB + TSPL2 高解析 300dpi 直印驅動（相容 TSC TTP-345 等標籤機）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.10.0';
+// 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.11.0';
+
+export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
+export const DEFAULT_PRINTER_DPI = 300;
+export const DEFAULT_PRINTER_LANG = 'TSPL';
+
+export const PRINTER_PRESETS = [
+  { id: 'tsc_ttp345',    name: 'TSC TTP-345',                     dpi: 300, lang: 'TSPL',   label: 'TSC TTP-345（預設 · 300 dpi · TSPL2）' },
+  { id: 'tsc_te300',     name: 'TSC TE300 / TTP-342 Pro',         dpi: 300, lang: 'TSPL',   label: 'TSC TE300 / TTP-342 Pro（300 dpi · TSPL2）' },
+  { id: 'tsc_ttp244',    name: 'TSC TTP-244 Pro / TE200',         dpi: 203, lang: 'TSPL',   label: 'TSC TTP-244 Pro / TE200（203 dpi · TSPL2）' },
+  { id: 'zebra_300',     name: 'Zebra ZD421 / GX430t',            dpi: 300, lang: 'ZPL',    label: 'Zebra 斑馬 ZD421 / GX430t（300 dpi · ZPL II）' },
+  { id: 'zebra_203',     name: 'Zebra ZD220 / ZD420 / GK888t',    dpi: 203, lang: 'ZPL',    label: 'Zebra 斑馬 ZD220 / ZD420 / GK888t（203 dpi · ZPL II）' },
+  { id: 'godex_g530',    name: 'Godex G530 / RT730i',             dpi: 300, lang: 'ZPL',    label: 'Godex 科誠 G530 / RT730i（300 dpi · ZPL/GZPL）' },
+  { id: 'godex_g500',    name: 'Godex G500 / EZ1100 Plus',        dpi: 203, lang: 'ZPL',    label: 'Godex 科誠 G500 / EZ1100（203 dpi · ZPL/GZPL）' },
+  { id: 'argox_300',     name: 'Argox CP-3140 / OS-314',          dpi: 300, lang: 'ZPL',    label: 'Argox 立象 CP-3140 / OS-314（300 dpi · ZPL）' },
+  { id: 'argox_203',     name: 'Argox OS-214 / CP-2140',          dpi: 203, lang: 'ZPL',    label: 'Argox 立象 OS-214 / CP-2140（203 dpi · ZPL）' },
+  { id: 'xprinter_tspl', name: 'Xprinter 芯燁 / Gprinter 佳博',   dpi: 203, lang: 'TSPL',   label: 'Xprinter 芯燁 / Gprinter 佳博（203 dpi · TSPL2）' },
+  { id: 'hprt_tspl',     name: 'HPRT 漢印 / Rongta 容大 標籤機',   dpi: 203, lang: 'TSPL',   label: 'HPRT 漢印 / Rongta 容大（203 dpi · TSPL2）' },
+  { id: 'escpos_203',    name: 'ESC/POS 熱感標籤 / 出單機',        dpi: 203, lang: 'ESCPOS', label: 'ESC/POS 通用熱感出單／連續紙機（203 dpi）' },
+  { id: 'wifi_driver',   name: 'Wi-Fi / AirPrint / 系統驅動印表機', dpi: 300, lang: 'DRIVER', label: 'Wi-Fi 無線 / AirPrint / 系統驅動印表機（@page）' }
+];
+
+export function inferPrinterSpecFromName(name = '', currentDpi = DEFAULT_PRINTER_DPI, currentLang = '') {
+  const s = String(name || '').trim();
+  if (!s) return { dpi: currentDpi || DEFAULT_PRINTER_DPI, lang: currentLang || DEFAULT_PRINTER_LANG };
+  const exact = PRINTER_PRESETS.find(p => p.name.toLowerCase() === s.toLowerCase());
+  if (exact) return { dpi: exact.dpi, lang: exact.lang };
+
+  const lower = s.toLowerCase();
+  let lang = currentLang || DEFAULT_PRINTER_LANG;
+  let dpi = Number(currentDpi) || DEFAULT_PRINTER_DPI;
+
+  if (/zebra|zd\d|gk\d|gx\d|zt\d|zpl|godex|g500|g530|rt7|ez11|argox|cp-\d|os-\d|bixolon|sato/i.test(lower)) {
+    lang = 'ZPL';
+  } else if (/esc\/?pos|tm-t|tm-m|star\s*tsp|receipt|小票/i.test(lower)) {
+    lang = 'ESCPOS';
+  } else if (/airprint|mopria|wifi|wi-fi|brother|laser|inkjet|驅動/i.test(lower)) {
+    lang = 'DRIVER';
+  } else if (/tsc|ttp|te200|te300|xprinter|xp-|gprinter|gp-|hprt|rongta|deli/i.test(lower)) {
+    lang = 'TSPL';
+  }
+
+  if (/203|244|te200|zd220|zd420|gk888|g500|ez1100|os-214|cp-2140|xprinter|gprinter|esc\/?pos/i.test(lower)) {
+    dpi = 203;
+  } else if (/600/i.test(lower)) {
+    dpi = 600;
+  } else if (/300|345|342|te300|zd421|gx430|g530|rt730|cp-3140|os-314/i.test(lower)) {
+    dpi = 300;
+  }
+  return { dpi, lang };
+}
 
 let usbDevice = null;
 let usbEndpointOut = null;
@@ -9,22 +59,49 @@ export function isWebUSBSupported() {
   return typeof navigator !== 'undefined' && Boolean(navigator.usb);
 }
 
+export function isUSBPrinterConnected() {
+  return Boolean(usbDevice && usbDevice.opened && usbEndpointOut !== null);
+}
+
 export function getConnectedUSBPrinterName() {
   if (!usbDevice || !usbDevice.opened) return '';
-  return [usbDevice.manufacturerName, usbDevice.productName].filter(Boolean).join(' ') || `USB 標籤機 (VID:${usbDevice.vendorId.toString(16)})`;
+  return [usbDevice.manufacturerName, usbDevice.productName].filter(Boolean).join(' ')
+    || `USB 標籤機 (VID:0x${usbDevice.vendorId.toString(16).toUpperCase()})`;
+}
+
+export function getConnectedUSBVendorLangHint() {
+  if (!usbDevice) return '';
+  const vid = usbDevice.vendorId;
+  if (vid === 0x0A5F || vid === 0x195F || vid === 0x1664 || vid === 0x1504 || vid === 0x0828) return 'ZPL';
+  if (vid === 0x04B8) return 'ESCPOS';
+  if (vid === 0x1203) return 'TSPL';
+  return '';
 }
 
 /**
- * 請求授權並連線 USB 標籤機（TSC VendorID = 0x1203；允許選取任何 USB 印表機介面）
+ * 請求授權並連線多廠牌 USB 標籤機
+ * 支援 TSC (0x1203)、Zebra (0x0A5F)、Godex (0x195F)、Argox (0x1664)、Epson (0x04B8)、
+ * Brother (0x04F9)、Bixolon (0x1504)、SATO (0x0828)、Xprinter/Gprinter 常見晶片，以及所有 USB Printer Class (0x07)
  */
 export async function connectWebUSBPrinter() {
   if (!isWebUSBSupported()) {
-    throw new Error('目前瀏覽器不支援 WebUSB（請使用電腦版 Chrome 或 Edge，或改用「瀏覽器驅動列印」）');
+    throw new Error('目前瀏覽器不支援 WebUSB（請使用 Chrome / Edge，或改用「Wi-Fi / 瀏覽器驅動列印」或「店內列印主機轉發」）');
   }
   const device = await navigator.usb.requestDevice({
     filters: [
-      { vendorId: 0x1203 }, // TSC Auto ID Technology (TSC TTP-345 / TTP-244 / TE200 /TE300)
-      { classCode: 7 }      // USB Printer Class (0x07)
+      { vendorId: 0x1203 }, // TSC Auto ID (預設 TSC TTP-345 / TTP-244 / TE200 / TE300)
+      { vendorId: 0x0A5F }, // Zebra Technologies
+      { vendorId: 0x195F }, // Godex International
+      { vendorId: 0x1664 }, // Argox Information
+      { vendorId: 0x04B8 }, // Seiko Epson
+      { vendorId: 0x04F9 }, // Brother
+      { vendorId: 0x1504 }, // Bixolon
+      { vendorId: 0x0828 }, // SATO
+      { vendorId: 0x0483 }, // Xprinter / Gprinter (STM32 USB Printer)
+      { vendorId: 0x0FE6 }, // Winbond / Thermal Printer IC
+      { vendorId: 0x28E9 }, // GD32 Thermal Printer IC
+      { vendorId: 0x1FC9 }, // NXP Thermal Printer IC
+      { classCode: 7 }      // 通用標準 USB Printer Class (0x07，涵蓋所有標準 USB 印表機)
     ]
   });
   await openAndClaimDevice(device);
@@ -47,7 +124,7 @@ async function openAndClaimDevice(device) {
     }
   }
   if (foundIf === null || foundEp === null) {
-    throw new Error('找不到此 USB 裝置的列印輸出端點 (Bulk OUT)');
+    throw new Error('找不到此 USB 印表機的資料輸出端點 (Bulk OUT)');
   }
   await device.claimInterface(foundIf);
   usbDevice = device;
@@ -70,16 +147,32 @@ export async function sendRawBytesToUSB(uint8Data) {
 }
 
 /**
- * 將單排底紙（例如 1x3 共 3 格貼紙，或 1x1 單張大貼）渲染為精確 300dpi 1-bit 點陣圖，並封裝成 TSPL2 BITMAP 指令流
- * 優點：微軟正黑體、69.2% 窄體字寬、多行換行、圓角框與整數點 (Integer-Dot) Code 128 條碼 100% 原樣輸出，不依賴印表機內建字卡
+ * 透過區網 Wi-Fi / 網路印表機 HTTP 端點直傳原始列印指令（例如 Zebra Wi-Fi 內建 http://<IP>/pstprnt 或區網列印橋接器）
  */
-export function buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn) {
-  const dpi = Number(template.dpi) || 300;
+export async function sendRawBytesToWifiHttp(endpointUrl, uint8Data) {
+  const url = String(endpointUrl || '').trim();
+  if (!/^https?:\/\//i.test(url)) {
+    throw new Error('請輸入完整 Wi-Fi 印表機網址（例如 http://192.168.1.100/pstprnt 或 https://...）');
+  }
+  await fetch(url, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: uint8Data
+  });
+}
+
+/**
+ * 將單排底紙（如 1x3 共 3 格貼紙，或 1x1 單張大貼）渲染為對應 DPI (203/300/600dpi) 之 1-bit 點陣圖
+ */
+function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
+  const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
   const dotsPerMm = dpi / 25.4;
-  const p = template.page;
+  const p = template.page || {};
   const pageW = Number(p.pageWidth) || 99;
   const pageH = Number(p.pageHeight) || 15;
   const gapV = Number(p.gapVert) ?? 3;
+  const mediaType = p.mediaType || 'gap'; // 'gap' | 'continuous' | 'bline'
   const speed = Number(p.speed) || 3.0;
   const density = Math.min(15, Math.max(1, Math.round(Number(p.density) || 8)));
   const offXDots = Math.round((Number(p.offsetX) || 0) * dotsPerMm);
@@ -104,7 +197,7 @@ export function buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn) {
   const marginT = Number(p.marginTop) || 0;
 
   rowCells.forEach((cellRecord, colIdx) => {
-    if (!cellRecord) return; // 起始空格跳過不印
+    if (!cellRecord) return;
     const cellOriginXMm = marginL + colIdx * (labelW + gapH);
     const cellOriginYMm = marginT;
 
@@ -194,10 +287,12 @@ export function buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn) {
     }
   });
 
-  // 轉為 TSPL2 1-bit BITMAP（TSPL2 規範：bit 0 = 黑點列印，bit 1 = 空白不印）
   const imgData = ctx.getImageData(0, 0, alignedWidthDots, heightDots).data;
-  const bitmap = new Uint8Array(widthBytes * heightDots);
-  bitmap.fill(0xFF);
+  // tsplBitmap: bit 0 = 黑點列印，bit 1 = 空白
+  const tsplBitmap = new Uint8Array(widthBytes * heightDots);
+  tsplBitmap.fill(0xFF);
+  // inkBitmap: bit 1 = 黑點列印，bit 0 = 空白（ZPL II ^GFA 與 ESC/POS GS v 0 通用）
+  const inkBitmap = new Uint8Array(widthBytes * heightDots);
 
   for (let y = 0; y < heightDots; y++) {
     const rowByteOffset = y * widthBytes;
@@ -206,38 +301,130 @@ export function buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn) {
       const idx = rowPixOffset + x * 4;
       const lum = imgData[idx] * 0.299 + imgData[idx + 1] * 0.587 + imgData[idx + 2] * 0.114;
       if (lum < 155) {
-        bitmap[rowByteOffset + (x >> 3)] &= ~(0x80 >> (x & 7));
+        const bit = 0x80 >> (x & 7);
+        tsplBitmap[rowByteOffset + (x >> 3)] &= ~bit;
+        inkBitmap[rowByteOffset + (x >> 3)] |= bit;
       }
     }
   }
 
+  return {
+    dpi, pageW, pageH, gapV, mediaType, speed, density,
+    offXDots, offYDots, widthDots, widthBytes, heightDots,
+    tsplBitmap, inkBitmap
+  };
+}
+
+/**
+ * 1) TSPL / TSPL2 BITMAP 指令流（預設 TSC TTP-345、TSC 全系列、Xprinter、Gprinter、HPRT）
+ */
+export function buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn) {
+  const b = renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn);
+  const mediaLine = b.mediaType === 'continuous'
+    ? `GAP 0 mm, 0 mm`
+    : b.mediaType === 'bline'
+      ? `BLINE ${b.gapV} mm, 0 mm`
+      : `GAP ${b.gapV} mm, 0 mm`;
   const enc = new TextEncoder();
   const headerCmd = [
-    `SIZE ${pageW} mm, ${pageH} mm`,
-    `GAP ${gapV} mm, 0 mm`,
-    `SPEED ${speed}`,
-    `DENSITY ${density}`,
+    `SIZE ${b.pageW} mm, ${b.pageH} mm`,
+    mediaLine,
+    `SPEED ${b.speed}`,
+    `DENSITY ${b.density}`,
     `DIRECTION 1,0`,
-    `REFERENCE ${offXDots},${offYDots}`,
+    `REFERENCE ${b.offXDots},${b.offYDots}`,
     `CLS`,
-    `BITMAP 0,0,${widthBytes},${heightDots},0,`
+    `BITMAP 0,0,${b.widthBytes},${b.heightDots},0,`
   ].join('\r\n');
   const footerCmd = `\r\nPRINT 1,1\r\n`;
 
   const hBytes = enc.encode(headerCmd);
   const fBytes = enc.encode(footerCmd);
-  const payload = new Uint8Array(hBytes.length + bitmap.length + fBytes.length);
+  const payload = new Uint8Array(hBytes.length + b.tsplBitmap.length + fBytes.length);
   payload.set(hBytes, 0);
-  payload.set(bitmap, hBytes.length);
-  payload.set(fBytes, hBytes.length + bitmap.length);
+  payload.set(b.tsplBitmap, hBytes.length);
+  payload.set(fBytes, hBytes.length + b.tsplBitmap.length);
   return payload;
 }
 
 /**
- * 產生純文字可讀版 TSPL2 指令（供檢視或匯出 .tspl 測試檔）
+ * 2) ZPL II ^GFA 點陣影像指令流（Zebra 斑馬、Godex 科誠 GZPL、Argox 立象 ZPL、Bixolon、SATO）
+ */
+export function buildZPLRowPayload(template, rowCells, resolveObjectTextFn) {
+  const b = renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn);
+  const totalBytes = b.inkBitmap.length;
+  const HEX = '0123456789ABCDEF';
+  const hexChunks = new Array(b.heightDots);
+  for (let y = 0; y < b.heightDots; y++) {
+    let line = '';
+    const base = y * b.widthBytes;
+    for (let x = 0; x < b.widthBytes; x++) {
+      const byte = b.inkBitmap[base + x];
+      line += HEX[byte >> 4] + HEX[byte & 0x0F];
+    }
+    hexChunks[y] = line;
+  }
+  const zplDarkness = String(Math.min(30, Math.max(2, Math.round(b.density * 2)))).padStart(2, '0');
+  const zplSpeed = Math.min(12, Math.max(2, Math.round(b.speed)));
+  const zplTrack = b.mediaType === 'continuous' ? '^MNN' : b.mediaType === 'bline' ? '^MNM' : '^MNY';
+  const zplText = [
+    `^XA`,
+    `~SD${zplDarkness}`,
+    `^PR${zplSpeed}`,
+    `^PW${b.widthDots}`,
+    `^LL${b.heightDots}`,
+    zplTrack,
+    `^LH${Math.max(0, b.offXDots)},${Math.max(0, b.offYDots)}`,
+    `^FO0,0^GFA,${totalBytes},${totalBytes},${b.widthBytes},${hexChunks.join('')}^FS`,
+    `^PQ1,0,1,Y`,
+    `^XZ`,
+    ``
+  ].join('\r\n');
+  return new TextEncoder().encode(zplText);
+}
+
+/**
+ * 3) ESC/POS GS v 0 光柵點陣指令流（Epson TM、Star、熱感小票／連續標籤機）
+ */
+export function buildESCPOSRowPayload(template, rowCells, resolveObjectTextFn) {
+  const b = renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn);
+  const xL = b.widthBytes & 0xFF;
+  const xH = (b.widthBytes >> 8) & 0xFF;
+  const yL = b.heightDots & 0xFF;
+  const yH = (b.heightDots >> 8) & 0xFF;
+  // ESC @ (初始化) + GS v 0 0 xL xH yL yH <data> + 走紙定位 (間隙紙送 FF 0x0C，連續紙送 2 行 LF)
+  const head = new Uint8Array([0x1B, 0x40, 0x1D, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
+  const tail = b.mediaType === 'gap' ? new Uint8Array([0x0C]) : new Uint8Array([0x0A, 0x0A]);
+  const out = new Uint8Array(head.length + b.inkBitmap.length + tail.length);
+  out.set(head, 0);
+  out.set(b.inkBitmap, head.length);
+  out.set(tail, head.length + b.inkBitmap.length);
+  return out;
+}
+
+/**
+ * 依範本或指定的指令語言（預設 TSPL）自動產生對應廠牌之單排原始列印位元組
+ */
+export function buildPrinterRowPayload(template, rowCells, resolveObjectTextFn, langOverride = '') {
+  const lang = String(langOverride || template.printerLang || DEFAULT_PRINTER_LANG).toUpperCase();
+  if (lang === 'ZPL') return buildZPLRowPayload(template, rowCells, resolveObjectTextFn);
+  if (lang === 'ESCPOS') return buildESCPOSRowPayload(template, rowCells, resolveObjectTextFn);
+  return buildTSPL2RowPayload(template, rowCells, resolveObjectTextFn);
+}
+
+/**
+ * 產生可匯出之指令檔（TSPL2 / ZPL II），供檢視或傳送至廠牌列印工具
  */
 export function generateReadableTSPL2(template, physicalRows, resolveObjectTextFn) {
-  const dpi = Number(template.dpi) || 300;
+  const lang = String(template.printerLang || DEFAULT_PRINTER_LANG).toUpperCase();
+  if (lang === 'ZPL') {
+    const dec = new TextDecoder();
+    return physicalRows
+      .map(rowCells => dec.decode(buildZPLRowPayload(template, rowCells, resolveObjectTextFn)))
+      .join('\r\n');
+  }
+
+  const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
   const dotsPerMm = dpi / 25.4;
   const p = template.page;
   const cols = Math.max(1, Number(p.cols) || 1);
@@ -248,7 +435,7 @@ export function generateReadableTSPL2(template, physicalRows, resolveObjectTextF
 
   const lines = [
     `SIZE ${p.pageWidth} mm, ${p.pageHeight} mm`,
-    `GAP ${p.gapVert ?? 3} mm, 0 mm`,
+    p.mediaType === 'continuous' ? `GAP 0 mm, 0 mm` : p.mediaType === 'bline' ? `BLINE ${p.gapVert ?? 3} mm, 0 mm` : `GAP ${p.gapVert ?? 3} mm, 0 mm`,
     `SPEED ${p.speed || 3.0}`,
     `DENSITY ${p.density || 8}`,
     `DIRECTION 1,0`,
@@ -271,7 +458,7 @@ export function generateReadableTSPL2(template, physicalRows, resolveObjectTextF
         if (obj.type === 'barcode') {
           const h = Math.round((Number(obj.barHeightMm) || 6) * dotsPerMm);
           const narrow = Math.max(1, Math.round(Number(obj.xDots) || 2));
-          const hr = obj.humanPos === 'none' ? 0 : (obj.humanAlign === 'justify' ? 2 : 2);
+          const hr = obj.humanPos === 'none' ? 0 : 2;
           lines.push(`BARCODE ${x},${y},"128",${h},${hr},${rot},${narrow},${narrow},"${val}"`);
         } else if (obj.type === 'rect') {
           const x2 = x + Math.round((Number(obj.w) || 10) * dotsPerMm);

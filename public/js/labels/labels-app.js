@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.10.0';
+} from '../config.js?v=1.11.0';
 import {
   auth,
   db,
@@ -17,23 +17,32 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.10.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.10.0';
-import { initPWA } from '../pwa.js?v=1.10.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.10.0';
-import { parseBtwFile } from './btw-parser.js?v=1.10.0';
+} from '../firebase.js?v=1.11.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.0';
+import { initPWA } from '../pwa.js?v=1.11.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.0';
+import { parseBtwFile } from './btw-parser.js?v=1.11.0';
 import {
+  DEFAULT_PRINTER_NAME,
+  DEFAULT_PRINTER_DPI,
+  DEFAULT_PRINTER_LANG,
+  PRINTER_PRESETS,
+  inferPrinterSpecFromName,
+  isUSBPrinterConnected,
   connectWebUSBPrinter,
   getConnectedUSBPrinterName,
+  getConnectedUSBVendorLangHint,
   sendRawBytesToUSB,
-  buildTSPL2RowPayload,
+  sendRawBytesToWifiHttp,
+  buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.10.0';
+} from './tspl-webusb.js?v=1.11.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const LAST_TPL_CACHE_KEY = 'fycd_last_label_tpl_v1';
+const WIFI_URL_CACHE_KEY = 'fycd_wifi_printer_url_v1';
 
 // 欄位別名雙向相容表（相容原版 .btw 的 porduct_name 歷史拼字與系統主檔）
 const FIELD_ALIASES = {
@@ -56,11 +65,14 @@ function createStarterTemplate() {
     name: '新空白標籤範本',
     categoryMap: '',
     sourceFileName: '',
-    printerName: 'TSC TTP-345',
-    dpi: 300,
+    printerName: DEFAULT_PRINTER_NAME,
+    printerLang: DEFAULT_PRINTER_LANG,
+    wifiEndpoint: '',
+    dpi: DEFAULT_PRINTER_DPI,
     page: {
       unit: 'mm',
       stockType: 'Roll',
+      mediaType: 'gap',
       pageWidth: 99.0,
       pageHeight: 15.0,
       rows: 1,
@@ -1452,10 +1464,62 @@ function updatePrintPackSummary() {
   }
 }
 
+function populatePrinterPresetControls() {
+  const dl = $('printer-presets-datalist');
+  if (dl && !dl.children.length) {
+    dl.innerHTML = PRINTER_PRESETS.map(p => `<option value="${p.name}">${p.label}</option>`).join('');
+  }
+  const optsHtml = PRINTER_PRESETS.map(p => `<option value="${p.id}">${p.label}</option>`).join('')
+    + `<option value="__custom__">✍️ 自訂其他廠牌／型號名稱…</option>`;
+  if ($('ps-printer-preset') && !$('ps-printer-preset').children.length) $('ps-printer-preset').innerHTML = optsHtml;
+  if ($('pr-printer-preset') && !$('pr-printer-preset').children.length) $('pr-printer-preset').innerHTML = optsHtml;
+}
+
+function matchPresetIdByName(name) {
+  const s = String(name || '').trim().toLowerCase();
+  const hit = PRINTER_PRESETS.find(p => p.name.toLowerCase() === s);
+  return hit ? hit.id : '__custom__';
+}
+
+function syncWifiHttpButtonUI() {
+  const url = ($('pr-wifi-url')?.value || '').trim();
+  $('btn-pr-wifi-http')?.classList.toggle('hidden', !url);
+}
+
+function syncPrintModalSettingsToTemplate() {
+  const pName = ($('pr-printer')?.value || '').trim() || DEFAULT_PRINTER_NAME;
+  template.printerName = pName;
+  template.printerLang = $('pr-lang')?.value || DEFAULT_PRINTER_LANG;
+  template.dpi = Number($('pr-dpi')?.value) || DEFAULT_PRINTER_DPI;
+  template.page.speed = Number($('pr-speed')?.value) || 3.0;
+  template.page.density = Number($('pr-density')?.value) || 8;
+  const wifiUrl = ($('pr-wifi-url')?.value || '').trim();
+  template.wifiEndpoint = wifiUrl;
+  try {
+    if (wifiUrl) localStorage.setItem(WIFI_URL_CACHE_KEY, wifiUrl);
+    else localStorage.removeItem(WIFI_URL_CACHE_KEY);
+  } catch {}
+}
+
 function openPrintDialog() {
-  $('pr-printer').value = `${template.printerName || 'TSC TTP-345'} (${template.dpi || 300} dpi)`;
+  populatePrinterPresetControls();
+  const pName = template.printerName || DEFAULT_PRINTER_NAME;
+  const inferred = inferPrinterSpecFromName(pName, template.dpi || DEFAULT_PRINTER_DPI, template.printerLang || '');
+  const lang = template.printerLang || inferred.lang || DEFAULT_PRINTER_LANG;
+  const dpi = Number(template.dpi) || inferred.dpi || DEFAULT_PRINTER_DPI;
+
+  $('pr-printer').value = pName;
+  $('pr-printer-preset').value = matchPresetIdByName(pName);
+  $('pr-lang').value = lang;
+  $('pr-dpi').value = String(dpi);
   $('pr-speed').value = template.page.speed || 3.0;
   $('pr-density').value = template.page.density || 8;
+  let savedWifi = template.wifiEndpoint || '';
+  if (!savedWifi) {
+    try { savedWifi = localStorage.getItem(WIFI_URL_CACHE_KEY) || ''; } catch {}
+  }
+  if ($('pr-wifi-url')) $('pr-wifi-url').value = savedWifi;
+  syncWifiHttpButtonUI();
 
   const cfSel = $('pr-copies-field');
   cfSel.innerHTML = dbColumns.map(c => `<option value="${c}">${c}</option>`).join('');
@@ -1581,11 +1645,13 @@ async function recordPrintJob(channel, packInfo) {
   if (!currentUser || !packInfo.totalStickers) return;
   const now = new Date().toISOString();
   const opName = currentUserProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0] || '系統人員';
+  const lang = ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
   try {
     await addDoc(collection(db, 'label_print_jobs'), {
       ...(template.id ? { templateId: template.id } : {}),
       templateName: (template.name || '未命名範本').slice(0, 150),
-      printerName: (template.printerName || 'TSC TTP-345').slice(0, 120),
+      printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
+      printerLang: lang,
       channel,
       totalLabels: packInfo.totalStickers,
       totalRows: packInfo.rows.length,
@@ -1720,21 +1786,26 @@ async function executeBrowserPrint() {
     mount.appendChild(rowDiv);
   });
 
+  syncPrintModalSettingsToTemplate();
+  saveLocalDraft();
   $('modal-print').classList.add('hidden');
   await recordPrintJob('css', pack);
   setTimeout(() => window.print(), 60);
 }
 
-// 通道 2：Chrome/Edge WebUSB 300dpi TSPL2 免彈窗直印
+// 通道 2：Chrome/Edge/Android OTG WebUSB 多廠牌免彈窗直印（預設 TSC TTP-345 TSPL2，亦支援 Zebra/Godex/Argox ZPL II 與 ESC/POS）
 async function executeWebUSBPrint() {
   const pack = buildPhysicalRows();
   if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
 
-  template.page.speed = Number($('pr-speed').value) || 3.0;
-  template.page.density = Number($('pr-density').value) || 8;
+  syncPrintModalSettingsToTemplate();
+  saveLocalDraft();
+  const activeLang = template.printerLang === 'DRIVER'
+    ? (getConnectedUSBVendorLangHint() || DEFAULT_PRINTER_LANG)
+    : (template.printerLang || DEFAULT_PRINTER_LANG);
   try {
     for (const rowCells of pack.rows) {
-      const payload = buildTSPL2RowPayload(template, rowCells, resolveObjectValue);
+      const payload = buildPrinterRowPayload(template, rowCells, resolveObjectValue, activeLang);
       await sendRawBytesToUSB(payload);
     }
     const name = getConnectedUSBPrinterName();
@@ -1744,10 +1815,198 @@ async function executeWebUSBPrint() {
     }
     $('modal-print').classList.add('hidden');
     await recordPrintJob('webusb', pack);
-    toast('ok', `已透過 WebUSB 直傳 ${pack.totalStickers} 張標籤（${pack.rows.length} 排）至標籤機！`);
+    toast('ok', `已透過 WebUSB (${activeLang}) 直傳 ${pack.totalStickers} 張標籤（${pack.rows.length} 排）至 ${name || template.printerName}！`);
   } catch (err) {
     toast('err', 'WebUSB 直印失敗：' + (err?.message || err));
   }
+}
+
+// 通道 3：區網 Wi-Fi 印表機 HTTP 直傳（如 Zebra Wi-Fi http://<IP>/pstprnt 或本機橋接器）
+async function executeWifiHttpPrint() {
+  const pack = buildPhysicalRows();
+  if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
+
+  syncPrintModalSettingsToTemplate();
+  saveLocalDraft();
+  const url = (template.wifiEndpoint || '').trim();
+  if (!url) return toast('err', '請先於「Wi-Fi IP 網址」填入印表機接收網址');
+  const activeLang = template.printerLang === 'DRIVER' ? DEFAULT_PRINTER_LANG : (template.printerLang || DEFAULT_PRINTER_LANG);
+  try {
+    for (const rowCells of pack.rows) {
+      const payload = buildPrinterRowPayload(template, rowCells, resolveObjectValue, activeLang);
+      await sendRawBytesToWifiHttp(url, payload);
+    }
+    $('modal-print').classList.add('hidden');
+    await recordPrintJob('wifi_http', pack);
+    toast('ok', `已透過 Wi-Fi (${activeLang}) 傳送 ${pack.totalStickers} 張標籤至 ${url}！`);
+  } catch (err) {
+    toast('err', 'Wi-Fi IP 直傳失敗：' + (err?.message || err));
+  }
+}
+
+// 通道 4：📡 店內雲端／Wi-Fi 列印主機無線轉發（手機／平板／其他 POS 免接線一鍵秒印至櫃台標籤機）
+let relayHostActive = false;
+let unsubRelayQueue = null;
+const processedRelayJobIds = new Set();
+
+async function executeRelayQueuePrint() {
+  if (!currentUser) return toast('err', '請先登入系統後再使用店內列印主機轉發');
+  const pack = buildPhysicalRows();
+  if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的選取商品');
+  if (pack.rows.length > 300) return toast('err', '單次無線轉發上限為 300 排底紙，請分批傳送');
+
+  syncPrintModalSettingsToTemplate();
+  saveLocalDraft();
+  const activeLang = ['TSPL', 'ZPL', 'ESCPOS'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
+  const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
+  const now = new Date().toISOString();
+  const opName = currentUserProfile?.displayName || currentUser.displayName || currentUser.email?.split('@')[0] || '系統人員';
+
+  const templateSnapshot = {
+    name: (template.name || '未命名範本').slice(0, 150),
+    printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
+    printerLang: activeLang,
+    dpi,
+    page: template.page,
+    objects: (template.objects || []).filter(o => !o.doNotPrint)
+  };
+  const rowsData = pack.rows.map(cells => ({
+    cells: cells.map(c => (c ? { record: c.record, serialIndex: c.serialIndex || 0 } : null))
+  }));
+
+  try {
+    const qRef = await addDoc(collection(db, 'label_print_queue'), {
+      templateName: templateSnapshot.name,
+      printerName: templateSnapshot.printerName,
+      printerLang: activeLang,
+      dpi,
+      totalLabels: pack.totalStickers,
+      totalRows: pack.rows.length,
+      startCell,
+      ...(activeHandoffReceiptNo ? { batchReceiptNo: activeHandoffReceiptNo.slice(0, 60) } : {}),
+      templateSnapshot,
+      rowsData,
+      status: 'queued',
+      operatorName: opName.slice(0, 100),
+      terminalId: (localStorage.getItem('fycd_active_terminal') || 'POS-1').slice(0, 50),
+      createdAt: now,
+      createdBy: currentUser.uid
+    });
+    $('modal-print').classList.add('hidden');
+    await recordPrintJob('relay', pack);
+    toast('ok', `📡 已傳送 ${pack.totalStickers} 張標籤至店內列印佇列，等待列印主機接單出紙…`);
+
+    // 監聽主機接單與出紙回報（12 秒內自動回報結果並清理佇列）
+    let resolved = false;
+    const stopWatch = onSnapshot(qRef, snap => {
+      if (!snap.exists() || resolved) return;
+      const d = snap.data();
+      if (d.status === 'printed') {
+        resolved = true;
+        stopWatch();
+        toast('ok', `✅ 店內列印主機（${d.hostName || '櫃台標籤機'}）已完成出紙 ${pack.totalStickers} 張！`);
+        setTimeout(() => deleteDoc(qRef).catch(() => {}), 3000);
+      } else if (d.status === 'failed') {
+        resolved = true;
+        stopWatch();
+        toast('err', `列印主機出紙失敗：${d.errorMsg || '請檢查標籤機連線'}`);
+      }
+    }, () => {});
+    setTimeout(() => {
+      if (!resolved) {
+        stopWatch();
+        toast('err', '尚未偵測到列印主機接單 — 請確認接有標籤機的櫃台電腦已點選上方選單開啟「📡 店內列印主機」');
+      }
+    }, 10000);
+  } catch (err) {
+    toast('err', '傳送列印主機失敗：' + (err?.message || err));
+  }
+}
+
+async function toggleRelayHostMode() {
+  if (!currentUser) return toast('err', '請先登入系統後再開啟店內列印主機模式');
+  if (relayHostActive) {
+    relayHostActive = false;
+    if (unsubRelayQueue) { try { unsubRelayQueue(); } catch {} unsubRelayQueue = null; }
+    $('bt-relay-host-badge')?.classList.add('hidden');
+    if ($('menu-toggle-relay-host')) $('menu-toggle-relay-host').textContent = '📡 店內列印主機：關';
+    toast('ok', '已關閉店內列印主機模式');
+    return;
+  }
+
+  let savedWifi = template.wifiEndpoint || '';
+  if (!savedWifi) {
+    try { savedWifi = localStorage.getItem(WIFI_URL_CACHE_KEY) || ''; } catch {}
+  }
+  if (!isUSBPrinterConnected() && !savedWifi) {
+    try {
+      const usbName = await connectWebUSBPrinter();
+      $('bt-usb-badge').textContent = `USB: ${usbName}`;
+      $('bt-usb-badge').classList.remove('hidden');
+    } catch (err) {
+      return toast('err', '開啟列印主機需先連線 USB 標籤機（或於列印設定填入 Wi-Fi IP 網址）：' + (err?.message || err));
+    }
+  }
+
+  relayHostActive = true;
+  const hostStartMs = Date.now() - 60 * 1000; // 接聽最近 1 分鐘內與之後的新列印任務
+  const hostLabel = getConnectedUSBPrinterName() || template.printerName || DEFAULT_PRINTER_NAME;
+  $('bt-relay-host-badge')?.classList.remove('hidden');
+  if ($('menu-toggle-relay-host')) $('menu-toggle-relay-host').textContent = `📡 店內列印主機：開 (${hostLabel})`;
+  toast('ok', `📡 已啟動店內列印主機（${hostLabel}）！全店手機／平板點「📡 傳送列印主機」即可自動從本機出紙`);
+
+  unsubRelayQueue = onSnapshot(query(collection(db, 'label_print_queue'), orderBy('createdAt', 'asc')), async snap => {
+    if (!relayHostActive) return;
+    for (const dSnap of snap.docs) {
+      if (processedRelayJobIds.has(dSnap.id)) continue;
+      const job = dSnap.data();
+      if (job.status !== 'queued') continue;
+      const createdMs = Date.parse(job.createdAt || '') || 0;
+      if (createdMs && createdMs < hostStartMs) continue;
+
+      processedRelayJobIds.add(dSnap.id);
+      const curHostName = (getConnectedUSBPrinterName() || template.printerName || DEFAULT_PRINTER_NAME).slice(0, 100);
+      try {
+        await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
+          status: 'printing',
+          hostName: curHostName,
+          updatedAt: new Date().toISOString()
+        });
+        const snapTpl = job.templateSnapshot || template;
+        const outLang = getConnectedUSBVendorLangHint()
+          || (['TSPL', 'ZPL', 'ESCPOS'].includes(template.printerLang) ? template.printerLang : '')
+          || job.printerLang
+          || DEFAULT_PRINTER_LANG;
+        const rows = (job.rowsData || []).map(r => r.cells || []);
+        for (const rowCells of rows) {
+          const bytes = buildPrinterRowPayload({ ...snapTpl, printerLang: outLang }, rowCells, resolveObjectValue, outLang);
+          if (isUSBPrinterConnected()) {
+            await sendRawBytesToUSB(bytes);
+          } else if (savedWifi) {
+            await sendRawBytesToWifiHttp(savedWifi, bytes);
+          } else {
+            await sendRawBytesToUSB(bytes);
+          }
+        }
+        await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
+          status: 'printed',
+          hostName: curHostName,
+          updatedAt: new Date().toISOString()
+        });
+        toast('ok', `📡 已為「${job.operatorName}」自動印出 ${job.totalLabels} 張標籤！`);
+      } catch (err) {
+        await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
+          status: 'failed',
+          hostName: curHostName,
+          errorMsg: String(err?.message || err).slice(0, 280),
+          updatedAt: new Date().toISOString()
+        }).catch(() => {});
+        toast('err', `遠端列印任務出紙失敗：${err?.message || err}`);
+      }
+    }
+  }, err => {
+    console.warn('Relay host listener warning:', err);
+  });
 }
 
 // ---------------- 雲端範本儲存與載入 (F1-03) ----------------
@@ -1759,12 +2018,15 @@ async function saveTemplateToCloud() {
   template.name = ($('prop-tpl-name').value || template.name || '未命名範本').trim();
   template.categoryMap = $('prop-tpl-cat').value || '';
   const now = new Date().toISOString();
+  const lang = ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
   const payload = {
     name: template.name.slice(0, 150),
     categoryMap: (template.categoryMap || '').slice(0, 100),
     sourceFileName: (template.sourceFileName || '').slice(0, 200),
-    printerName: (template.printerName || 'TSC TTP-345').slice(0, 120),
-    dpi: Number(template.dpi) || 300,
+    printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
+    printerLang: lang,
+    ...(template.wifiEndpoint ? { wifiEndpoint: String(template.wifiEndpoint).slice(0, 250) } : {}),
+    dpi: Number(template.dpi) || DEFAULT_PRINTER_DPI,
     page: template.page,
     objects: template.objects || [],
     namedSources: template.namedSources || [],
@@ -1839,12 +2101,18 @@ function renderReprintModal() {
     tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;color:#64748b;">尚無歷史列印紀錄</td></tr>`;
     return;
   }
+  const channelLabel = ch => {
+    if (ch === 'webusb') return '⚡ WebUSB';
+    if (ch === 'relay') return '📡 列印主機';
+    if (ch === 'wifi_http') return '🌐 Wi-Fi 直傳';
+    return '🖨 驅動/Wi-Fi';
+  };
   tb.innerHTML = printJobs.map(j => `
     <tr>
       <td>${fmtTime(j.createdAt)}</td>
       <td>${j.operatorName || '—'}</td>
       <td><strong>${j.templateName}</strong></td>
-      <td>${j.channel === 'webusb' ? '⚡ WebUSB' : '🖨 驅動列印'} · ${j.printerName || ''}</td>
+      <td>${channelLabel(j.channel)} · ${j.printerName || DEFAULT_PRINTER_NAME}${j.printerLang ? ` (${j.printerLang})` : ''}</td>
       <td><strong>${j.totalLabels} 張</strong> (${j.totalRows || 1} 排)</td>
       <td>${j.batchReceiptNo || '—'}</td>
       <td><button type="button" class="bt-btn bt-btn-outline" style="height:22px;font-size:11px;" data-reprint-job="${j.id}">原樣重印</button></td>
@@ -1906,6 +2174,10 @@ async function handleBtwFileImport(file) {
   if (!file) return;
   try {
     const { template: imported, report } = await parseBtwFile(file);
+    const spec = inferPrinterSpecFromName(imported.printerName || DEFAULT_PRINTER_NAME, imported.dpi || DEFAULT_PRINTER_DPI, imported.printerLang || '');
+    imported.printerName = imported.printerName || DEFAULT_PRINTER_NAME;
+    imported.printerLang = imported.printerLang || spec.lang;
+    imported.dpi = Number(imported.dpi) || spec.dpi;
     pushUndo();
     template = imported;
     selectedObjId = null;
@@ -1915,7 +2187,7 @@ async function handleBtwFileImport(file) {
     }
     renderCanvas();
     const detail = report.type === 'btw'
-      ? `已解包 ${report.fileName}（印表機：${report.detectedPrinter}、內嵌預覽：${report.previewPixelSize}、擷取欄位：${report.detectedFields.join(', ') || '自動對應'}）。可對照畫布上的原版底圖微調後按 Ctrl+S 儲存至雲端範本庫！`
+      ? `已解包 ${report.fileName}（印表機：${report.detectedPrinter} [${template.printerLang}]、內嵌預覽：${report.previewPixelSize}、擷取欄位：${report.detectedFields.join(', ') || '自動對應'}）。可對照畫布上的原版底圖微調後按 Ctrl+S 儲存至雲端範本庫！`
       : `已載入 JSON 範本「${template.name}」`;
     toast('ok', detail);
   } catch (err) {
@@ -2361,9 +2633,15 @@ $('tb-redo').onclick = () => {
 
 // 頁面設定對話框 (F2)
 function openPageSetupModal() {
+  populatePrinterPresetControls();
   const p = template.page;
-  $('ps-printer').value = template.printerName || 'TSC TTP-345';
-  $('ps-dpi').value = String(template.dpi || 300);
+  const pName = template.printerName || DEFAULT_PRINTER_NAME;
+  const inferred = inferPrinterSpecFromName(pName, template.dpi || DEFAULT_PRINTER_DPI, template.printerLang || '');
+  $('ps-printer').value = pName;
+  $('ps-printer-preset').value = matchPresetIdByName(pName);
+  $('ps-dpi').value = String(template.dpi || inferred.dpi || DEFAULT_PRINTER_DPI);
+  $('ps-lang').value = template.printerLang || inferred.lang || DEFAULT_PRINTER_LANG;
+  $('ps-media-type').value = p.mediaType || 'gap';
   $('ps-pw').value = p.pageWidth;
   $('ps-ph').value = p.pageHeight;
   $('ps-rows').value = p.rows || 1;
@@ -2379,6 +2657,25 @@ function openPageSetupModal() {
   $('ps-prompt-start').checked = p.promptStartCell !== false;
   $('modal-page-setup').classList.remove('hidden');
 }
+
+$('ps-printer-preset').onchange = e => {
+  const hit = PRINTER_PRESETS.find(p => p.id === e.target.value);
+  if (hit) {
+    $('ps-printer').value = hit.name;
+    $('ps-dpi').value = String(hit.dpi);
+    $('ps-lang').value = hit.lang;
+  } else {
+    $('ps-printer').focus();
+  }
+};
+$('ps-printer').oninput = e => {
+  $('ps-printer-preset').value = matchPresetIdByName(e.target.value);
+  const spec = inferPrinterSpecFromName(e.target.value, Number($('ps-dpi').value), '');
+  if (e.target.value.trim()) {
+    $('ps-dpi').value = String(spec.dpi);
+    $('ps-lang').value = spec.lang;
+  }
+};
 
 document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () => {
   const k = btn.dataset.psPreset;
@@ -2402,9 +2699,11 @@ document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () =>
 
 $('btn-apply-page-setup').onclick = () => {
   pushUndo();
-  template.printerName = $('ps-printer').value.trim() || 'TSC TTP-345';
-  template.dpi = Number($('ps-dpi').value) || 300;
+  template.printerName = $('ps-printer').value.trim() || DEFAULT_PRINTER_NAME;
+  template.dpi = Number($('ps-dpi').value) || DEFAULT_PRINTER_DPI;
+  template.printerLang = $('ps-lang').value || DEFAULT_PRINTER_LANG;
   const p = template.page;
+  p.mediaType = $('ps-media-type').value || 'gap';
   p.pageWidth = Number($('ps-pw').value) || 99;
   p.pageHeight = Number($('ps-ph').value) || 15;
   p.rows = Math.max(1, Number($('ps-rows').value) || 1);
@@ -2462,11 +2761,16 @@ $('menu-connect-usb').onclick = async () => {
     const name = await connectWebUSBPrinter();
     $('bt-usb-badge').textContent = `USB: ${name}`;
     $('bt-usb-badge').classList.remove('hidden');
-    toast('ok', `已成功連線 USB 標籤機：${name}`);
+    const hintLang = getConnectedUSBVendorLangHint();
+    if (hintLang && template.printerLang !== hintLang) {
+      template.printerLang = hintLang;
+    }
+    toast('ok', `已成功連線 USB 標籤機：${name}${hintLang ? `（自動對齊 ${hintLang} 指令集）` : ''}`);
   } catch (err) {
     toast('err', err?.message || String(err));
   }
 };
+if ($('menu-toggle-relay-host')) $('menu-toggle-relay-host').onclick = toggleRelayHostMode;
 
 // 資料庫精靈按鈕
 $('db-pick-xlsx-btn').onclick = () => $('xlsx-file-input').click();
@@ -2515,6 +2819,25 @@ $('db-connect-batches-btn').onclick = () => {
 };
 
 // 列印對話框互動
+$('pr-printer-preset').onchange = e => {
+  const hit = PRINTER_PRESETS.find(p => p.id === e.target.value);
+  if (hit) {
+    $('pr-printer').value = hit.name;
+    $('pr-dpi').value = String(hit.dpi);
+    $('pr-lang').value = hit.lang;
+  } else {
+    $('pr-printer').focus();
+  }
+};
+$('pr-printer').oninput = e => {
+  $('pr-printer-preset').value = matchPresetIdByName(e.target.value);
+  const spec = inferPrinterSpecFromName(e.target.value, Number($('pr-dpi').value), '');
+  if (e.target.value.trim()) {
+    $('pr-dpi').value = String(spec.dpi);
+    $('pr-lang').value = spec.lang;
+  }
+};
+if ($('pr-wifi-url')) $('pr-wifi-url').oninput = syncWifiHttpButtonUI;
 $('pr-copies-mode').onchange = () => { syncCopiesModeUI(); renderPrintRecordsTable(); updatePrintPackSummary(); };
 $('pr-copies-field').onchange = () => { renderPrintRecordsTable(); updatePrintPackSummary(); };
 $('pr-copies-fixed').oninput = () => { renderPrintRecordsTable(); updatePrintPackSummary(); };
@@ -2545,14 +2868,19 @@ $('btn-pr-preview').onclick = () => {
 $('preview-print-now-btn').onclick = openPrintDialog;
 $('btn-pr-browser').onclick = executeBrowserPrint;
 $('btn-pr-webusb').onclick = executeWebUSBPrint;
+if ($('btn-pr-wifi-http')) $('btn-pr-wifi-http').onclick = executeWifiHttpPrint;
+if ($('btn-pr-relay')) $('btn-pr-relay').onclick = executeRelayQueuePrint;
 $('btn-pr-download-tspl').onclick = () => {
   const pack = buildPhysicalRows();
   if (!pack.totalStickers) return toast('err', '目前沒有列印張數 > 0 的商品');
+  syncPrintModalSettingsToTemplate();
+  const lang = String(template.printerLang || DEFAULT_PRINTER_LANG).toUpperCase();
+  const ext = lang === 'ZPL' ? 'zpl' : lang === 'TSPL' ? 'tspl' : 'prn';
   const txt = generateReadableTSPL2(template, pack.rows, resolveObjectValue);
   const blob = new Blob([txt], { type: 'text/plain;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${template.name || 'labels'}_${getTaipeiDateISO()}.prn`;
+  a.download = `${template.name || 'labels'}_${getTaipeiDateISO()}.${ext}`;
   a.click();
   URL.revokeObjectURL(a.href);
 };
