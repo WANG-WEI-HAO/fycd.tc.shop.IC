@@ -4,7 +4,7 @@
   "lang": "zh-Hant",
   "start_url": "./",
   "scope": "./",
-  "description": "崇元福利社智慧核 — 支援手機、平板與電腦的即時 POS 收銀、條碼相機掃描與企業級進銷存 CMS。",
+  "description": "崇元福利社智慧核 — 支援手機、平板與電腦的即時 POS 收銀、條碼掃描與進銷存管理。",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -37,8 +37,8 @@
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "後台 CMS 管理",
-      "short_name": "CMS",
+      "name": "進銷存管理後台",
+      "short_name": "進銷存",
       "url": "./#admin",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
     }

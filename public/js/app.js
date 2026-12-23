@@ -1,4 +1,4 @@
-// 崇元福利社智慧核 — 主應用程式入口（POS / 掃碼 / 權限 / CMS / ERP / AI）
+// 崇元福利社智慧核 — 主應用程式入口（POS 收銀 / 掃碼 / 權限 / 進銷存管理 / AI）
 import {
   APP_VERSION,
   PRODUCTS_CACHE_KEY,
@@ -8,7 +8,7 @@ import {
   ROLE_ACCESS,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.6.10';
+} from './config.js?v=1.6.11';
 import {
   app,
   auth,
@@ -37,7 +37,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.6.10';
+} from './firebase.js?v=1.6.11';
 import {
   $,
   fmtTime,
@@ -53,8 +53,8 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.6.10';
-import { initPWA } from './pwa.js?v=1.6.10';
+} from './utils.js?v=1.6.11';
+import { initPWA } from './pwa.js?v=1.6.11';
 
 let currentUser = null;
 let products = [];
@@ -603,7 +603,7 @@ function renderPOS() {
       : products;
     sel.innerHTML = list.length
       ? list.map(p => `<option value="${p.id}">${p.name} — NT$${p.price}</option>`).join('')
-      : `<option value="">（尚無商品，請至後台 CMS 新增或匯入資料庫）</option>`;
+      : `<option value="">（尚無商品，請至進銷存管理新增或匯入資料庫）</option>`;
     if (prev && productById.has(prev) && (!filter || list.some(p => p.id === prev))) sel.value = prev;
     lastRenderedSelectVer = productsVersion;
     lastRenderedSelectFilter = filter;
@@ -872,7 +872,7 @@ async function checkout() {
 }
 
 // ---------------- CSV Helper ----------------
-// ---------------- CMS / ERP ----------------
+// ---------------- 進銷存管理後台 ----------------
 async function voidSale(saleId) {
   if (!currentUser || currentUserProfile?.role !== 'admin') return;
   const orig = sales.find(s => s.id === saleId);
@@ -1956,7 +1956,7 @@ $('switch-camera-btn').onclick = () => {
   startCameraScanner();
 };
 $('simulate-scan-btn').onclick = () => {
-  if (!products.length) return showMsg('error', '尚無商品，請先到後台 CMS「匯入原始資料庫」');
+  if (!products.length) return showMsg('error', '尚無商品，請先到進銷存管理「匯入原始資料庫」');
   addToCart(products[Math.floor(Math.random() * products.length)].id, 1);
 };
 
