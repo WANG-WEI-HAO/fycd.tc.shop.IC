@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.11.3" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.12.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.11.3</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.12.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -48,7 +48,8 @@
 
       <!-- 主功能表列 -->
       <div class="bt-menubar">
-        <button type="button" class="bt-menu-item" id="menu-new-wiz">新增範本精靈</button>
+        <button type="button" class="bt-menu-item" id="menu-new-wiz" title="建立全新空白標籤檔案並選擇紙張規格 (Alt+N)">📄 開新空白檔<span class="bt-kbd-hint"> (Alt+N)</span></button>
+        <button type="button" class="bt-menu-item" id="menu-clear-canvas" title="清空目前標籤上的所有元件與底圖，保留紙張尺寸（可復原）">🧹 清空畫布</button>
         <button type="button" class="bt-menu-item" id="menu-open-btw">匯入 .btw<span class="bt-kbd-hint"> (Ctrl+O)</span></button>
         <button type="button" class="bt-menu-item" id="menu-cloud-lib">雲端範本庫</button>
         <button type="button" class="bt-menu-item" id="menu-save-cloud">儲存雲端範本<span class="bt-kbd-hint"> (Ctrl+S)</span></button>
@@ -61,14 +62,16 @@
         <button type="button" class="bt-menu-item" id="menu-toggle-relay-host" title="將本機設為店內無線列印主機，手機／其他 POS 可透過 Wi-Fi 遠端傳送至此標籤機自動出紙">📡 店內列印主機：關</button>
       </div>
 
-      <!-- 標準快捷工具列（字型/字級/字寬%/對齊/列印） -->
+      <!-- 標準快捷工具列（開新空白/清空/匯入/儲存/字型/字級/字寬%/對齊/列印） -->
       <div class="bt-toolbar">
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-new-blank" title="開新空白標籤頁並選擇尺寸 (Alt+N)">📄 開新空白</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-clear-canvas" title="清空目前畫布所有元件（保留紙張尺寸，可按 Ctrl+Z 復原）">🧹 清空</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw 檔">📂 匯入 .btw</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup">📄 頁面</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup">📐 頁面</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup">🗄 資料庫</button>
         <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印<span class="bt-kbd-hint"> (Ctrl+P)</span></button>
         <span class="bt-tool-sep"></span>
@@ -399,10 +402,21 @@
   <div id="modal-page-setup" class="bt-modal-backdrop hidden">
     <div class="bt-dialog" style="max-width:580px;">
       <div class="bt-dialog-head">
-        <span>頁面設定與多廠牌印表機配置（預設 TSC TTP-345）</span>
+        <span id="ps-modal-title">頁面設定與多廠牌印表機配置（預設 TSC TTP-345）</span>
         <button type="button" class="bt-btn" data-close-modal="modal-page-setup" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
+        <div id="ps-new-mode-box" class="hidden" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:10px;margin-bottom:10px;">
+          <div style="font-weight:700;font-size:12px;color:#1d4ed8;margin-bottom:6px;">📄 新檔案初始版面</div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:700;color:#0f172a;">
+              <input type="radio" name="ps-new-mode" value="blank" checked /> 純空白標籤頁（推薦，不預塞任何元件）
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#475569;">
+              <input type="radio" name="ps-new-mode" value="starter" /> 帶入基礎 4 欄範例（品名＋條碼＋售價＋效期）
+            </label>
+          </div>
+        </div>
         <div style="margin-bottom:8px;">
           <label style="font-size:12px;font-weight:700;">快速選擇常用廠牌型號（預設 TSC TTP-345，亦支援 Zebra / Godex / Argox / 芯燁 / 佳博 / Wi-Fi 印表機）</label>
           <select id="ps-printer-preset" class="bt-select-sm" style="width:100%;"></select>
@@ -446,6 +460,7 @@
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="99x15_1x3">三排小貼 99×15mm (1×3)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="100x15_1x3">三排小貼 100×15mm (1×3)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="71.3x50_1x1">大貼 71.3×50mm (1×1)</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="100x80_1x1">大貼 100×80mm (1×1)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="40x30_1x1">單排 40×30mm (1×1)</button>
             <button type="button" class="bt-btn bt-btn-outline" data-ps-preset="50x30_1x1">單排 50×30mm (1×1)</button>
           </div>
@@ -478,9 +493,12 @@
           <input type="checkbox" id="ps-prompt-start" checked /> 多排貼紙列印時提示選擇起始貼紙格（1~3 格）
         </label>
       </div>
-      <div class="bt-dialog-foot">
-        <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-page-setup">取消</button>
-        <button type="button" class="bt-btn bt-btn-primary" id="btn-apply-page-setup">確定套用</button>
+      <div class="bt-dialog-foot" style="justify-content:space-between;flex-wrap:wrap;">
+        <button type="button" class="bt-btn bt-btn-outline" id="btn-ps-clear-objects" style="color:#b91c1c;border-color:#fca5a5;">🧹 清空畫布元件</button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-page-setup">取消</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="btn-apply-page-setup">確定套用</button>
+        </div>
       </div>
     </div>
   </div>
@@ -726,6 +744,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.11.3"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.12.0"></script>
 </body>
 </html>

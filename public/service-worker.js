@@ -1,4 +1,4 @@
-const APP_VERSION = '1.11.3';
+const APP_VERSION = '1.12.0';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   '/',
@@ -6,19 +6,19 @@ const STATIC_ASSETS = [
   '/labels.html',
   '/guide.html',
   '/manifest.json',
-  '/css/app.css?v=1.11.3',
-  '/css/labels.css?v=1.11.3',
-  '/js/app.js?v=1.11.3',
-  '/js/config.js?v=1.11.3',
-  '/js/firebase.js?v=1.11.3',
-  '/js/utils.js?v=1.11.3',
-  '/js/pwa.js?v=1.11.3',
-  '/js/router.js?v=1.11.3',
-  '/js/numpad.js?v=1.11.3',
-  '/js/labels/barcode-engine.js?v=1.11.3',
-  '/js/labels/btw-parser.js?v=1.11.3',
-  '/js/labels/tspl-webusb.js?v=1.11.3',
-  '/js/labels/labels-app.js?v=1.11.3',
+  '/css/app.css?v=1.12.0',
+  '/css/labels.css?v=1.12.0',
+  '/js/app.js?v=1.12.0',
+  '/js/config.js?v=1.12.0',
+  '/js/firebase.js?v=1.12.0',
+  '/js/utils.js?v=1.12.0',
+  '/js/pwa.js?v=1.12.0',
+  '/js/router.js?v=1.12.0',
+  '/js/numpad.js?v=1.12.0',
+  '/js/labels/barcode-engine.js?v=1.12.0',
+  '/js/labels/btw-parser.js?v=1.12.0',
+  '/js/labels/tspl-webusb.js?v=1.12.0',
+  '/js/labels/labels-app.js?v=1.12.0',
   '/icons/icon-192.png?v=3',
   '/icons/icon-512.png?v=3'
 ];

@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.11.3';
+} from '../config.js?v=1.12.0';
 import {
   auth,
   db,
@@ -17,11 +17,11 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.11.3';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.11.3';
-import { initPWA } from '../pwa.js?v=1.11.3';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.11.3';
-import { parseBtwFile } from './btw-parser.js?v=1.11.3';
+} from '../firebase.js?v=1.12.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.12.0';
+import { initPWA } from '../pwa.js?v=1.12.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.12.0';
+import { parseBtwFile } from './btw-parser.js?v=1.12.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -38,7 +38,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.11.3';
+} from './tspl-webusb.js?v=1.12.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -61,10 +61,20 @@ const FIELD_ALIASES = {
   count: ['count', 'print', 'copies', '數量']
 };
 
+function createBlankTemplate() {
+  const tpl = createStarterTemplate();
+  tpl.name = '新空白標籤';
+  tpl.objects = [];
+  tpl.referencePreview = '';
+  tpl.page.guidesX = [];
+  tpl.page.guidesY = [];
+  return tpl;
+}
+
 function createStarterTemplate() {
   return {
     id: null,
-    name: '新空白標籤範本',
+    name: '範例標籤範本',
     categoryMap: '',
     sourceFileName: '',
     printerName: DEFAULT_PRINTER_NAME,
@@ -754,7 +764,14 @@ function renderCanvas() {
   const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
   const mount = $('bt-objects-mount');
   mount.innerHTML = '';
-  (template.objects || []).forEach(obj => {
+  const objs = template.objects || [];
+  if (!objs.length && !template.referencePreview) {
+    const emptyHint = document.createElement('div');
+    emptyHint.style.cssText = 'position:absolute;inset:3px;border:1px dashed rgba(100,116,139,0.45);border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;color:#64748b;font-size:11px;pointer-events:none;user-select:none;';
+    emptyHint.textContent = '空白標籤頁 · 點「🧰 元件/欄位」新增文字或條碼';
+    mount.appendChild(emptyHint);
+  }
+  objs.forEach(obj => {
     const el = renderObjectDOM(obj, curRecord, ppm, true);
     attachObjectInteractions(el, obj);
     mount.appendChild(el);
@@ -2636,16 +2653,33 @@ $('tb-redo').onclick = () => {
   renderCanvas();
 };
 
-// 頁面設定對話框 (F2)
-function openPageSetupModal() {
+// 頁面設定與開新空白檔案對話框 (F2)
+let pageSetupIsNewFile = false;
+
+function openPageSetupModal(opts = {}) {
+  pageSetupIsNewFile = Boolean(opts && opts.isNewFile === true);
   populatePrinterPresetControls();
-  const p = template.page;
-  const pName = template.printerName || DEFAULT_PRINTER_NAME;
-  const inferred = inferPrinterSpecFromName(pName, template.dpi || DEFAULT_PRINTER_DPI, template.printerLang || '');
+  const baseTpl = pageSetupIsNewFile ? createBlankTemplate() : template;
+  const p = baseTpl.page;
+  const pName = baseTpl.printerName || DEFAULT_PRINTER_NAME;
+  const inferred = inferPrinterSpecFromName(pName, baseTpl.dpi || DEFAULT_PRINTER_DPI, baseTpl.printerLang || '');
+
+  if ($('ps-modal-title')) {
+    $('ps-modal-title').textContent = pageSetupIsNewFile
+      ? '📄 開新空白標籤檔案 — 選擇印表機與紙張規格（預設 TSC TTP-345）'
+      : '頁面設定與多廠牌印表機配置（預設 TSC TTP-345）';
+  }
+  $('ps-new-mode-box')?.classList.toggle('hidden', !pageSetupIsNewFile);
+  $('btn-ps-clear-objects')?.classList.toggle('hidden', pageSetupIsNewFile);
+  if (pageSetupIsNewFile) {
+    const blankRadio = document.querySelector('input[name="ps-new-mode"][value="blank"]');
+    if (blankRadio) blankRadio.checked = true;
+  }
+
   $('ps-printer').value = pName;
   $('ps-printer-preset').value = matchPresetIdByName(pName);
-  $('ps-dpi').value = String(template.dpi || inferred.dpi || DEFAULT_PRINTER_DPI);
-  $('ps-lang').value = template.printerLang || inferred.lang || DEFAULT_PRINTER_LANG;
+  $('ps-dpi').value = String(baseTpl.dpi || inferred.dpi || DEFAULT_PRINTER_DPI);
+  $('ps-lang').value = baseTpl.printerLang || inferred.lang || DEFAULT_PRINTER_LANG;
   $('ps-media-type').value = p.mediaType || 'gap';
   $('ps-pw').value = p.pageWidth;
   $('ps-ph').value = p.pageHeight;
@@ -2661,6 +2695,28 @@ function openPageSetupModal() {
   $('ps-offy').value = p.offsetY ?? 0;
   $('ps-prompt-start').checked = p.promptStartCell !== false;
   $('modal-page-setup').classList.remove('hidden');
+}
+
+function openNewBlankFileWizard() {
+  openPageSetupModal({ isNewFile: true });
+}
+
+function clearCurrentCanvas() {
+  const hasContent = Boolean((template.objects && template.objects.length) || template.referencePreview);
+  if (!hasContent) {
+    toast('ok', '目前已經是空白畫布（可點「🧰 元件/欄位」新增文字或條碼）');
+    return;
+  }
+  pushUndo();
+  template.objects = [];
+  template.referencePreview = '';
+  selectedObjId = null;
+  $('modal-page-setup')?.classList.add('hidden');
+  if (activeView !== 'design') {
+    document.querySelector('[data-bt-view="design"]')?.click();
+  }
+  renderCanvas();
+  toast('ok', '🧹 已清空畫布所有元件（保留紙張尺寸；若誤觸可點 ↩ 或按 Ctrl+Z 復原）');
 }
 
 $('ps-printer-preset').onchange = e => {
@@ -2693,6 +2749,9 @@ document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () =>
   } else if (k === '71.3x50_1x1') {
     $('ps-pw').value = 71.3; $('ps-ph').value = 50.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
     $('ps-lw').value = 71.3; $('ps-lh').value = 50.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
+  } else if (k === '100x80_1x1') {
+    $('ps-pw').value = 100.0; $('ps-ph').value = 80.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
+    $('ps-lw').value = 100.0; $('ps-lh').value = 80.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
   } else if (k === '40x30_1x1') {
     $('ps-pw').value = 40.0; $('ps-ph').value = 30.0; $('ps-rows').value = 1; $('ps-cols').value = 1;
     $('ps-lw').value = 40.0; $('ps-lh').value = 30.0; $('ps-gaph').value = 0; $('ps-gapv').value = 3.0; $('ps-ml').value = 0; $('ps-mt').value = 0;
@@ -2704,6 +2763,11 @@ document.querySelectorAll('[data-ps-preset]').forEach(btn => btn.onclick = () =>
 
 $('btn-apply-page-setup').onclick = () => {
   pushUndo();
+  if (pageSetupIsNewFile) {
+    const newMode = document.querySelector('input[name="ps-new-mode"]:checked')?.value || 'blank';
+    template = newMode === 'starter' ? createStarterTemplate() : createBlankTemplate();
+    selectedObjId = null;
+  }
   template.printerName = $('ps-printer').value.trim() || DEFAULT_PRINTER_NAME;
   template.dpi = Number($('ps-dpi').value) || DEFAULT_PRINTER_DPI;
   template.printerLang = $('ps-lang').value || DEFAULT_PRINTER_LANG;
@@ -2722,19 +2786,24 @@ $('btn-apply-page-setup').onclick = () => {
   p.offsetX = Number($('ps-offx').value) || 0;
   p.offsetY = Number($('ps-offy').value) || 0;
   p.promptStartCell = $('ps-prompt-start').checked;
+  const wasNew = pageSetupIsNewFile;
+  pageSetupIsNewFile = false;
   $('modal-page-setup').classList.add('hidden');
+  if (wasNew && activeView !== 'design') {
+    document.querySelector('[data-bt-view="design"]')?.click();
+  }
   renderCanvas();
+  if (wasNew) {
+    toast('ok', `📄 已建立「${template.name}」（${p.labelWidth}×${p.labelHeight} mm）！誤觸可點 ↩ 或 Ctrl+Z 復原`);
+  }
 };
 
 // 選單與按鈕綁定
-$('menu-new-wiz').onclick = () => {
-  if (!confirm('要建立新的空白標籤範本嗎？（未儲存的變更可按 Ctrl+Z 復原）')) return;
-  pushUndo();
-  template = createStarterTemplate();
-  selectedObjId = null;
-  renderCanvas();
-  openPageSetupModal();
-};
+$('menu-new-wiz').onclick = openNewBlankFileWizard;
+if ($('tb-new-blank')) $('tb-new-blank').onclick = openNewBlankFileWizard;
+if ($('menu-clear-canvas')) $('menu-clear-canvas').onclick = clearCurrentCanvas;
+if ($('tb-clear-canvas')) $('tb-clear-canvas').onclick = clearCurrentCanvas;
+if ($('btn-ps-clear-objects')) $('btn-ps-clear-objects').onclick = clearCurrentCanvas;
 $('menu-open-btw').onclick = () => $('btw-file-input').click();
 $('tb-open-btw').onclick = () => $('btw-file-input').click();
 $('lib-import-btw-btn').onclick = () => $('btw-file-input').click();
@@ -2900,14 +2969,16 @@ $('btn-pr-download-tspl').onclick = async () => {
   await recordPrintJob('tspl', pack);
 };
 
-// 關閉對話框與原版鍵盤快捷鍵 (Ctrl+O / Ctrl+S / Ctrl+D / Ctrl+P / Ctrl+Z / 方向鍵 0.1mm 微調)
+// 關閉對話框與原版鍵盤快捷鍵 (Alt+N / Ctrl+O / Ctrl+S / Ctrl+D / Ctrl+P / Ctrl+Z / 方向鍵 0.1mm 微調)
 document.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => {
+  if (b.dataset.closeModal === 'modal-page-setup') pageSetupIsNewFile = false;
   $(b.dataset.closeModal)?.classList.add('hidden');
 });
 
 window.addEventListener('keydown', e => {
   const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   const mod = e.ctrlKey || e.metaKey;
+  if (e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewBlankFileWizard(); return; }
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btw-file-input').click(); return; }
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveTemplateToCloud(); return; }
   if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); renderDbPreviewTable(); $('modal-db-setup').classList.remove('hidden'); return; }
@@ -2916,6 +2987,7 @@ window.addEventListener('keydown', e => {
   if (mod && !inInput && e.key.toLowerCase() === 'y') { e.preventDefault(); $('tb-redo').click(); return; }
 
   if (e.key === 'Escape') {
+    pageSetupIsNewFile = false;
     closeMobileDrawers();
     document.querySelectorAll('.bt-modal-backdrop').forEach(m => m.classList.add('hidden'));
     return;
