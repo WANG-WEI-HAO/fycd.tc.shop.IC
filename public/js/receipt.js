@@ -1,5 +1,5 @@
-// 共用小票／收據渲染、複製明細與列印模組（支援一般結帳小票與後台「補印」標註）
-import { fmtTime } from './utils.js?v=1.16.0';
+// 共用銷售明細／收據渲染、複製明細與列印模組（支援一般結帳明細與後台「補印」標註）
+import { fmtTime } from './utils.js?v=1.16.1';
 
 const $ = id => document.getElementById(id);
 
@@ -70,7 +70,7 @@ export function populateReceiptModal(rcpt, options = {}) {
   }
   if (titleEl) {
     if (isVoid) titleEl.textContent = isReprint ? '↩ 沖銷紅字明細（補印）' : '↩ 沖銷紅字明細';
-    else if (isReprint) titleEl.textContent = '🖨 銷售小票（補印）';
+    else if (isReprint) titleEl.textContent = '🖨 銷售明細（補印）';
     else titleEl.textContent = '✓ 結帳完成';
   }
   if (okBtn) {

@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.16.0</span>
+        <span class="ver-pill">v1.16.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -502,7 +502,7 @@
               <li><strong>記帳</strong>：會展開「記帳對象（姓名／單位）」欄位，預設標記為「未收」，後續由管理員在後台核銷。</li>
             </ul>
           </li>
-          <li><strong>結帳收據彈窗</strong>：完成交易後會跳出本次流水單號（如 <span class="code">S20261221-001</span>）、明細、實收與找零，按 <span class="code">Enter</span> 即可接下一位客人，並支援 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>。</li>
+          <li><strong>結帳收據彈窗</strong>：完成交易後會跳出本次流水單號（如 <span class="code">S20261221-001</span>）、明細、實收與找零，按 <span class="code">Enter</span> 即可接下一位客人，並支援 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>。</li>
         </ul>
         <div class="tip"><strong>5 台 POS 同時高併發安全</strong>：結帳、進貨、盤點、沖銷全部採用 <span class="code">runTransaction</span> 原子交易＋當日計數器，即使 5 台同一毫秒按下結帳也不會重複單號或扣錯庫存。</div>
       </article>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.16.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.16.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -776,7 +776,7 @@
           </li>
           <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
           <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
-          <li><strong>列印手冊與小票</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印小票」</strong>（80mm 窄版列印）。</li>
+          <li><strong>列印手冊與明細</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>（80mm 窄版列印）。</li>
         </ul>
       </article>
 
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.16.1</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>統一正名為「列印明細」</strong>：將 POS 結帳收據彈窗按鈕、進銷存銷售紀錄展開按鈕（改為 <strong>「🖨 列印明細（補印）」</strong>）、共用模組（<span class="code">js/receipt.js</span>）補印標題、操作說明書與 <span class="code">README.md</span> 中的「小票」用語統一調整為更直覺的 <strong>「明細」</strong>。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.16.0</span><span class="changelog-date">2026-12-24</span></div>
