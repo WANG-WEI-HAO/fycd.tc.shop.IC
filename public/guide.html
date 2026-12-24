@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.20.0</span>
+        <span class="ver-pill">v1.21.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.20.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.21.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.21.0</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>新增類 Word「4 層自由拖曳改尺寸」互動（不依賴預設尺寸）</strong>：畫布新增 <strong><span class="code">#bt-label-stage</span> 外框拖曳把手（右／下／右下）</strong>，可直接拉出任意寬×高（單張同步紙張，多格自動重算最大行列數）；表格支援滑鼠移到格線直接拖曳 <strong>欄寬（<span class="code">col-resize</span>，預設鄰欄補償 / 按 <span class="code">Shift</span> 擴展總寬）</strong>與 <strong>列高（<span class="code">row-resize</span>）</strong>；上方／左側 <span class="code">mm</span> 尺規補上 <strong>可拖曳邊距三角滑塊</strong>；工具列新增 <strong>「🔒 鎖定字級 / 🔍 等比縮放字級」</strong> 快速切換鈕；拖曳全程支援 <strong><span class="code">0.5mm</span> 吸附（按住 <span class="code">Alt</span> 精確至 <span class="code">0.1mm</span>）</strong>、浮動即時尺寸提示氣泡與放開後 <span class="code">Ctrl+Z</span> 復原。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.20.0</span><span class="changelog-date">2026-12-24</span></div>

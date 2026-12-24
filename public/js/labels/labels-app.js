@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.20.0';
+} from '../config.js?v=1.21.0';
 import {
   auth,
   db,
@@ -17,12 +17,12 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.20.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.20.0';
-import { initPWA } from '../pwa.js?v=1.20.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.20.0';
-import { parseBtwFile } from './btw-parser.js?v=1.20.0';
-import { parseDocxFile } from './docx-parser.js?v=1.20.0';
+} from '../firebase.js?v=1.21.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.21.0';
+import { initPWA } from '../pwa.js?v=1.21.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.21.0';
+import { parseBtwFile } from './btw-parser.js?v=1.21.0';
+import { parseDocxFile } from './docx-parser.js?v=1.21.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -39,7 +39,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.20.0';
+} from './tspl-webusb.js?v=1.21.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -463,6 +463,7 @@ function renderRulers() {
   }
   leftHtml += `<div id="bt-ruler-hair-y" class="bt-ruler-hair-y hidden"></div>`;
   leftR.innerHTML = leftHtml;
+  if (typeof mountRulerMarginSliders === 'function') mountRulerMarginSliders();
 }
 
 function getGuideStageOrigin() {
@@ -789,6 +790,9 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
   } else if (obj.type === 'table') {
     const rec = dbRecords[activeRecIdx] || {};
     el.innerHTML = buildTableHtml(obj, rec, false, ppm);
+    if (interactive && typeof attachTableDragGrips === 'function') {
+      attachTableDragGrips(el, obj, ppm);
+    }
   } else if (obj.type === 'image' && obj.dataUrl) {
     const fit = obj.fit || 'contain';
     const radiusPx = (Number(obj.radiusMm) || 0) * ppm;
@@ -4482,4 +4486,334 @@ if ($('btn-seed-std-templates')) {
     }
   };
 }
+
+// ================= v1.21.0 類 Word 4 層自由拖曳改尺寸互動 =================
+let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
+
+if ($('tb-resize-mode-toggle')) {
+  $('tb-resize-mode-toggle').onclick = () => {
+    dragResizeMode = dragResizeMode === 'lock-font' ? 'scale-font' : 'lock-font';
+    const btn = $('tb-resize-mode-toggle');
+    btn.dataset.mode = dragResizeMode;
+    btn.textContent = dragResizeMode === 'lock-font' ? '🔒 鎖定字級' : '🔍 等比縮放字級';
+    btn.style.background = dragResizeMode === 'lock-font' ? '#f0f9ff' : '#fef3c7';
+    btn.style.borderColor = dragResizeMode === 'lock-font' ? '#0284c7' : '#d97706';
+    btn.style.color = dragResizeMode === 'lock-font' ? '#0369a1' : '#92400e';
+    toast('ok', dragResizeMode === 'lock-font' ? '改尺寸時將鎖定字級，僅拉寬/拉高版框' : '改尺寸時將等比縮放文字字級與欄寬');
+  };
+}
+
+function snapMm(val, altKey) {
+  const step = altKey ? 0.1 : 0.5;
+  return Math.round(val / step) * step;
+}
+
+function showDragSizeTip(text, clientX, clientY) {
+  let tip = document.getElementById('bt-drag-size-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'bt-drag-size-tip';
+    document.body.appendChild(tip);
+  }
+  tip.textContent = text;
+  tip.style.left = `${Math.min(window.innerWidth - 180, clientX + 14)}px`;
+  tip.style.top = `${Math.max(8, clientY - 30)}px`;
+  tip.classList.remove('hidden');
+}
+
+function hideDragSizeTip() {
+  const tip = document.getElementById('bt-drag-size-tip');
+  if (tip) tip.classList.add('hidden');
+}
+
+function scaleTableFonts(obj, factor) {
+  if (!obj || obj.type !== 'table' || !Number.isFinite(factor) || factor <= 0) return;
+  obj.fontPt = Math.max(4, Math.min(200, Math.round((Number(obj.fontPt) || 12) * factor * 10) / 10));
+  if (Array.isArray(obj.cells)) {
+    obj.cells.forEach(row => {
+      if (!Array.isArray(row)) return;
+      row.forEach(cell => {
+        if (cell && typeof cell === 'object' && Array.isArray(cell.runs)) {
+          cell.runs.forEach(rn => {
+            rn.sizePt = Math.max(4, Math.min(200, Math.round((Number(rn.sizePt) || 12) * factor * 10) / 10));
+          });
+        }
+      });
+    });
+  }
+}
+
+// ② 表格內部欄線 (col-resize) 與列線 (row-resize) 自由拖曳
+function attachTableDragGrips(el, obj, ppm) {
+  const cols = Math.max(1, Number(obj.cols) || 2);
+  const rows = Math.max(1, Number(obj.rows) || 1);
+  const totalW = Math.max(1, Number(obj.w) || 80);
+  const totalH = Math.max(1, Number(obj.h) || 28);
+  const colWidths = Array.isArray(obj.colWidthsMm) && obj.colWidthsMm.length === cols
+    ? obj.colWidthsMm.map(Number)
+    : Array(cols).fill(totalW / cols);
+  const rowHeights = Array.isArray(obj.rowHeightsMm) && obj.rowHeightsMm.length === rows
+    ? obj.rowHeightsMm.map(Number)
+    : Array(rows).fill(totalH / rows);
+  const sumW = colWidths.reduce((s, v) => s + v, 0) || totalW;
+  const sumH = rowHeights.reduce((s, v) => s + v, 0) || totalH;
+
+  // 垂直欄分隔線把手
+  let accW = 0;
+  for (let c = 0; c < cols - 1; c++) {
+    accW += colWidths[c];
+    const grip = document.createElement('div');
+    grip.className = 'bt-tbl-col-grip';
+    grip.style.left = `${(accW / sumW) * 100}%`;
+    grip.title = '拖曳調整欄寬（按住 Shift 擴展表格總寬，Alt 精確至 0.1mm）';
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndo();
+      const startX = e.clientX;
+      const origLeft = colWidths[c];
+      const origRight = colWidths[c + 1];
+      const origTotal = totalW;
+      const curPpm = pxPerMm();
+
+      const onMove = ev => {
+        const dxMm = (ev.clientX - startX) / curPpm;
+        let nextLeft = Math.max(4, snapMm(origLeft + dxMm, ev.altKey));
+        const nextCols = colWidths.slice();
+        if (ev.shiftKey) {
+          nextCols[c] = Math.round(nextLeft * 100) / 100;
+          obj.colWidthsMm = nextCols;
+          obj.w = Math.round(nextCols.reduce((s, v) => s + v, 0) * 100) / 100;
+          showDragSizeTip(`第 ${c + 1} 欄 ${nextCols[c].toFixed(1)} mm ｜ 總寬 ${obj.w.toFixed(1)} mm`, ev.clientX, ev.clientY);
+        } else {
+          const maxLeft = Math.max(4, origLeft + origRight - 4);
+          nextLeft = Math.min(maxLeft, nextLeft);
+          const nextRight = Math.max(4, origLeft + origRight - nextLeft);
+          nextCols[c] = Math.round(nextLeft * 100) / 100;
+          nextCols[c + 1] = Math.round(nextRight * 100) / 100;
+          obj.colWidthsMm = nextCols;
+          obj.w = origTotal;
+          showDragSizeTip(`左欄 ${nextCols[c].toFixed(1)} mm ｜ 右欄 ${nextCols[c + 1].toFixed(1)} mm`, ev.clientX, ev.clientY);
+        }
+        el.style.width = `${obj.w * curPpm}px`;
+        const rec = dbRecords[activeRecIdx] || {};
+        el.innerHTML = buildTableHtml(obj, rec, false, curPpm);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        hideDragSizeTip();
+        renderCanvas();
+        saveLocalDraft();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    el.appendChild(grip);
+  }
+
+  // 水平列分隔線把手
+  let accH = 0;
+  for (let r = 0; r < rows; r++) {
+    accH += rowHeights[r];
+    const grip = document.createElement('div');
+    grip.className = 'bt-tbl-row-grip';
+    grip.style.top = `${(accH / sumH) * 100}%`;
+    grip.title = '拖曳調整列高（Alt 精確至 0.1mm）';
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndo();
+      const startY = e.clientY;
+      const origH = rowHeights[r];
+      const curPpm = pxPerMm();
+
+      const onMove = ev => {
+        const dyMm = (ev.clientY - startY) / curPpm;
+        const nextH = Math.max(4, snapMm(origH + dyMm, ev.altKey));
+        const nextRows = rowHeights.slice();
+        nextRows[r] = Math.round(nextH * 100) / 100;
+        obj.rowHeightsMm = nextRows;
+        obj.h = Math.round(nextRows.reduce((s, v) => s + v, 0) * 100) / 100;
+        el.style.height = `${obj.h * curPpm}px`;
+        const rec = dbRecords[activeRecIdx] || {};
+        el.innerHTML = buildTableHtml(obj, rec, false, curPpm);
+        showDragSizeTip(`第 ${r + 1} 列高 ${nextRows[r].toFixed(1)} mm ｜ 總高 ${obj.h.toFixed(1)} mm`, ev.clientX, ev.clientY);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        hideDragSizeTip();
+        renderCanvas();
+        saveLocalDraft();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    el.appendChild(grip);
+  }
+}
+
+// ① 標籤／價卡畫布外框把手 (e / s / se)
+function mountStageResizeHandles() {
+  const stage = $('bt-label-stage');
+  if (!stage || stage.dataset.resizeBound) return;
+  stage.dataset.resizeBound = '1';
+
+  ['e', 's', 'se'].forEach(dir => {
+    const h = document.createElement('div');
+    h.className = `bt-stage-handle ${dir}`;
+    h.title = '拖曳自由調整單張標籤尺寸（Shift 鎖比例、Alt 精確 0.1mm）';
+    h.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      pushUndo();
+      const p = template.page;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origLW = Number(p.labelWidth) || Number(p.pageWidth) || 99;
+      const origLH = Number(p.labelHeight) || Number(p.pageHeight) || 15;
+      const aspect = origLW / Math.max(1, origLH);
+      const curPpm = pxPerMm();
+      const isSingle = (Number(p.rows) || 1) === 1 && (Number(p.cols) || 1) === 1;
+      const origObjs = clone(template.objects || []);
+
+      const onMove = ev => {
+        let nextW = origLW;
+        let nextH = origLH;
+        if (dir === 'e' || dir === 'se') {
+          nextW = Math.max(10, snapMm(origLW + (ev.clientX - startX) / curPpm, ev.altKey));
+        }
+        if (dir === 's' || dir === 'se') {
+          nextH = Math.max(8, snapMm(origLH + (ev.clientY - startY) / curPpm, ev.altKey));
+        }
+        if (ev.shiftKey && dir === 'se') {
+          nextH = Math.max(8, Math.round((nextW / aspect) * 10) / 10);
+        }
+        p.labelWidth = Math.round(nextW * 100) / 100;
+        p.labelHeight = Math.round(nextH * 100) / 100;
+        if (isSingle) {
+          p.pageWidth = p.labelWidth;
+          p.pageHeight = p.labelHeight;
+        } else {
+          const ml = Number(p.marginLeft) || 0;
+          const mr = Number(p.marginRight) || 0;
+          const mt = Number(p.marginTop) || 0;
+          const mb = Number(p.marginBottom) || 0;
+          p.cols = Math.max(1, Math.floor(((Number(p.pageWidth) || 210) - ml - mr + 0.5) / Math.max(5, p.labelWidth + (Number(p.gapHorz) || 0))));
+          p.rows = Math.max(1, Math.floor(((Number(p.pageHeight) || 297) - mt - mb + 0.5) / Math.max(5, p.labelHeight + (Number(p.gapVert) || 0))));
+        }
+
+        const scaleX = p.labelWidth / Math.max(1, origLW);
+        const scaleY = p.labelHeight / Math.max(1, origLH);
+        const fontScale = (ev.ctrlKey || dragResizeMode === 'scale-font') ? Math.min(scaleX, scaleY) : 1;
+
+        template.objects = origObjs.map(o => {
+          const copy = clone(o);
+          if (copy.type === 'table') {
+            copy.w = Math.round(o.w * scaleX * 100) / 100;
+            copy.h = Math.round(o.h * scaleY * 100) / 100;
+            if (Array.isArray(o.colWidthsMm)) copy.colWidthsMm = o.colWidthsMm.map(v => Math.round(v * scaleX * 100) / 100);
+            if (Array.isArray(o.rowHeightsMm)) copy.rowHeightsMm = o.rowHeightsMm.map(v => Math.round(v * scaleY * 100) / 100);
+            if (fontScale !== 1) scaleTableFonts(copy, fontScale);
+          } else if (fontScale !== 1) {
+            copy.x = Math.round(o.x * scaleX * 100) / 100;
+            copy.y = Math.round(o.y * scaleY * 100) / 100;
+            copy.w = Math.round(o.w * scaleX * 100) / 100;
+            copy.h = Math.round(o.h * scaleY * 100) / 100;
+            if (copy.type === 'text') copy.fontPt = Math.max(3, Math.round((Number(o.fontPt) || 8) * fontScale * 10) / 10);
+          }
+          return copy;
+        });
+
+        stage.style.width = `${p.labelWidth * curPpm}px`;
+        stage.style.height = `${p.labelHeight * curPpm}px`;
+        showDragSizeTip(`寬 ${p.labelWidth.toFixed(1)} mm × 高 ${p.labelHeight.toFixed(1)} mm${isSingle ? '' : `（${p.rows}×${p.cols}格）`}`, ev.clientX, ev.clientY);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        hideDragSizeTip();
+        renderCanvas();
+        saveLocalDraft();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    stage.appendChild(h);
+  });
+}
+
+// ④ 尺規邊距滑塊 (marginLeft / marginTop)
+function mountRulerMarginSliders() {
+  const rTop = $('bt-ruler-top');
+  const rLeft = $('bt-ruler-left');
+  if (!rTop || !rLeft || !template?.page) return;
+  const p = template.page;
+  const curPpm = pxPerMm();
+  rTop.querySelectorAll('.bt-ruler-margin-handle').forEach(n => n.remove());
+  rLeft.querySelectorAll('.bt-ruler-margin-handle').forEach(n => n.remove());
+
+  const ml = document.createElement('div');
+  ml.className = 'bt-ruler-margin-handle top-l';
+  ml.style.left = `${(Number(p.marginLeft) || 0) * curPpm}px`;
+  ml.title = '拖曳調整左邊距 (marginLeft)';
+  ml.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    const startX = e.clientX;
+    const orig = Number(p.marginLeft) || 0;
+    const onMove = ev => {
+      p.marginLeft = Math.max(0, Math.round(snapMm(orig + (ev.clientX - startX) / pxPerMm(), ev.altKey) * 100) / 100);
+      ml.style.left = `${p.marginLeft * pxPerMm()}px`;
+      showDragSizeTip(`左邊距 ${p.marginLeft.toFixed(1)} mm`, ev.clientX, ev.clientY);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      hideDragSizeTip();
+      renderCanvas();
+      saveLocalDraft();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  rTop.appendChild(ml);
+
+  const mt = document.createElement('div');
+  mt.className = 'bt-ruler-margin-handle left-t';
+  mt.style.top = `${(Number(p.marginTop) || 0) * curPpm}px`;
+  mt.title = '拖曳調整上邊距 (marginTop)';
+  mt.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    const startY = e.clientY;
+    const orig = Number(p.marginTop) || 0;
+    const onMove = ev => {
+      p.marginTop = Math.max(0, Math.round(snapMm(orig + (ev.clientY - startY) / pxPerMm(), ev.altKey) * 100) / 100);
+      mt.style.top = `${p.marginTop * pxPerMm()}px`;
+      showDragSizeTip(`上邊距 ${p.marginTop.toFixed(1)} mm`, ev.clientX, ev.clientY);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      hideDragSizeTip();
+      renderCanvas();
+      saveLocalDraft();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  rLeft.appendChild(mt);
+}
+
+// 頁面初始化與重繪時確保掛上舞台把手與尺規邊距滑塊
+setTimeout(() => {
+  mountStageResizeHandles();
+  mountRulerMarginSliders();
+}, 300);
+
 

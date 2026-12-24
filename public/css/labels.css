@@ -1318,3 +1318,81 @@ input, select, textarea { font-family: inherit; user-select: text; }
     break-after: auto;
   }
 }
+
+/* === v1.21.0 類 Word 4 層自由拖曳改尺寸互動樣式 === */
+.bt-stage-handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: #0284c7;
+  border: 1.5px solid #ffffff;
+  border-radius: 2px;
+  z-index: 60;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+.bt-stage-handle.e  { right: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.bt-stage-handle.s  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+.bt-stage-handle.se { right: -5px; bottom: -5px; cursor: nwse-resize; background: #0369a1; width: 9px; height: 9px; }
+
+.bt-tbl-col-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-left: -4px;
+  cursor: col-resize;
+  z-index: 25;
+}
+.bt-tbl-col-grip:hover { background: rgba(2, 132, 199, 0.28); }
+
+.bt-tbl-row-grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8px;
+  margin-top: -4px;
+  cursor: row-resize;
+  z-index: 25;
+}
+.bt-tbl-row-grip:hover { background: rgba(2, 132, 199, 0.28); }
+
+.bt-ruler-margin-handle {
+  position: absolute;
+  background: #0284c7;
+  opacity: 0.78;
+  z-index: 30;
+  border-radius: 1px;
+}
+.bt-ruler-margin-handle:hover { opacity: 1; background: #0369a1; }
+.bt-ruler-margin-handle.top-l,
+.bt-ruler-margin-handle.top-r {
+  bottom: 0;
+  width: 7px;
+  height: 10px;
+  margin-left: -3.5px;
+  cursor: ew-resize;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.bt-ruler-margin-handle.left-t,
+.bt-ruler-margin-handle.left-b {
+  right: 0;
+  width: 10px;
+  height: 7px;
+  margin-top: -3.5px;
+  cursor: ns-resize;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+#bt-drag-size-tip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
