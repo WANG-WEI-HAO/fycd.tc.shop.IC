@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.16.1</span>
+        <span class="ver-pill">v1.16.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.16.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.16.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.16.2</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>移除「模擬掃條碼」測試鈕＋升級相機掃碼「移開解鎖（Absence Gate）」防重複連掃機制</strong>：移除 POS 畫面中易誤觸的早期開發測試鈕 <strong>「模擬掃條碼」</strong>；並將相機掃碼原本固定的 <span class="code">1.6 秒</span>冷卻改為<strong>「同條碼移開鏡頭滿 1.2 秒才解除鎖定」</strong>（只要同一個商品還停在鏡頭前，就會持續延長鎖定不會重複加入兩次；換掃<strong>不同商品</strong>仍維持零延遲秒掃）。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.16.1</span><span class="changelog-date">2026-12-24</span></div>
