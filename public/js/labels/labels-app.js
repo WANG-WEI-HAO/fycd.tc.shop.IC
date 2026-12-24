@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.22.1';
+} from '../config.js?v=1.23.0';
 import {
   auth,
   db,
@@ -17,12 +17,12 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.22.1';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.22.1';
-import { initPWA } from '../pwa.js?v=1.22.1';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.22.1';
-import { parseBtwFile } from './btw-parser.js?v=1.22.1';
-import { parseDocxFile } from './docx-parser.js?v=1.22.1';
+} from '../firebase.js?v=1.23.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.23.0';
+import { initPWA } from '../pwa.js?v=1.23.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.23.0';
+import { parseBtwFile } from './btw-parser.js?v=1.23.0';
+import { parseDocxFile } from './docx-parser.js?v=1.23.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -39,7 +39,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.22.1';
+} from './tspl-webusb.js?v=1.23.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -2725,12 +2725,14 @@ document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('[data-bt-view]').forEach(b => b.classList.toggle('active', b === btn));
   $('view-design').classList.toggle('hidden', activeView !== 'design');
   $('view-form').classList.toggle('hidden', activeView !== 'form');
+  if ($('view-grid')) $('view-grid').classList.toggle('hidden', activeView !== 'grid');
   $('view-preview').classList.toggle('hidden', activeView !== 'preview');
   if (activeView === 'design') {
     if (zoomMode === 'fit') renderCanvas();
     else { renderRulers(); syncGuidesPosition(); }
   }
   if (activeView === 'form') renderDataEntryForm();
+  if (activeView === 'grid' && typeof renderInlineGridView === 'function') renderInlineGridView();
   if (activeView === 'preview') renderBackingPreviewView();
 });
 
@@ -4627,7 +4629,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.22.1 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.23.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5142,6 +5144,219 @@ setTimeout(() => {
   mountRulerMarginSliders();
   syncMultiSelectUI();
 }, 300);
+
+// ================= v1.23.0 Plan A：輕量可編輯資料表 (#view-grid) =================
+const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
+const GRID_COLS = [
+  { key: 'company', label: '公司/廠商' },
+  { key: 'porduct_name', label: '品名' },
+  { key: 'barcode', label: '條碼' },
+  { key: 'price', label: '售價' },
+  { key: 'weight', label: '重量/規格' },
+  { key: 'unit', label: '單位' },
+  { key: 'veget', label: '素別' },
+  { key: 'valid_date', label: '效期' },
+  { key: 'category', label: '分類' },
+  { key: 'print', label: '印張數', type: 'number' }
+];
+
+function updateGridStatusBar() {
+  const bar = $('grid-status-bar');
+  if (!bar) return;
+  const total = dbRecords.length;
+  const selCount = dbRecords.reduce((acc, _, i) => acc + (recordSelectedSet.has(i) ? 1 : 0), 0);
+  const sumPrints = dbRecords.reduce((acc, r, i) => acc + (recordSelectedSet.has(i) ? (Math.max(0, Number(r.print) || 0)) : 0), 0);
+  bar.textContent = `共 ${total} 筆紀錄｜已勾選 ${selCount} 筆｜預計列印總張數：${sumPrints} 張（修改儲存格即自動同步至設計畫布與預覽）`;
+}
+
+function renderInlineGridView() {
+  const tbody = $('bt-grid-tbody');
+  if (!tbody) return;
+  if (!dbRecords.length) {
+    dbRecords = [{ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', print: 1 }];
+    recordSelectedSet.add(0);
+  }
+  const escAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+  tbody.innerHTML = dbRecords.map((rec, ri) => {
+    const checked = recordSelectedSet.has(ri) ? 'checked' : '';
+    const cellsHtml = GRID_COLS.map((col, ci) => {
+      const val = col.key === 'porduct_name'
+        ? (rec.porduct_name ?? rec.product_name ?? '')
+        : (col.key === 'company' ? (rec.company ?? rec.supplier ?? '') : (rec[col.key] ?? ''));
+      return `<td style="padding:2px;"><input type="${col.type || 'text'}" data-gr="${ri}" data-gc="${ci}" data-gkey="${col.key}" value="${escAttr(val)}" class="bt-input-sm" style="width:100%;border:1px solid transparent;background:transparent;padding:3px 5px;font-size:12px;" /></td>`;
+    }).join('');
+    return `<tr>
+      <td style="text-align:center;"><input type="checkbox" data-gchk="${ri}" ${checked} /></td>
+      <td style="text-align:center;color:#64748b;font-size:11px;">${ri + 1}</td>
+      ${cellsHtml}
+      <td style="text-align:center;"><button type="button" class="bt-btn" data-gdel="${ri}" title="刪除此列" style="color:#b91c1c;padding:2px 6px;">✕</button></td>
+    </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('input[data-gkey]').forEach(inp => {
+    inp.onfocus = () => { inp.style.borderColor = '#0284c7'; inp.style.background = '#f0f9ff'; };
+    inp.onblur = () => { inp.style.borderColor = 'transparent'; inp.style.background = 'transparent'; };
+    inp.oninput = () => {
+      const r = Number(inp.dataset.gr);
+      const key = inp.dataset.gkey;
+      const val = key === 'print' ? Math.max(0, Number(inp.value) || 0) : inp.value;
+      if (!dbRecords[r]) return;
+      dbRecords[r][key] = val;
+      if (key === 'porduct_name') dbRecords[r].product_name = val;
+      if (key === 'company') dbRecords[r].supplier = val;
+      updateGridStatusBar();
+      updateRecNavUI();
+    };
+    inp.addEventListener('paste', e => {
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (!text.includes('\t') && !text.includes('\n')) return;
+      e.preventDefault();
+      const startR = Number(inp.dataset.gr);
+      const startC = Number(inp.dataset.gc);
+      const lines = text.replace(/\r/g, '').split('\n').filter(l => l.length > 0);
+      lines.forEach((line, lr) => {
+        const cols = line.split('\t');
+        const tr = startR + lr;
+        while (dbRecords.length <= tr) {
+          dbRecords.push({ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '', veget: '', valid_date: '', category: '', print: 1 });
+          recordSelectedSet.add(dbRecords.length - 1);
+        }
+        cols.forEach((cellVal, lc) => {
+          const tc = startC + lc;
+          if (tc >= GRID_COLS.length) return;
+          const k = GRID_COLS[tc].key;
+          const clean = k === 'print' ? Math.max(0, Number(cellVal) || 1) : cellVal.trim();
+          dbRecords[tr][k] = clean;
+          if (k === 'porduct_name') dbRecords[tr].product_name = clean;
+          if (k === 'company') dbRecords[tr].supplier = clean;
+        });
+      });
+      renderInlineGridView();
+      updateRecNavUI();
+      toast('ok', `已貼上 ${lines.length} 列 Excel 資料！`);
+    });
+  });
+
+  tbody.querySelectorAll('input[data-gchk]').forEach(chk => {
+    chk.onchange = () => {
+      const r = Number(chk.dataset.gchk);
+      if (chk.checked) recordSelectedSet.add(r);
+      else recordSelectedSet.delete(r);
+      updateGridStatusBar();
+    };
+  });
+
+  tbody.querySelectorAll('button[data-gdel]').forEach(btn => {
+    btn.onclick = () => {
+      const r = Number(btn.dataset.gdel);
+      dbRecords.splice(r, 1);
+      recordSelectedSet = new Set(dbRecords.map((_, idx) => idx));
+      if (curRecIdx >= dbRecords.length) curRecIdx = Math.max(0, dbRecords.length - 1);
+      renderInlineGridView();
+      updateRecNavUI();
+    };
+  });
+
+  const chkAll = $('grid-check-all');
+  if (chkAll) chkAll.checked = dbRecords.length > 0 && recordSelectedSet.size >= dbRecords.length;
+  updateGridStatusBar();
+}
+
+if ($('grid-check-all')) {
+  $('grid-check-all').onchange = e => {
+    recordSelectedSet = e.target.checked ? new Set(dbRecords.map((_, i) => i)) : new Set();
+    renderInlineGridView();
+  };
+}
+if ($('grid-add-row')) {
+  $('grid-add-row').onclick = () => {
+    dbRecords.push({ company: '崇元', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', print: 1 });
+    recordSelectedSet.add(dbRecords.length - 1);
+    renderInlineGridView();
+    updateRecNavUI();
+  };
+}
+if ($('grid-load-products')) {
+  $('grid-load-products').onclick = () => {
+    if (!sysProducts.length) return toast('err', '尚未載入商品主檔（請確認已登入）');
+    const rows = sysProducts.map(p => ({
+      company: p.supplier || '崇元',
+      supplier: p.supplier || '崇元',
+      porduct_name: p.name || '',
+      product_name: p.name || '',
+      barcode: p.barcode || '',
+      price: normalizeCellValue(p.price ?? ''),
+      weight: p.spec || p.weight || '',
+      unit: p.unit || '包',
+      veget: p.veget || '全素',
+      valid_date: '',
+      category: p.category || '',
+      print: 1
+    }));
+    setActiveRecords(`智慧核商品主檔 (${rows.length} 筆)`, rows);
+    renderInlineGridView();
+    toast('ok', `已帶入 ${rows.length} 筆商品主檔至資料表（修改不會動到原主檔）`);
+  };
+}
+if ($('grid-save-list')) {
+  $('grid-save-list').onclick = () => {
+    const name = window.prompt('請輸入要儲存的常用資料表名稱：', `常用清單_${getTaipeiDateISO()}`);
+    if (!name || !name.trim()) return;
+    try {
+      const store = JSON.parse(localStorage.getItem(GRID_LISTS_KEY) || '{}');
+      store[name.trim()] = dbRecords;
+      localStorage.setItem(GRID_LISTS_KEY, JSON.stringify(store));
+      toast('ok', `已儲存常用清單「${name.trim()}」（${dbRecords.length} 筆）`);
+    } catch {
+      toast('err', '儲存清單失敗（可能超出瀏覽器本機容量）');
+    }
+  };
+}
+if ($('grid-load-list')) {
+  $('grid-load-list').onclick = () => {
+    const store = JSON.parse(localStorage.getItem(GRID_LISTS_KEY) || '{}');
+    const names = Object.keys(store);
+    if (!names.length) return toast('err', '尚無已存的常用清單');
+    const pick = window.prompt(`請輸入要載入的清單名稱：\n${names.map((n, i) => `${i + 1}. ${n} (${store[n].length} 筆)`).join('\n')}`, names[0]);
+    if (!pick) return;
+    const key = store[pick.trim()] ? pick.trim() : names[(parseInt(pick, 10) || 1) - 1];
+    if (!key || !store[key]) return toast('err', '找不到該清單名稱');
+    setActiveRecords(key, clone(store[key]));
+    renderInlineGridView();
+    toast('ok', `已載入常用清單「${key}」`);
+  };
+}
+if ($('grid-export-csv')) {
+  $('grid-export-csv').onclick = () => {
+    const header = GRID_COLS.map(c => c.label).join(',');
+    const csvRows = dbRecords.map(r => GRID_COLS.map(c => `"${String(r[c.key] ?? '').replace(/"/g, '""')}"`).join(','));
+    const blob = new Blob(['\uFEFF' + [header, ...csvRows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `崇元標籤資料表_${getTaipeiDateISO()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  };
+}
+if ($('grid-clear-all')) {
+  $('grid-clear-all').onclick = () => {
+    if (!confirm('確定要清空資料表內所有列嗎？')) return;
+    dbRecords = [{ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', print: 1 }];
+    recordSelectedSet = new Set([0]);
+    curRecIdx = 0;
+    renderInlineGridView();
+    updateRecNavUI();
+  };
+}
+if ($('grid-print-selected')) {
+  $('grid-print-selected').onclick = () => {
+    if (!recordSelectedSet.size) return toast('err', '請先勾選至少 1 筆商品');
+    updateRecNavUI();
+    openPrintDialog();
+  };
+}
+
 
 
 

@@ -50,6 +50,10 @@
         "destination": "/labels.html"
       },
       {
+        "source": "/sheets{,/**}",
+        "destination": "/sheets.html"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

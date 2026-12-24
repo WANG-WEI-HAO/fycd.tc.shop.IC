@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.22.1</span>
+        <span class="ver-pill">v1.23.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.22.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.23.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.23.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>一站式辦公雙方案上線（Plan A 內建輕量資料表 ＋ Plan B 獨立 <span class="code">/sheets</span> Univer Sheets 試算表）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>Plan A（<span class="code">/labels</span> → 底部「📊 資料表」分頁）</strong>：零套件負擔、手機與電腦皆順暢的可編輯資料表，支援直接點擊儲存格填寫、從 Excel 複製多列多欄 <strong><span class="code">Ctrl+V</span> 整塊貼上（TSV）</strong>、帶入智慧核商品主檔（不改動主檔）、存／讀本機常用清單、匯出 CSV，並可直接套印貨架價卡與小標籤。</li>
+            <li><strong>Plan B（獨立路由 <span class="code">/sheets</span>）</strong>：按需載入 <strong>Univer Sheets Core</strong> 完整試算表引擎（不拖慢 POS 首頁與條碼頁），支援公式、多工作表、樣式設定、本機暫存／載入、匯入商品主檔與匯出 CSV／JSON，並提供 <strong>「🏷 拋轉至標籤／價卡列印」</strong> 一鍵送回 <span class="code">/labels</span> 套印。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.22.1</span><span class="changelog-date">2026-12-25</span></div>

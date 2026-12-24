@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.22.1" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.23.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.22.1</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.23.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -42,6 +42,7 @@
           <span id="bt-user-label" class="bt-user-label">驗證登入中…</span>
           <a href="/pos" class="bt-nav-pill">POS<span class="bt-hide-xs"> 收銀</span></a>
           <a href="/admin/products" class="bt-nav-pill">進銷存<span class="bt-hide-xs">管理</span></a>
+          <a href="/sheets" class="bt-nav-pill" title="開啟類 Excel 完整試算表工作區（支援公式、多工作表，並可一鍵拋轉套印）">試算表</a>
           <a href="/guide.html" class="bt-nav-pill">說明書</a>
         </div>
       </div>
@@ -224,6 +225,51 @@
                 <button type="submit" class="bt-btn bt-btn-primary" style="height:36px;padding:0 16px;">立即套印此筆 (Enter)</button>
               </div>
             </form>
+          </div>
+        </div>
+
+        <!-- 檢視 2B：輕量可編輯資料表（Plan A：免開 Excel 直接填入多筆、支援 Ctrl+V 整塊貼上、存常用清單） -->
+        <div id="view-grid" class="bt-alt-view hidden">
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+              <div>
+                <strong style="color:#162847;font-size:13.5px;">📊 編輯資料表（類 Excel 輕量輸入區）</strong>
+                <div style="font-size:11.5px;color:#64748b;">直接點儲存格打字，或從 Excel 複製多列後直接按 <code>Ctrl+V</code> 貼上；修改後免匯出即可直接套印貨架價卡與小標籤。</div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;">
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-add-row">+ 新增列</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-load-products" title="從智慧核商品主檔帶入資料">📦 帶入商品主檔</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-save-list" title="儲存至本機常用清單">💾 存清單</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-load-list" title="載入已存常用清單">📂 讀清單</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-export-csv">⬇ CSV</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-clear-all" style="color:#b91c1c;">清空</button>
+                <a href="/sheets" class="bt-btn bt-btn-outline" style="border-color:#059669;color:#065f46;background:#ecfdf5;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;" title="需要公式/多工作表？開啟完整 Univer 試算表">📗 完整試算表</a>
+                <button type="button" class="bt-btn bt-btn-primary" id="grid-print-selected">🖨 直接套印已勾選</button>
+              </div>
+            </div>
+            <div style="flex:1;overflow:auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
+              <table class="bt-table" id="bt-inline-grid" style="min-width:860px;font-size:12px;">
+                <thead style="position:sticky;top:0;z-index:5;">
+                  <tr>
+                    <th style="width:34px;text-align:center;"><input type="checkbox" id="grid-check-all" title="全選/全不選" /></th>
+                    <th style="width:34px;">#</th>
+                    <th style="min-width:110px;">公司/廠商</th>
+                    <th style="min-width:170px;">品名</th>
+                    <th style="min-width:120px;">條碼</th>
+                    <th style="width:74px;">售價</th>
+                    <th style="width:82px;">重量/規格</th>
+                    <th style="width:60px;">單位</th>
+                    <th style="width:66px;">素別</th>
+                    <th style="width:96px;">效期</th>
+                    <th style="width:82px;">分類</th>
+                    <th style="width:64px;">印張數</th>
+                    <th style="width:42px;">刪</th>
+                  </tr>
+                </thead>
+                <tbody id="bt-grid-tbody"></tbody>
+              </table>
+            </div>
+            <div id="grid-status-bar" style="font-size:11.5px;color:#475569;"></div>
           </div>
         </div>
 
@@ -559,6 +605,7 @@
         <div class="bt-view-tabs">
           <button type="button" class="bt-view-tab active" data-bt-view="design">設計<span class="bt-hide-xs">檢視</span></button>
           <button type="button" class="bt-view-tab" data-bt-view="form">輸入表</button>
+          <button type="button" class="bt-view-tab" data-bt-view="grid">📊 資料表</button>
           <button type="button" class="bt-view-tab" data-bt-view="preview"><span class="bt-hide-xs">列印</span>預覽</button>
         </div>
       </div>
@@ -1188,6 +1235,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.22.1"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.23.0"></script>
 </body>
 </html>

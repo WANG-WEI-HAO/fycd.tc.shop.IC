@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>試算表工作區（Univer Sheets）｜崇元福利社智慧核</title>
+  <link rel="icon" type="image/png" href="/icons/icon-192.png?v=3" />
+  <!-- 按需載入 Univer Sheets Core UMD（不拖慢 POS 首頁與條碼標籤頁） -->
+  <script crossorigin="anonymous" src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/rxjs/dist/bundles/rxjs.umd.min.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/presets/lib/umd/index.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/index.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/locales/en-US.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/locales/zh-TW.js"></script>
+  <link crossorigin="anonymous" rel="stylesheet" href="https://unpkg.com/@univerjs/preset-sheets-core/lib/index.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: #f1f5f9; }
+    .sh-app { display: flex; flex-direction: column; height: 100vh; }
+    .sh-header { background: #162847; color: #fff; padding: 8px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .sh-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; }
+    .sh-ver { background: rgba(255,255,255,0.16); padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .sh-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sh-pill { color: #e2e8f0; text-decoration: none; font-size: 12px; padding: 4px 10px; border-radius: 99px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18); }
+    .sh-pill:hover { background: rgba(255,255,255,0.22); color: #fff; }
+    .sh-toolbar { background: #ffffff; border-bottom: 1px solid #cbd5e1; padding: 6px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .sh-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .sh-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .sh-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+    .sh-btn-primary { background: #0284c7; color: #fff; border-color: #0284c7; }
+    .sh-btn-primary:hover { background: #0369a1; border-color: #0369a1; }
+    .sh-btn-success { background: #059669; color: #fff; border-color: #059669; }
+    .sh-btn-success:hover { background: #047857; border-color: #047857; }
+    .sh-status { font-size: 11.5px; color: #475569; }
+    #univer-container { flex: 1; min-height: 0; width: 100%; background: #fff; }
+    .sh-fallback { padding: 32px 20px; text-align: center; color: #334155; }
+    .sh-toast { position: fixed; bottom: 18px; right: 18px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.28); z-index: 9999; display: none; }
+    .sh-toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="sh-app">
+    <header class="sh-header">
+      <div class="sh-brand">
+        <span>📗 崇元福利社智慧核 · 試算表工作區</span>
+        <span class="sh-ver" data-app-version-label>v1.23.0</span>
+      </div>
+      <nav class="sh-nav">
+        <span id="sh-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
+        <a href="/pos" class="sh-pill">POS 收銀</a>
+        <a href="/admin/products" class="sh-pill">進銷存管理</a>
+        <a href="/labels" class="sh-pill">條碼標籤</a>
+        <a href="/guide.html" class="sh-pill">說明書</a>
+      </nav>
+    </header>
+
+    <div class="sh-toolbar">
+      <div class="sh-actions">
+        <button type="button" class="sh-btn" id="sh-load-products">📦 匯入商品主檔</button>
+        <button type="button" class="sh-btn" id="sh-save-local">💾 暫存本機</button>
+        <button type="button" class="sh-btn" id="sh-load-local">📂 載入暫存</button>
+        <button type="button" class="sh-btn" id="sh-export-csv">⬇ 匯出 CSV</button>
+        <button type="button" class="sh-btn" id="sh-export-json">⬇ 匯出 JSON</button>
+        <button type="button" class="sh-btn sh-btn-success" id="sh-send-labels">🏷 拋轉至標籤／價卡列印</button>
+      </div>
+      <div class="sh-status" id="sh-status">支援公式、樣式、多工作表與複製貼上；做好後點「拋轉至標籤／價卡列印」即可直接套印。</div>
+    </div>
+
+    <div id="univer-container">
+      <div class="sh-fallback" id="sh-loading-msg">正在載入 Univer Sheets 試算表引擎…</div>
+    </div>
+  </div>
+  <div id="sh-toast" class="sh-toast"></div>
+
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.23.0"></script>
+</body>
+</html>
