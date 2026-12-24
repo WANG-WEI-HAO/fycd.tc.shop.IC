@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.21.0</span>
+        <span class="ver-pill">v1.22.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.21.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.22.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,16 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.22.0</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>標籤工作台互動體驗全面補完（視覺化富文字彈窗、四邊尺規滑塊、原地雙行編輯、多選對齊與九宮格錨點）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>視覺化表格富文字 / 框線編輯器</strong>：取代原本的 JSON prompt，點選「✎ 富文字 / 框線」即可在視窗內選擇任一儲存格，視覺化編輯水平／垂直對齊、內距、底色、個別四邊框線（實線／虛線／點線／無框線）與局部 <strong>Runs</strong>（字型、字級、粗細、斜體、底線、顏色，並可一鍵插入 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}</span>、<span class="code">{{unit}}</span>、<span class="code">{{veget}}</span>、<span class="code">{{price}}</span>）。</li>
+            <li><strong>四邊尺規邊距滑塊</strong>：除左／上邊距外，補上右側（<span class="code">marginRight</span>）與底部（<span class="code">marginBottom</span>）可拖曳三角滑塊。</li>
+            <li><strong>原地浮動 <span class="code">&lt;textarea&gt;</span> 雙行編輯</strong>：單擊已選取之內嵌文字改於畫布上直接浮動編輯（支援 <span class="code">Enter</span> 換行、<span class="code">Ctrl+Enter</span> 或失焦套用、<span class="code">Esc</span> 取消）。</li>
+            <li><strong><span class="code">Shift+點選</span> 多選對齊與九宮格錨點</strong>：多選 2 項以上物件時顯示浮動對齊工具列（左／中／右／上／垂中／下／水平等距／垂直等距）；屬性面板補上 3×3 九宮格定位錨點一鍵貼齊邊界或正中。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.21.0</span><span class="changelog-date">2026-12-24</span></div>

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.21.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.22.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.21.0</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.22.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -304,6 +304,20 @@
                 <option value="180">180°</option>
                 <option value="270">270°</option>
               </select>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <span style="font-size:11px;color:#64748b;">九宮格定位錨點</span>
+              <div id="insp-anchor-grid" class="bt-anchor-grid" title="一鍵對齊標籤邊界或正中央">
+                <button type="button" data-anchor="tl" title="左上">↖</button>
+                <button type="button" data-anchor="tc" title="上中">↑</button>
+                <button type="button" data-anchor="tr" title="右上">↗</button>
+                <button type="button" data-anchor="ml" title="左中">←</button>
+                <button type="button" data-anchor="mc" title="正中">●</button>
+                <button type="button" data-anchor="mr" title="右中">→</button>
+                <button type="button" data-anchor="bl" title="左下">↙</button>
+                <button type="button" data-anchor="bc" title="下中">↓</button>
+                <button type="button" data-anchor="br" title="右下">↘</button>
+              </div>
             </div>
             <label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-bottom:6px;">
               <input type="checkbox" id="insp-donotprint" /> 列印時不印出此物件
@@ -1088,6 +1102,92 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.21.0"></script>
+  <!-- 多選物件對齊與等距分佈浮動工具列（Shift+點選 2 個以上物件時顯示） -->
+  <div id="bt-align-bar" class="hidden">
+    <span id="bt-align-count" style="font-weight:700;color:#7dd3fc;margin-right:4px;">已選 2 項</span>
+    <button type="button" data-align-op="left" title="靠左對齊">◧ 左</button>
+    <button type="button" data-align-op="hcenter" title="水平置中">◫ 中</button>
+    <button type="button" data-align-op="right" title="靠右對齊">◨ 右</button>
+    <button type="button" data-align-op="top" title="靠上對齊">⬒ 上</button>
+    <button type="button" data-align-op="vcenter" title="垂直置中">⬓ 垂中</button>
+    <button type="button" data-align-op="bottom" title="靠下對齊">⬓ 下</button>
+    <button type="button" data-align-op="distH" title="水平等距分佈">⇔ 水平等距</button>
+    <button type="button" data-align-op="distV" title="垂直等距分佈">⇕ 垂直等距</button>
+    <button type="button" data-align-op="clear" title="取消多選">✕</button>
+  </div>
+
+  <!-- ================= 對話框：視覺化表格儲存格富文字 / 框線編輯器 ================= -->
+  <div id="modal-table-rich" class="bt-modal-backdrop hidden">
+    <div class="bt-dialog" style="max-width:740px;">
+      <div class="bt-dialog-head">
+        <span>✎ 表格儲存格富文字（Runs）與個別四邊框線編輯器</span>
+        <button type="button" class="bt-btn" data-close-modal="modal-table-rich" style="color:#fff;">✕</button>
+      </div>
+      <div class="bt-dialog-body" style="max-height:72vh;overflow-y:auto;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;background:#f1f5f9;padding:8px 10px;border-radius:6px;">
+          <label style="font-size:12px;font-weight:700;">選擇儲存格：</label>
+          <select id="tr-cell-select" class="bt-select-sm" style="min-width:150px;"></select>
+          <span style="font-size:11px;color:#64748b;">點下方按鈕可快速插入動態欄位：</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;" id="tr-token-pills">
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{company}}" style="font-size:10.5px;padding:1px 5px;">公司</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{product_name}}" style="font-size:10.5px;padding:1px 5px;">品名</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{weight}}" style="font-size:10.5px;padding:1px 5px;">重量</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{unit}}" style="font-size:10.5px;padding:1px 5px;">單位</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{veget}}" style="font-size:10.5px;padding:1px 5px;">素別</button>
+            <button type="button" class="bt-btn bt-btn-outline" data-tr-tok="{{price}}" style="font-size:10.5px;padding:1px 5px;">訂價</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+          <div>
+            <label style="font-size:11px;color:#64748b;">水平對齊</label>
+            <select id="tr-halign" class="bt-select-sm" style="width:100%;">
+              <option value="left">靠左</option>
+              <option value="center">置中</option>
+              <option value="right">靠右</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;color:#64748b;">垂直對齊</label>
+            <select id="tr-valign" class="bt-select-sm" style="width:100%;">
+              <option value="top">靠上</option>
+              <option value="middle">置中</option>
+              <option value="bottom">靠下</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;color:#64748b;">內距 (mm)</label>
+            <input id="tr-padding" type="number" step="0.2" min="0" max="15" value="2" class="bt-input-sm" style="width:100%;" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#64748b;">底色</label>
+            <input id="tr-bg" type="color" value="#ffffff" class="bt-input-sm" style="width:100%;height:26px;padding:1px;" />
+          </div>
+        </div>
+
+        <div style="margin-bottom:10px;padding:8px;border:1px solid #e2e8f0;border-radius:6px;">
+          <div style="font-size:11.5px;font-weight:700;color:#334155;margin-bottom:6px;">個別四邊框線（上 / 右 / 下 / 左）</div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;" id="tr-borders-grid">
+            <div data-side="t"><label style="font-size:10.5px;color:#64748b;">上框</label><select class="bt-select-sm tr-b-style" style="width:100%;"><option value="default">預設</option><option value="solid">實線</option><option value="dashed">虛線</option><option value="dotted">點線</option><option value="none">無框線</option></select><input class="bt-input-sm tr-b-w" type="number" step="0.05" min="0" max="5" value="0.35" style="width:100%;margin-top:2px;" title="粗細 mm" /></div>
+            <div data-side="r"><label style="font-size:10.5px;color:#64748b;">右框</label><select class="bt-select-sm tr-b-style" style="width:100%;"><option value="default">預設</option><option value="solid">實線</option><option value="dashed">虛線</option><option value="dotted">點線</option><option value="none">無框線</option></select><input class="bt-input-sm tr-b-w" type="number" step="0.05" min="0" max="5" value="0.35" style="width:100%;margin-top:2px;" title="粗細 mm" /></div>
+            <div data-side="b"><label style="font-size:10.5px;color:#64748b;">下框</label><select class="bt-select-sm tr-b-style" style="width:100%;"><option value="default">預設</option><option value="solid">實線</option><option value="dashed">虛線</option><option value="dotted">點線</option><option value="none">無框線</option></select><input class="bt-input-sm tr-b-w" type="number" step="0.05" min="0" max="5" value="0.35" style="width:100%;margin-top:2px;" title="粗細 mm" /></div>
+            <div data-side="l"><label style="font-size:10.5px;color:#64748b;">左框</label><select class="bt-select-sm tr-b-style" style="width:100%;"><option value="default">預設</option><option value="solid">實線</option><option value="dashed">虛線</option><option value="dotted">點線</option><option value="none">無框線</option></select><input class="bt-input-sm tr-b-w" type="number" step="0.05" min="0" max="5" value="0.35" style="width:100%;margin-top:2px;" title="粗細 mm" /></div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:12px;color:#0f172a;">局部富文字片段（Runs，支援同一儲存格混排不同字級，如 <code>48pt</code> + <code>20pt 元</code>）</strong>
+          <button type="button" class="bt-btn bt-btn-outline" id="tr-add-run" style="font-size:11px;">+ 新增文字片段</button>
+        </div>
+        <div id="tr-runs-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+      <div class="bt-dialog-foot">
+        <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-table-rich">取消</button>
+        <button type="button" class="bt-btn bt-btn-primary" id="tr-save-cell">套用此儲存格變更</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/labels/labels-app.js?v=1.22.0"></script>
 </body>
 </html>

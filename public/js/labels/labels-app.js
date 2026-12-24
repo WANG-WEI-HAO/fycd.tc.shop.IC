@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.21.0';
+} from '../config.js?v=1.22.0';
 import {
   auth,
   db,
@@ -17,12 +17,12 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.21.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.21.0';
-import { initPWA } from '../pwa.js?v=1.21.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.21.0';
-import { parseBtwFile } from './btw-parser.js?v=1.21.0';
-import { parseDocxFile } from './docx-parser.js?v=1.21.0';
+} from '../firebase.js?v=1.22.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.22.0';
+import { initPWA } from '../pwa.js?v=1.22.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.22.0';
+import { parseBtwFile } from './btw-parser.js?v=1.22.0';
+import { parseDocxFile } from './docx-parser.js?v=1.22.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -39,7 +39,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.21.0';
+} from './tspl-webusb.js?v=1.22.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -173,6 +173,7 @@ let currentUser = null;
 let currentUserProfile = null;
 let template = createStarterTemplate();
 let selectedObjId = null;
+let selectedObjIds = new Set();
 let zoomMode = window.innerWidth <= 1100 ? 'fit' : '3';
 let zoomFactor = 3; // 300%
 let activeView = 'design'; // 'design' | 'form' | 'preview'
@@ -1041,9 +1042,20 @@ function attachObjectInteractions(el, obj) {
     if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
     e.stopPropagation();
     const handle = e.target.dataset?.handle;
-    clickWasAlreadySelected = (selectedObjId === obj.id) && !handle;
-    if (selectedObjId !== obj.id) {
+    if (e.shiftKey) {
+      if (selectedObjId && !selectedObjIds.size) selectedObjIds.add(selectedObjId);
+      if (selectedObjIds.has(obj.id)) selectedObjIds.delete(obj.id);
+      else selectedObjIds.add(obj.id);
       selectedObjId = obj.id;
+      if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
+      return;
+    }
+    clickWasAlreadySelected = (selectedObjId === obj.id) && !handle;
+    if (selectedObjId !== obj.id || selectedObjIds.size > 1) {
+      selectedObjIds.clear();
+      selectedObjIds.add(obj.id);
+      selectedObjId = obj.id;
+      if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
       renderCanvas();
       return;
     }
@@ -1184,11 +1196,10 @@ function attachObjectInteractions(el, obj) {
       if (moved) {
         renderCanvas();
       } else if (clickWasAlreadySelected && obj.type === 'text') {
-        // 原版 Allow Single Click Edit：單擊已選取文字物件可快速編輯文字/範例值
+        // 原版 Allow Single Click Edit：改為畫布上原地浮動 <textarea>（支援 Enter 換行）
         const ss = obj.subStrings?.[0];
-        if (ss && ss.type === 'embedded') {
-          const nv = prompt('原地修改內嵌文字內容（支援 \\n 換行）：', ss.value || '');
-          if (nv !== null) { pushUndo(); ss.value = nv.replace(/\\n/g, '\n'); renderCanvas(); }
+        if (ss && ss.type === 'embedded' && typeof openInlineTextEditor === 'function') {
+          openInlineTextEditor(el, obj, ss);
         }
       }
     };
@@ -4370,24 +4381,153 @@ if ($('btn-tbl-split-cell')) {
     toast('ok', '已分割所有合併儲存格');
   };
 }
+// 視覺化表格儲存格富文字 (Runs) 與個別四邊框線編輯彈窗
+let trEditingTable = null;
+let trActiveRuns = [];
+let trLastFocusedRunInput = null;
+
+function renderTrRunsList() {
+  const list = $('tr-runs-list');
+  if (!list) return;
+  list.innerHTML = trActiveRuns.map((rn, idx) => `
+    <div class="bt-run-row" data-run-idx="${idx}">
+      <textarea rows="1" class="bt-input-sm tr-r-text" placeholder="文字或 {{欄位}}" style="width:100%;min-height:28px;resize:vertical;">${String(rn.text || '').replace(/</g, '&lt;')}</textarea>
+      <select class="bt-select-sm tr-r-font" title="字體">
+        <option value="Noto Sans TC" ${rn.font === 'Noto Sans TC' ? 'selected' : ''}>思源黑體</option>
+        <option value="Microsoft JhengHei" ${!rn.font || rn.font === 'Microsoft JhengHei' ? 'selected' : ''}>微軟正黑體</option>
+        <option value="PMingLiU" ${rn.font === 'PMingLiU' ? 'selected' : ''}>新細明體</option>
+        <option value="DFKai-SB" ${rn.font === 'DFKai-SB' ? 'selected' : ''}>標楷體</option>
+        <option value="Arial" ${rn.font === 'Arial' ? 'selected' : ''}>Arial</option>
+        <option value="Consolas" ${rn.font === 'Consolas' ? 'selected' : ''}>Consolas</option>
+      </select>
+      <input type="number" step="0.5" min="4" max="200" value="${Number(rn.sizePt) || 12}" class="bt-input-sm tr-r-size" title="字級 pt" />
+      <select class="bt-select-sm tr-r-weight" title="粗細">
+        <option value="400" ${(Number(rn.weight) || 400) < 700 ? 'selected' : ''}>標準</option>
+        <option value="700" ${Number(rn.weight) === 700 ? 'selected' : ''}>粗體</option>
+        <option value="900" ${Number(rn.weight) === 900 ? 'selected' : ''}>極粗</option>
+      </select>
+      <input type="color" value="${rn.color || '#000000'}" class="bt-input-sm tr-r-color" style="height:26px;padding:1px;" title="文字色" />
+      <button type="button" class="bt-btn tr-r-italic ${rn.italic ? 'active' : ''}" title="斜體"><i>I</i></button>
+      <button type="button" class="bt-btn tr-r-under ${rn.underline ? 'active' : ''}" title="底線"><u>U</u></button>
+      <button type="button" class="bt-btn tr-r-del" title="刪除片段" style="color:#b91c1c;">✕</button>
+    </div>
+  `).join('');
+
+  list.querySelectorAll('.bt-run-row').forEach(rowEl => {
+    const i = Number(rowEl.dataset.runIdx);
+    const txt = rowEl.querySelector('.tr-r-text');
+    txt.onfocus = () => { trLastFocusedRunInput = txt; };
+    txt.oninput = () => { trActiveRuns[i].text = txt.value; };
+    rowEl.querySelector('.tr-r-font').onchange = e => { trActiveRuns[i].font = e.target.value; };
+    rowEl.querySelector('.tr-r-size').oninput = e => { trActiveRuns[i].sizePt = Math.max(4, Number(e.target.value) || 12); };
+    rowEl.querySelector('.tr-r-weight').onchange = e => { trActiveRuns[i].weight = Number(e.target.value) || 400; };
+    rowEl.querySelector('.tr-r-color').oninput = e => { trActiveRuns[i].color = e.target.value; };
+    rowEl.querySelector('.tr-r-italic').onclick = e => { trActiveRuns[i].italic = !trActiveRuns[i].italic; e.currentTarget.classList.toggle('active', trActiveRuns[i].italic); };
+    rowEl.querySelector('.tr-r-under').onclick = e => { trActiveRuns[i].underline = !trActiveRuns[i].underline; e.currentTarget.classList.toggle('active', trActiveRuns[i].underline); };
+    rowEl.querySelector('.tr-r-del').onclick = () => {
+      if (trActiveRuns.length <= 1) return toast('err', '至少需保留 1 個文字片段');
+      trActiveRuns.splice(i, 1);
+      renderTrRunsList();
+    };
+  });
+  trLastFocusedRunInput = list.querySelector('.tr-r-text');
+}
+
+function loadTrCell(r, c) {
+  if (!trEditingTable) return;
+  const raw = (trEditingTable.cells?.[r]?.[c]) ?? '';
+  const isObj = raw && typeof raw === 'object';
+  $('tr-halign').value = (isObj && (raw.hAlign || raw.align)) || 'left';
+  $('tr-valign').value = (isObj && raw.vAlign) || 'middle';
+  $('tr-padding').value = isObj && raw.paddingMm !== undefined ? raw.paddingMm : 2;
+  $('tr-bg').value = (isObj && raw.bgColor) || '#ffffff';
+  const borders = (isObj && raw.borders) || {};
+  $('tr-borders-grid').querySelectorAll('[data-side]').forEach(box => {
+    const s = box.dataset.side;
+    const b = borders[s];
+    box.querySelector('.tr-b-style').value = b ? (b.style || 'solid') : 'default';
+    box.querySelector('.tr-b-w').value = b ? (b.widthMm ?? 0.35) : (Number(trEditingTable.strokeMm) || 0.35);
+  });
+  if (isObj && Array.isArray(raw.runs) && raw.runs.length) {
+    trActiveRuns = clone(raw.runs);
+  } else {
+    trActiveRuns = [{ text: isObj ? (raw.text || '') : String(raw || ''), font: 'Microsoft JhengHei', sizePt: Number(trEditingTable.fontPt) || 12, weight: 700, color: '#000000', italic: false, underline: false }];
+  }
+  renderTrRunsList();
+}
+
 if ($('btn-tbl-edit-rich')) {
   $('btn-tbl-edit-rich').onclick = () => {
     const o = getSelectedObj();
     if (!o || o.type !== 'table') return;
-    const rawJson = JSON.stringify(o.cells, null, 2);
-    const next = window.prompt('編輯儲存格 Runs / 框線 JSON（支援 runs: [{text, font, weight, sizePt, color}], borders, hAlign, vAlign, paddingMm）：', rawJson);
-    if (!next) return;
-    try {
-      const parsed = JSON.parse(next);
-      if (Array.isArray(parsed)) {
-        pushUndo();
-        o.cells = parsed;
-        renderCanvas();
-        toast('ok', '已更新表格富文字與儲存格屬性');
+    trEditingTable = o;
+    const rows = Math.max(1, Number(o.rows) || 1);
+    const cols = Math.max(1, Number(o.cols) || 2);
+    const sel = $('tr-cell-select');
+    sel.innerHTML = '';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const opt = document.createElement('option');
+        opt.value = `${r},${c}`;
+        opt.textContent = `第 ${r + 1} 列 / 第 ${c + 1} 欄`;
+        sel.appendChild(opt);
       }
-    } catch {
-      toast('err', 'JSON 格式錯誤，未套用變更');
     }
+    sel.onchange = () => {
+      const [r, c] = sel.value.split(',').map(Number);
+      loadTrCell(r, c);
+    };
+    loadTrCell(0, 0);
+    $('modal-table-rich')?.classList.remove('hidden');
+  };
+}
+if ($('tr-add-run')) {
+  $('tr-add-run').onclick = () => {
+    trActiveRuns.push({ text: '元', font: 'Noto Sans TC', sizePt: 20, weight: 900, color: '#000000', italic: false, underline: false });
+    renderTrRunsList();
+  };
+}
+if ($('tr-token-pills')) {
+  $('tr-token-pills').querySelectorAll('[data-tr-tok]').forEach(btn => {
+    btn.onclick = () => {
+      const tok = btn.dataset.trTok;
+      if (trLastFocusedRunInput) {
+        const idx = Number(trLastFocusedRunInput.closest('.bt-run-row')?.dataset.runIdx || 0);
+        trLastFocusedRunInput.value += tok;
+        if (trActiveRuns[idx]) trActiveRuns[idx].text = trLastFocusedRunInput.value;
+        trLastFocusedRunInput.focus();
+      }
+    };
+  });
+}
+if ($('tr-save-cell')) {
+  $('tr-save-cell').onclick = () => {
+    if (!trEditingTable) return;
+    const [r, c] = ($('tr-cell-select').value || '0,0').split(',').map(Number);
+    pushUndo();
+    const cell = ensureCellObj(trEditingTable, r, c);
+    cell.hAlign = $('tr-halign').value;
+    cell.vAlign = $('tr-valign').value;
+    cell.paddingMm = Math.max(0, Number($('tr-padding').value) || 0);
+    cell.bgColor = $('tr-bg').value;
+    cell.runs = clone(trActiveRuns);
+    cell.text = trActiveRuns.map(rn => rn.text || '').join('');
+    const borders = {};
+    let hasCustomBorder = false;
+    $('tr-borders-grid').querySelectorAll('[data-side]').forEach(box => {
+      const s = box.dataset.side;
+      const st = box.querySelector('.tr-b-style').value;
+      const w = Math.max(0, Number(box.querySelector('.tr-b-w').value) || 0);
+      if (st !== 'default') {
+        hasCustomBorder = true;
+        borders[s] = { style: st, widthMm: st === 'none' ? 0 : w, color: trEditingTable.strokeColor || '#000000' };
+      }
+    });
+    cell.borders = hasCustomBorder ? borders : null;
+    $('modal-table-rich')?.classList.add('hidden');
+    renderCanvas();
+    saveLocalDraft();
+    toast('ok', `已更新第 ${r + 1} 列第 ${c + 1} 欄的富文字與框線設定`);
   };
 }
 
@@ -4487,7 +4627,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.21.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.22.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -4808,12 +4948,200 @@ function mountRulerMarginSliders() {
     window.addEventListener('pointerup', onUp);
   });
   rLeft.appendChild(mt);
+
+  const pageW = Number(p.pageWidth) || 99;
+  const pageH = Number(p.pageHeight) || 15;
+  const mr = document.createElement('div');
+  mr.className = 'bt-ruler-margin-handle top-r';
+  mr.style.left = `${Math.max(0, pageW - (Number(p.marginRight) || 0)) * curPpm}px`;
+  mr.title = '拖曳調整右邊距 (marginRight)';
+  mr.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    const startX = e.clientX;
+    const orig = Number(p.marginRight) || 0;
+    const onMove = ev => {
+      p.marginRight = Math.max(0, Math.round(snapMm(orig - (ev.clientX - startX) / pxPerMm(), ev.altKey) * 100) / 100);
+      mr.style.left = `${Math.max(0, pageW - p.marginRight) * pxPerMm()}px`;
+      showDragSizeTip(`右邊距 ${p.marginRight.toFixed(1)} mm`, ev.clientX, ev.clientY);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      hideDragSizeTip();
+      renderCanvas();
+      saveLocalDraft();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  rTop.appendChild(mr);
+
+  const mb = document.createElement('div');
+  mb.className = 'bt-ruler-margin-handle left-b';
+  mb.style.top = `${Math.max(0, pageH - (Number(p.marginBottom) || 0)) * curPpm}px`;
+  mb.title = '拖曳調整下邊距 (marginBottom)';
+  mb.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    pushUndo();
+    const startY = e.clientY;
+    const orig = Number(p.marginBottom) || 0;
+    const onMove = ev => {
+      p.marginBottom = Math.max(0, Math.round(snapMm(orig - (ev.clientY - startY) / pxPerMm(), ev.altKey) * 100) / 100);
+      mb.style.top = `${Math.max(0, pageH - p.marginBottom) * pxPerMm()}px`;
+      showDragSizeTip(`下邊距 ${p.marginBottom.toFixed(1)} mm`, ev.clientX, ev.clientY);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      hideDragSizeTip();
+      renderCanvas();
+      saveLocalDraft();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  rLeft.appendChild(mb);
+}
+
+// 原地浮動 <textarea> 雙行文字編輯器（取代 window.prompt()）
+function openInlineTextEditor(el, obj, ss) {
+  const stage = $('bt-label-stage');
+  if (!stage) return;
+  stage.querySelectorAll('.bt-inline-textarea').forEach(n => n.remove());
+  const ppm = pxPerMm();
+  const ptToMm = 25.4 / 72;
+  const ta = document.createElement('textarea');
+  ta.className = 'bt-inline-textarea';
+  ta.value = ss.value || '';
+  ta.style.left = el.style.left;
+  ta.style.top = el.style.top;
+  ta.style.width = `${Math.max(60, (Number(obj.w) || 20) * ppm)}px`;
+  ta.style.height = `${Math.max(28, (Number(obj.h) || 8) * ppm + 8)}px`;
+  ta.style.fontFamily = `"${obj.fontFamily || 'Microsoft JhengHei'}", sans-serif`;
+  ta.style.fontSize = `${Math.max(10, (Number(obj.fontPt) || 8) * ptToMm * ppm)}px`;
+  ta.style.fontWeight = obj.bold ? '700' : '400';
+  ta.style.textAlign = obj.align || 'left';
+
+  let closed = false;
+  const commit = save => {
+    if (closed) return;
+    closed = true;
+    ta.remove();
+    if (save && ta.value !== (ss.value || '')) {
+      pushUndo();
+      ss.value = ta.value;
+      saveLocalDraft();
+    }
+    renderCanvas();
+  };
+  ta.addEventListener('blur', () => commit(true));
+  ta.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(true); }
+  });
+  stage.appendChild(ta);
+  ta.focus();
+  ta.select();
+}
+
+// Shift+點選多選視覺狀態與浮動對齊工具列同步
+function syncMultiSelectUI() {
+  const bar = $('bt-align-bar');
+  const cnt = $('bt-align-count');
+  document.querySelectorAll('#bt-label-stage .bt-obj').forEach(node => {
+    node.classList.toggle('multi-selected', selectedObjIds.size > 1 && selectedObjIds.has(node.dataset.objId));
+  });
+  if (bar && cnt) {
+    const show = selectedObjIds.size >= 2;
+    bar.classList.toggle('hidden', !show);
+    if (show) cnt.textContent = `已選 ${selectedObjIds.size} 項`;
+  }
+}
+
+function getMultiSelectedObjects() {
+  return (template.objects || []).filter(o => selectedObjIds.has(o.id));
+}
+
+if ($('bt-align-bar')) {
+  $('bt-align-bar').querySelectorAll('[data-align-op]').forEach(btn => {
+    btn.onclick = () => {
+      const op = btn.dataset.alignOp;
+      if (op === 'clear') {
+        selectedObjIds.clear();
+        syncMultiSelectUI();
+        return;
+      }
+      const objs = getMultiSelectedObjects();
+      if (objs.length < 2) return;
+      pushUndo();
+      const minX = Math.min(...objs.map(o => Number(o.x) || 0));
+      const minY = Math.min(...objs.map(o => Number(o.y) || 0));
+      const maxR = Math.max(...objs.map(o => (Number(o.x) || 0) + (Number(o.w) || 0)));
+      const maxB = Math.max(...objs.map(o => (Number(o.y) || 0) + (Number(o.h) || 0)));
+      const midX = (minX + maxR) / 2;
+      const midY = (minY + maxB) / 2;
+
+      if (op === 'left') objs.forEach(o => { o.x = Math.round(minX * 100) / 100; });
+      else if (op === 'hcenter') objs.forEach(o => { o.x = Math.round((midX - (Number(o.w) || 0) / 2) * 100) / 100; });
+      else if (op === 'right') objs.forEach(o => { o.x = Math.round((maxR - (Number(o.w) || 0)) * 100) / 100; });
+      else if (op === 'top') objs.forEach(o => { o.y = Math.round(minY * 100) / 100; });
+      else if (op === 'vcenter') objs.forEach(o => { o.y = Math.round((midY - (Number(o.h) || 0) / 2) * 100) / 100; });
+      else if (op === 'bottom') objs.forEach(o => { o.y = Math.round((maxB - (Number(o.h) || 0)) * 100) / 100; });
+      else if (op === 'distH' && objs.length >= 3) {
+        const sorted = [...objs].sort((a, b) => (Number(a.x) || 0) - (Number(b.x) || 0));
+        const totalObjW = sorted.reduce((s, o) => s + (Number(o.w) || 0), 0);
+        const gap = Math.max(0, (maxR - minX - totalObjW) / (sorted.length - 1));
+        let curX = minX;
+        sorted.forEach(o => { o.x = Math.round(curX * 100) / 100; curX += (Number(o.w) || 0) + gap; });
+      } else if (op === 'distV' && objs.length >= 3) {
+        const sorted = [...objs].sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
+        const totalObjH = sorted.reduce((s, o) => s + (Number(o.h) || 0), 0);
+        const gap = Math.max(0, (maxB - minY - totalObjH) / (sorted.length - 1));
+        let curY = minY;
+        sorted.forEach(o => { o.y = Math.round(curY * 100) / 100; curY += (Number(o.h) || 0) + gap; });
+      }
+      renderCanvas();
+      syncMultiSelectUI();
+      saveLocalDraft();
+    };
+  });
+}
+
+// 九宮格定位錨點
+if ($('insp-anchor-grid')) {
+  $('insp-anchor-grid').querySelectorAll('[data-anchor]').forEach(btn => {
+    btn.onclick = () => {
+      const o = getSelectedObj();
+      if (!o) return;
+      pushUndo();
+      const lw = Number(template.page?.labelWidth) || Number(template.page?.pageWidth) || 30;
+      const lh = Number(template.page?.labelHeight) || Number(template.page?.pageHeight) || 15;
+      const ow = Number(o.w) || 0;
+      const oh = Number(o.h) || 0;
+      const a = btn.dataset.anchor;
+      const pad = 0.5;
+      if (a.endsWith('l')) o.x = pad;
+      else if (a.endsWith('c')) o.x = Math.round(((lw - ow) / 2) * 100) / 100;
+      else if (a.endsWith('r')) o.x = Math.round(Math.max(0, lw - ow - pad) * 100) / 100;
+      if (a.startsWith('t')) o.y = pad;
+      else if (a.startsWith('m')) o.y = Math.round(((lh - oh) / 2) * 100) / 100;
+      else if (a.startsWith('b')) o.y = Math.round(Math.max(0, lh - oh - pad) * 100) / 100;
+      renderCanvas();
+      saveLocalDraft();
+    };
+  });
 }
 
 // 頁面初始化與重繪時確保掛上舞台把手與尺規邊距滑塊
 setTimeout(() => {
   mountStageResizeHandles();
   mountRulerMarginSliders();
+  syncMultiSelectUI();
 }, 300);
+
 
 
