@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.17.0';
+} from './config.js?v=1.17.1';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.17.0';
+} from './receipt.js?v=1.17.1';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.17.0';
+} from './firebase.js?v=1.17.1';
 import {
   $,
   fmtTime,
@@ -66,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.17.0';
-import { initPWA } from './pwa.js?v=1.17.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.17.0';
+} from './utils.js?v=1.17.1';
+import { initPWA } from './pwa.js?v=1.17.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.17.1';
 
 let initialRoutePending = parseRoute();
 
@@ -315,19 +315,41 @@ function subscribeData() {
   }
 }
 
+function isTerminalLockedForUser() {
+  const acc = getEffectiveAccess();
+  return !acc.isAdmin && Boolean(currentUserProfile?.terminalId);
+}
+
 function syncTerminalSelectors() {
   const activeList = terminals.filter(t => t.active !== false);
   const navSel = $('active-terminal-select');
+  const mobSel = $('mobile-terminal-select');
+  const navBadge = $('active-terminal-badge');
+  const mobBadge = $('mobile-terminal-badge');
   const source = activeList.length ? activeList : [{ code: 'POS-1', name: '一號收銀台' }, { code: 'POS-2', name: '二號收銀台' }];
+  const locked = isTerminalLockedForUser();
+  if (locked) {
+    activeTerminalCode = currentUserProfile.terminalId;
+  }
+
   navSel.innerHTML = source.map(t => `<option value="${t.code}">${t.code}（${t.name}）</option>`).join('');
-  if ($('mobile-terminal-select')) $('mobile-terminal-select').innerHTML = navSel.innerHTML;
+  if (mobSel) mobSel.innerHTML = navSel.innerHTML;
   if (source.some(t => t.code === activeTerminalCode)) navSel.value = activeTerminalCode;
-  else {
+  else if (!locked) {
     activeTerminalCode = source[0].code;
     navSel.value = activeTerminalCode;
   }
-  if ($('mobile-terminal-select')) $('mobile-terminal-select').value = activeTerminalCode;
+  if (mobSel) mobSel.value = activeTerminalCode;
+
+  navSel.disabled = locked;
+  navSel.classList.toggle('hidden', locked);
+  if (mobSel) { mobSel.disabled = locked; mobSel.classList.toggle('hidden', locked); }
+
   const cur = getActiveTerminalObj();
+  const badgeText = cur.name && cur.name !== cur.code ? `${cur.code}（${cur.name}）` : cur.code;
+  if (navBadge) { navBadge.textContent = badgeText; navBadge.classList.toggle('hidden', !locked); }
+  if (mobBadge) { mobBadge.textContent = badgeText; mobBadge.classList.toggle('hidden', !locked); }
+
   $('pos-terminal-label').textContent = `${cur.code}${cur.name && cur.name !== cur.code ? ' · ' + cur.name : ''}`;
   $('cart-terminal-badge').textContent = cur.code;
 
@@ -585,13 +607,21 @@ if ($('pending-logout-btn')) $('pending-logout-btn').addEventListener('click', (
 $('logout-btn').addEventListener('click', () => signOut(auth));
 
 // Terminal selector
-$('active-terminal-select').addEventListener('change', e => {
+function handleTerminalChange(e) {
+  if (isTerminalLockedForUser()) {
+    syncTerminalSelectors();
+    return;
+  }
   activeTerminalCode = e.target.value;
   localStorage.setItem('fycd_active_terminal', activeTerminalCode);
+  if ($('active-terminal-select')) $('active-terminal-select').value = activeTerminalCode;
+  if ($('mobile-terminal-select')) $('mobile-terminal-select').value = activeTerminalCode;
   const cur = getActiveTerminalObj();
   $('pos-terminal-label').textContent = `${cur.code}${cur.name && cur.name !== cur.code ? ' · ' + cur.name : ''}`;
   $('cart-terminal-badge').textContent = cur.code;
-});
+}
+$('active-terminal-select').addEventListener('change', handleTerminalChange);
+if ($('mobile-terminal-select')) $('mobile-terminal-select').addEventListener('change', handleTerminalChange);
 
 // Hamburger menu toggle
 function closeMobileMenu() {
@@ -3982,7 +4012,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.17.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.17.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4096,7 +4126,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.17.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.17.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4158,7 +4188,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.17.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.17.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4231,7 +4261,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.17.0: 批次實盤模式 ----------------
+// ---------------- v1.17.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4338,7 +4368,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.17.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.17.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
