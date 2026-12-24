@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.17.2</span>
+        <span class="ver-pill">v1.20.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.17.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.20.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,19 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.20.0</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>條碼標籤工作台全面升級 &amp; 類 Word 貨架標籤表格編輯器（Phase 2～4）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>Phase 2 耗材精準校正與營運落地</strong>：依本機 <span class="code">.btw</span> 實測值校正 <span class="code">99×15</span>（單格 <span class="code">29.92mm</span> / 左邊距 <span class="code">0.99mm</span>）、<span class="code">100×15</span>（左邊距 <span class="code">3.51mm</span>，消除左偏出紙風險）與 <span class="code">71.3×50</span>（有效寬 <span class="code">70mm</span> / 左邊距 <span class="code">1.27mm</span>），新增雙排 <span class="code">66×15 (1×2)</span>；雲端範本庫新增 <strong>「⚡ 一鍵載入本店 6 大標準貼紙套板」</strong>；進貨混批套印支援同紙張跨分類動態切換子範本與跨紙張工作分組提醒。</li>
+            <li><strong>Phase 3 類 Word 貨架價卡表格核心</strong>：表格物件升級支援 <strong>非等分欄寬／列高（<span class="code">colWidthsMm</span> / <span class="code">rowHeightsMm</span>）</strong>、<strong>合併／分割儲存格（<span class="code">colspan</span> / <span class="code">rowspan</span>）</strong>、<strong>個別四邊框線／底色／內距</strong>、<strong>局部富文字 Runs（如 <span class="code">48/72pt</span> 數字＋<span class="code">20pt</span> 元混排）</strong>，三軌（畫布 DOM / 瀏覽器 CSS 列印 / WebUSB TSPL2 點陣）同步支援；相容 Word 合併欄位（<span class="code">«公司»</span> <span class="code">«品名»</span> <span class="code">«重量»</span> <span class="code">«單位»</span> <span class="code">«素食»</span> <span class="code">«訂價»</span>）並新增 <strong>「雙卡同品」</strong> 開關；內建 <strong>115 貨架精巧價卡</strong>（<span class="code">130.7×27.8mm</span>）與 <strong>114 貨架加高價卡</strong>（<span class="code">130.7×40.75mm</span>）套板。</li>
+            <li><strong>Phase 4 體驗補強與 <span class="code">.docx</span> 匯入</strong>：<span class="code">輸入表</span> 改為依範本欄位動態生成並自動聚焦；工具列補上 <strong>斜體 <span class="code">I</span> / 底線 <span class="code">U</span></strong>；條碼 <span class="code">X (dots)</span> 旁即時顯示 <span class="code">mm / mil</span> 換算與超寬警示；頁面設定新增 <strong>改尺寸策略</strong>（等比縮放 / 鎖定字級僅改版框 / A4·A5 滿版拼排）；新增零相依前端 <span class="code">docx-parser.js</span> 支援直接匯入 Word <span class="code">.docx</span> 貨架價卡表格範本。</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.17.3</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>條碼標籤工作台 P0 列印修復與 <span class="code">.btw</span> 二進位幾何解析（Phase 1）</strong>：修復 <span class="code">table</span> 表格物件在 <strong>瀏覽器 CSS <span class="code">@page</span> 列印</strong> 與 <strong>WebUSB / TSPL2 1-bit 點陣直印</strong> 兩條管線漏寫渲染的問題（不再於實際出紙時消失）；修復 <strong>QR Code / Data Matrix</strong> 於點陣直印時退回一維條碼的 Bug（改接 <span class="code">bwipjs.toCanvas()</span> 零鋸齒貼圖）；升級 <span class="code">btw-parser.js</span> 支援解析 <span class="code">idbtlf</span> 二進位容器內之 <strong><span class="code">BackgroundPicturePage</span> 紙張與邊距（<span class="code">11×int32</span>）</strong>、<strong><span class="code">TextData</span> 字級 / 字寬縮放 / 座標</strong> 與 <strong><span class="code">BcC128Data</span> 窄條 <span class="code">xDots</span> / 條碼高度 / 隱藏人眼可讀碼</strong>（無條碼之範本亦不再誤塞預設條碼，並保留啟發式 fallback）。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.17.2</span><span class="changelog-date">2026-12-24</span></div>

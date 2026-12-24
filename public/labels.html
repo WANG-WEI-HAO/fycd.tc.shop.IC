@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.17.2" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.20.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -21,7 +21,7 @@
   <div id="bt-print-mount"></div>
 
   <!-- 隱藏檔案上傳器 (.btw/.json & .xlsx/.csv) -->
-  <input id="btw-file-input" type="file" accept=".btw,.json" class="hidden" />
+  <input id="btw-file-input" type="file" accept=".btw,.docx,.json" class="hidden" />
   <input id="xlsx-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
   <input id="img-file-input" type="file" accept="image/*" class="hidden" />
 
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.17.2</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.20.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -60,7 +60,8 @@
           <optgroup label="① 條碼貼紙（熱感／熱轉印）">
             <option value="99x15_1x3">🏷 貼紙 99×15 (1×3)</option>
             <option value="100x15_1x3">🏷 貼紙 100×15 (1×3)</option>
-            <option value="71.3x50_1x1">🏷 大貼 71.3×50</option>
+            <option value="66x15_1x2">🏷 雙排 66×15 (1×2)</option>
+            <option value="71.3x50_1x1">🏷 大貼 70×50 (底紙71.3)</option>
             <option value="100x80_1x1">🏷 大貼 100×80</option>
             <option value="40x30_1x1">🏷 單排 40×30</option>
             <option value="50x30_1x1">🏷 單排 50×30</option>
@@ -115,6 +116,8 @@
         <label style="font-size:11px;color:#475569;margin-left:2px;">字寬%</label>
         <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:58px;" title="水平字寬縮放比例（如 69.2%）" />
         <button type="button" class="bt-btn" id="tb-bold" title="粗體"><b>B</b></button>
+        <button type="button" class="bt-btn" id="tb-italic" title="斜體"><i>I</i></button>
+        <button type="button" class="bt-btn" id="tb-underline" title="底線"><u>U</u></button>
         <button type="button" class="bt-btn" id="tb-inverse" title="黑底反白">反白</button>
         <button type="button" class="bt-btn" id="tb-align-left" title="靠左">⬅</button>
         <button type="button" class="bt-btn" id="tb-align-center" title="置中">↔</button>
@@ -378,6 +381,7 @@
               <div><label style="font-size:11px;color:#64748b;">窄條 X (dots)</label><input id="insp-xdots" type="number" min="1" max="100" step="1" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;color:#64748b;">條高 (mm)</label><input id="insp-bh" type="number" min="1.5" max="260" step="0.2" class="bt-input-sm" style="width:100%;" /></div>
             </div>
+            <div id="insp-xdots-info" style="font-size:10.5px;color:#475569;margin-bottom:6px;line-height:1.35;"></div>
             <div class="bt-prop-row">
               <label>可讀字元位置</label>
               <select id="insp-hr-pos" class="bt-select-sm">
@@ -482,7 +486,18 @@
                 <input id="insp-tbl-hfg" type="color" value="#ffffff" class="bt-input-sm" style="width:30px;height:22px;padding:1px;" title="標題文字色" />
               </div>
             </div>
-            <div style="font-size:11px;color:#64748b;margin-bottom:4px;">支援動態欄位：<code>{{product_name}}</code>、<code>{{price}}</code>、<code>{{barcode}}</code>、<code>{{supplier}}</code></div>
+            <div style="font-size:11px;color:#64748b;margin-bottom:4px;">欄寬 / 列高 (mm，逗號分隔)：</div>
+            <div class="bt-prop-2col" style="margin-bottom:6px;">
+              <div><label style="font-size:10.5px;color:#64748b;">欄寬 (mm)</label><input id="insp-tbl-colwidths" type="text" placeholder="例: 82.3, 48.4" class="bt-input-sm" style="width:100%;" /></div>
+              <div><label style="font-size:10.5px;color:#64748b;">列高 (mm)</label><input id="insp-tbl-rowheights" type="text" placeholder="例: 27.8" class="bt-input-sm" style="width:100%;" /></div>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-right" style="font-size:11px;padding:2px 6px;" title="與右側儲存格合併">◫ 合併右格</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-down" style="font-size:11px;padding:2px 6px;" title="與下方儲存格合併">⬓ 合併下格</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-split-cell" style="font-size:11px;padding:2px 6px;" title="分割目前選取或第一個合併格">⊞ 分割格</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-edit-rich" style="font-size:11px;padding:2px 6px;border-color:#0284c7;color:#0369a1;" title="編輯局部字級混排（Runs）與個別四邊框線">✎ 富文字 / 框線</button>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-bottom:4px;">支援 Word 與動態欄位：<code>{{company}}</code> <code>{{product_name}}</code> <code>{{weight}}</code> <code>{{unit}}</code> <code>{{veget}}</code> <code>{{price}}</code> 或 <code>«品名»</code> <code>«訂價»</code></div>
             <div id="insp-tbl-cells" style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;"></div>
           </div>
 
@@ -814,6 +829,11 @@
               <div id="pr-copies-fixed-wrap" class="hidden"><label style="font-size:11px;">每筆列印張數</label><input id="pr-copies-fixed" type="number" min="1" value="3" class="bt-input-sm" style="width:100%;" /></div>
               <div><label style="font-size:11px;">序列化組數</label><input id="pr-serial-count" type="number" min="1" value="1" class="bt-input-sm" style="width:100%;" /></div>
             </div>
+            <div style="margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+              <label style="font-size:12px;font-weight:700;color:#0f172a;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" id="pr-duplicate-per-rec" /> 雙卡同品（每筆商品左右各印 2 張，對齊 115 貨架價卡習慣）
+              </label>
+            </div>
             <div style="background:#ffffff;border:1px dashed #cbd5e1;border-radius:5px;padding:7px 9px;font-size:11.5px;color:#475569;line-height:1.45;">
               💡 <strong>無線／多機列印提示</strong>：<br/>
               • 一般 Wi-Fi / AirPrint 印表機請點 <strong>「🖨 驅動 / Wi-Fi 列印」</strong>。<br/>
@@ -821,6 +841,8 @@
             </div>
           </div>
         </div>
+
+        <div id="pr-multijob-banner" class="hidden" style="background:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:#92400e;"></div>
 
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px;margin-bottom:10px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
@@ -888,7 +910,10 @@
       <div class="bt-dialog-body">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <span style="font-size:12px;color:#64748b;">匯入原版 .btw 微調儲存後即會紀錄於此，下次直接點「載入」即可套印。</span>
-          <button type="button" class="bt-btn bt-btn-primary" id="lib-import-btw-btn">+ 匯入 .btw / JSON</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="bt-btn bt-btn-outline" id="btn-seed-std-templates" style="border-color:#059669;color:#065f46;background:#ecfdf5;font-weight:700;" title="一鍵寫入 1禮盒、2自包(無條碼)、3一般、4冷凍包(含售價)、常態計價、70×50 外箱大貼">⚡ 一鍵載入本店 6 大標準貼紙套板</button>
+            <button type="button" class="bt-btn bt-btn-primary" id="lib-import-btw-btn">+ 匯入 .btw / .docx / JSON</button>
+          </div>
         </div>
         <div style="max-height:340px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;">
           <table class="bt-table">
@@ -962,6 +987,34 @@
           選擇一套版面後，系統會自動設定紙張尺寸（A4 多格或滿版單張）並放入排版好的文字、條碼、框線與表格，接著點左側 <strong>「📦 載入智慧核商品庫」</strong> 即可整批套印！
         </div>
         <div id="shelf-preset-grid" class="bt-shelf-preset-grid">
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_115_compact" style="border-color:#059669;background:#f0fdf4;">
+            <div class="bt-shelf-preview" style="border:1.5px solid #000;background:#fff;display:flex;align-items:center;padding:3px 5px;gap:4px;">
+              <div style="flex:1.65;text-align:left;line-height:1.15;">
+                <div style="font-size:9px;font-weight:900;color:#000;">公司 品名</div>
+                <div style="font-size:8.5px;font-weight:900;color:#000;">重量/單位/全素</div>
+              </div>
+              <div style="flex:1;text-align:right;font-weight:900;color:#000;border-left:1px solid #000;padding-left:4px;">
+                <span style="font-size:15px;">250</span><span style="font-size:8px;">元</span>
+              </div>
+            </div>
+            <strong>115 貨架精巧價卡（A4 橫印 12張）</strong>
+            <span>130.7×27.8 mm · 82.3+48.4 · 48pt+20pt元 · 雙卡同品</span>
+          </button>
+
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_114_tall" style="border-color:#0284c7;background:#f0f9ff;">
+            <div class="bt-shelf-preview" style="border:1.5px solid #000;background:#fff;display:flex;align-items:center;padding:4px 5px;gap:4px;">
+              <div style="flex:1;text-align:left;line-height:1.2;">
+                <div style="font-size:8.5px;font-weight:900;color:#000;">公司 品名</div>
+                <div style="font-size:8px;font-weight:900;color:#000;">重量/單位/全素</div>
+              </div>
+              <div style="flex:1;text-align:right;font-weight:900;color:#000;border-left:1px solid #000;padding-left:4px;">
+                <span style="font-size:18px;">250</span><span style="font-size:8px;">元</span>
+              </div>
+            </div>
+            <strong>114 貨架加高價卡（A4 橫印 8張）</strong>
+            <span>130.7×40.75 mm · 64.8+65.9 · 72pt+20pt元 · 雙卡同品</span>
+          </button>
+
           <button type="button" class="bt-shelf-card" data-shelf-tpl="classic_90x38">
             <div class="bt-shelf-preview" style="border:1.5px dashed #64748b;background:#fff;">
               <div style="background:#162847;color:#fff;font-size:9px;padding:2px 4px;font-weight:700;">崇元福利社</div>
@@ -1034,6 +1087,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.17.2"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.20.0"></script>
 </body>
 </html>

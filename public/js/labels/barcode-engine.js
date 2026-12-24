@@ -433,6 +433,48 @@ export function drawBarcodeOnDotCanvas(ctx, xDot, yDot, opts = {}) {
   } = opts;
 
   const dotsPerMm = (Number(dpi) || 300) / 25.4;
+  const symUp = String(symbology || 'Code 128').toUpperCase();
+
+  // 2D 條碼（QR Code / Data Matrix）改呼叫全域 bwipjs.toCanvas 並以關閉抗鋸齒的方式貼至 1-bit 點陣畫布
+  if (symUp.includes('QR') || symUp.includes('MATRIX')) {
+    const sizeDots = Math.max(24, Math.round(Math.max(4, Number(barHeightMm) || 12) * dotsPerMm));
+    if (typeof window !== 'undefined' && window.bwipjs && typeof window.bwipjs.toCanvas === 'function' && typeof document !== 'undefined') {
+      try {
+        const bcid = symUp.includes('MATRIX') ? 'datamatrix' : 'qrcode';
+        const tmp = document.createElement('canvas');
+        window.bwipjs.toCanvas(tmp, {
+          bcid,
+          text: String(value || ' '),
+          scale: Math.max(2, Math.round(Number(xDots) || 2)),
+          padding: 0,
+          backgroundcolor: 'FFFFFF',
+          barcolor: '000000'
+        });
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(Math.round(xDot), Math.round(yDot), sizeDots, sizeDots);
+        ctx.drawImage(tmp, Math.round(xDot), Math.round(yDot), sizeDots, sizeDots);
+        ctx.restore();
+        return;
+      } catch (err) {
+        console.warn('[barcode-engine] 2D dot canvas render failed:', err);
+      }
+    }
+    // bwipjs 未載入時繪製明確提示方框，避免靜默誤印成 1D 條碼
+    ctx.save();
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(Math.round(xDot), Math.round(yDot), sizeDots, sizeDots);
+    ctx.fillStyle = '#000000';
+    ctx.font = `700 ${Math.max(10, Math.round(sizeDots * 0.16))}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(symUp.includes('MATRIX') ? 'DM' : 'QR', Math.round(xDot + sizeDots / 2), Math.round(yDot + sizeDots / 2));
+    ctx.restore();
+    return;
+  }
+
   const modDots = Math.max(1, Math.round(Number(xDots) || 2));
   const { bars, displayValue } = build1DBars(value, symbology, subset);
   const totalDotsW = bars.reduce((s, b) => s + b.modules * modDots, 0);

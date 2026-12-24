@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.17.2';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.20.0';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;
@@ -266,6 +266,138 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
         ctx.fillStyle = '#000000';
         const thick = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
         ctx.fillRect(ox, oy, ow, thick);
+      } else if (obj.type === 'table') {
+        const rows = Math.max(1, Number(obj.rows) || 3);
+        const cols = Math.max(1, Number(obj.cols) || 2);
+        const cells = Array.isArray(obj.cells) ? obj.cells : [];
+        const rawColW = Array.isArray(obj.colWidthsMm) && obj.colWidthsMm.length === cols ? obj.colWidthsMm : null;
+        const rawRowH = Array.isArray(obj.rowHeightsMm) && obj.rowHeightsMm.length === rows ? obj.rowHeightsMm : null;
+        const sumColW = rawColW ? rawColW.reduce((s, v) => s + (Number(v) || 0), 0) : cols;
+        const sumRowH = rawRowH ? rawRowH.reduce((s, v) => s + (Number(v) || 0), 0) : rows;
+        const colXs = [0];
+        for (let c = 0; c < cols; c++) {
+          const frac = rawColW ? ((Number(rawColW[c]) || 0) / Math.max(0.01, sumColW)) : (1 / cols);
+          colXs.push(colXs[c] + ow * frac);
+        }
+        const rowYs = [0];
+        for (let r = 0; r < rows; r++) {
+          const frac = rawRowH ? ((Number(rawRowH[r]) || 0) / Math.max(0.01, sumRowH)) : (1 / rows);
+          rowYs.push(rowYs[r] + oh * frac);
+        }
+
+        const strokeW = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
+        const headerRow = Boolean(obj.headerRow);
+        const defaultFontPx = Math.max(7, Math.round(((Number(obj.fontPt) || 8) / 72) * dpi));
+        const rec = cellRecord.record || {};
+        const mapTok = k => {
+          const key = k.trim();
+          if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商') return rec.company ?? rec.supplier ?? '崇元';
+          if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱') return rec.porduct_name ?? rec.product_name ?? '示範商品';
+          if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格') return rec.weight ?? rec.spec ?? '300g';
+          if (key === 'unit' || key === '單位') return rec.unit ?? '包';
+          if (key === 'veget' || key === '素食' || key === '素別') return rec.veget ?? '全素';
+          if (key === 'price' || key === '售價' || key === '訂價' || key === '價格') return rec.price ?? '250';
+          if (key === 'barcode' || key === '條碼') return rec.barcode ?? '471000000001';
+          if (key === 'category' || key === '分類') return rec.category ?? '一般類';
+          if (key === 'valid_date' || key === '效期') return rec.valid_date ?? '';
+          return rec[key] ?? '';
+        };
+        const resolveCell = raw => String(raw ?? '')
+          .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => mapTok(k))
+          .replace(/«\s*([^»]+?)\s*»/g, (_, k) => mapTok(k));
+
+        const skip = Array.from({ length: rows }, () => Array(cols).fill(false));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            if (skip[r][c]) continue;
+            const cell = (cells[r] && cells[r][c] !== undefined) ? cells[r][c] : '';
+            const isObj = cell && typeof cell === 'object';
+            const colspan = isObj ? Math.max(1, Math.min(cols - c, Number(cell.colspan) || 1)) : 1;
+            const rowspan = isObj ? Math.max(1, Math.min(rows - r, Number(cell.rowspan) || 1)) : 1;
+            for (let rr = r; rr < r + rowspan; rr++) {
+              for (let cc = c; cc < c + colspan; cc++) {
+                if (rr !== r || cc !== c) skip[rr][cc] = true;
+              }
+            }
+
+            const cx = Math.round(ox + colXs[c]);
+            const cy = Math.round(oy + rowYs[r]);
+            const cw = Math.max(4, Math.round(ox + colXs[c + colspan]) - cx);
+            const ch = Math.max(4, Math.round(oy + rowYs[r + rowspan]) - cy);
+            const padX = Math.max(2, Math.round(((isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.0)) * dotsPerMm));
+            const isHead = headerRow && r === 0;
+            const bgRaw = isHead ? (obj.headerBg || '#1e293b') : (isObj && cell.bgColor ? cell.bgColor : '#ffffff');
+            const fgRaw = isHead ? (obj.headerColor || '#ffffff') : (isObj && cell.color ? cell.color : '#000000');
+
+            ctx.fillStyle = bgRaw;
+            ctx.fillRect(cx, cy, cw, ch);
+
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = strokeW;
+            ctx.strokeRect(cx + strokeW / 2, cy + strokeW / 2, Math.max(1, cw - strokeW), Math.max(1, ch - strokeW));
+
+            const align = (isObj && (cell.hAlign || cell.align)) ? (cell.hAlign || cell.align) : (c === cols - 1 && cols > 1 ? 'right' : 'left');
+            ctx.fillStyle = isHead ? fgRaw : '#000000';
+            if (isObj && Array.isArray(cell.runs) && cell.runs.length) {
+              // 簡易多字級 runs 行列繪製（支援 48pt 數字 + 20pt 元混排）
+              const linesRuns = [[]];
+              cell.runs.forEach(rn => {
+                const resolved = resolveCell(rn.text || '');
+                const parts = resolved.split(/\r?\n/);
+                parts.forEach((pt, pi) => {
+                  if (pt) linesRuns[linesRuns.length - 1].push({ text: pt, sizePt: rn.sizePt, weight: rn.weight, font: rn.font, color: rn.color });
+                  if (pi < parts.length - 1) linesRuns.push([]);
+                });
+              });
+              const lineHeights = linesRuns.map(lr => {
+                const maxPt = lr.reduce((m, s) => Math.max(m, Number(s.sizePt) || Number(obj.fontPt) || 12), Number(obj.fontPt) || 8);
+                return Math.round((maxPt / 72) * dpi * 1.15);
+              });
+              const totalTextH = lineHeights.reduce((a, b) => a + b, 0);
+              let curY = cy + Math.max(2, (ch - totalTextH) / 2);
+              linesRuns.forEach((lr, li) => {
+                const lh = lineHeights[li];
+                const widths = lr.map(seg => {
+                  const px = Math.max(7, Math.round(((Number(seg.sizePt) || Number(obj.fontPt) || 12) / 72) * dpi));
+                  ctx.font = `${seg.weight >= 700 ? '700 ' : '400 '}${px}px "${seg.font || 'Microsoft JhengHei'}", sans-serif`;
+                  return ctx.measureText(seg.text).width;
+                });
+                const lineW = widths.reduce((a, b) => a + b, 0);
+                let curX = cx + padX;
+                if (align === 'center') curX = cx + (cw - lineW) / 2;
+                else if (align === 'right') curX = cx + cw - padX - lineW;
+                ctx.textBaseline = 'alphabetic';
+                lr.forEach((seg, si) => {
+                  const px = Math.max(7, Math.round(((Number(seg.sizePt) || Number(obj.fontPt) || 12) / 72) * dpi));
+                  ctx.font = `${seg.weight >= 700 ? '700 ' : '400 '}${px}px "${seg.font || 'Microsoft JhengHei'}", sans-serif`;
+                  ctx.fillStyle = seg.color || '#000000';
+                  ctx.fillText(seg.text, curX, curY + lh * 0.84);
+                  curX += widths[si];
+                });
+                curY += lh;
+              });
+            } else {
+              const raw = isObj ? (cell.text || '') : String(cell || '');
+              const text = resolveCell(raw);
+              if (text) {
+                const isBold = isHead || (isObj && cell.bold);
+                ctx.font = `${isBold ? '700 ' : '400 '}${defaultFontPx}px "${obj.fontFamily || 'Microsoft JhengHei'}", sans-serif`;
+                ctx.textBaseline = 'middle';
+                const maxTw = Math.max(4, cw - padX * 2);
+                const lines = String(text).split(/\r?\n/);
+                const lineH = Math.round(defaultFontPx * 1.15);
+                const startY = cy + ch / 2 - ((lines.length - 1) * lineH) / 2;
+                lines.forEach((line, li) => {
+                  const drawW = Math.min(ctx.measureText(line).width, maxTw);
+                  let tx = cx + padX;
+                  if (align === 'center') tx = cx + (cw - drawW) / 2;
+                  else if (align === 'right') tx = cx + cw - padX - drawW;
+                  ctx.fillText(line, tx, startY + li * lineH, maxTw);
+                });
+              }
+            }
+          }
+        }
       } else if (obj.type === 'image' && obj.dataUrl) {
         const cachedImg = decodedImageCache.get(obj.dataUrl);
         if (cachedImg && cachedImg.naturalWidth > 0 && cachedImg.naturalHeight > 0) {
