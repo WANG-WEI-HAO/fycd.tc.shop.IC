@@ -1,5 +1,5 @@
 // 共用工具函式：DOM、格式化、會計計算、CSV、圖片壓縮、音效與通知
-import { db, doc } from './firebase.js?v=1.22.0';
+import { db, doc } from './firebase.js?v=1.22.1';
 
 export const $ = id => document.getElementById(id);
 

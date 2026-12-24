@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.22.0';
+} from '../config.js?v=1.22.1';
 import {
   auth,
   db,
@@ -17,12 +17,12 @@ import {
   onSnapshot,
   query,
   orderBy
-} from '../firebase.js?v=1.22.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.22.0';
-import { initPWA } from '../pwa.js?v=1.22.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.22.0';
-import { parseBtwFile } from './btw-parser.js?v=1.22.0';
-import { parseDocxFile } from './docx-parser.js?v=1.22.0';
+} from '../firebase.js?v=1.22.1';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.22.1';
+import { initPWA } from '../pwa.js?v=1.22.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.22.1';
+import { parseBtwFile } from './btw-parser.js?v=1.22.1';
+import { parseDocxFile } from './docx-parser.js?v=1.22.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -39,7 +39,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.22.0';
+} from './tspl-webusb.js?v=1.22.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -789,7 +789,7 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
       el.style.borderTop = `${strokePx}px ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
     }
   } else if (obj.type === 'table') {
-    const rec = dbRecords[activeRecIdx] || {};
+    const rec = dbRecords[curRecIdx] || {};
     el.innerHTML = buildTableHtml(obj, rec, false, ppm);
     if (interactive && typeof attachTableDragGrips === 'function') {
       attachTableDragGrips(el, obj, ppm);
@@ -3110,7 +3110,7 @@ function renderCanvasKeepFocus() {
   const mount = $('bt-objects-mount');
   if (!mount) return;
   const ppm = pxPerMm();
-  const rec = dbRecords[activeRecIdx] || {};
+  const rec = dbRecords[curRecIdx] || {};
   mount.innerHTML = '';
   for (const obj of (template.objects || [])) {
     const el = renderObjectDOM(obj, rec, ppm, true);
@@ -4627,7 +4627,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.22.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.22.1 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -4736,7 +4736,7 @@ function attachTableDragGrips(el, obj, ppm) {
           showDragSizeTip(`左欄 ${nextCols[c].toFixed(1)} mm ｜ 右欄 ${nextCols[c + 1].toFixed(1)} mm`, ev.clientX, ev.clientY);
         }
         el.style.width = `${obj.w * curPpm}px`;
-        const rec = dbRecords[activeRecIdx] || {};
+        const rec = dbRecords[curRecIdx] || {};
         el.innerHTML = buildTableHtml(obj, rec, false, curPpm);
       };
       const onUp = () => {
@@ -4776,7 +4776,7 @@ function attachTableDragGrips(el, obj, ppm) {
         obj.rowHeightsMm = nextRows;
         obj.h = Math.round(nextRows.reduce((s, v) => s + v, 0) * 100) / 100;
         el.style.height = `${obj.h * curPpm}px`;
-        const rec = dbRecords[activeRecIdx] || {};
+        const rec = dbRecords[curRecIdx] || {};
         el.innerHTML = buildTableHtml(obj, rec, false, curPpm);
         showDragSizeTip(`第 ${r + 1} 列高 ${nextRows[r].toFixed(1)} mm ｜ 總高 ${obj.h.toFixed(1)} mm`, ev.clientX, ev.clientY);
       };
