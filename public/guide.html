@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.17.1</span>
+        <span class="ver-pill">v1.17.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.17.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.17.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.17.2</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>針對 A4 多格條碼參照表強化相機防誤掃與防連掃</strong>：為 <span class="code">Html5Qrcode</span> 補上真正生效的 <strong><span class="code">qrbox</span> 中央橫條掃描裁切框</strong>（搭配更精簡的 <span class="code">90px</span> 框高，僅解碼框內單一條碼，排除上下左右鄰近條碼誤掃）；將原本單一 <span class="code">lastScannedCode</span> 升級為 <strong>多碼記憶冷卻表（防止 A → B → A 來回 ping-pong 重複加入）</strong>，並加入 <strong>連續 2 幀一致性確認（0.9 秒窗）</strong>、<strong>0.65 秒全域掃描間隔</strong>、<strong>3.5 秒移開解鎖 / 3.0 秒最短冷卻</strong> 與 <strong>中央區域 16×16 去均值距離取樣（門檻 0.38）</strong>，大幅降低條碼總表上的連掃與偏移誤判。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.17.1</span><span class="changelog-date">2026-12-24</span></div>

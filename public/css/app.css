@@ -961,12 +961,12 @@ body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
 }
 .custom-scan-frame {
   position: relative;
-  width: 76%;
-  max-width: 290px;
-  height: 118px;
+  width: 74%;
+  max-width: 280px;
+  height: 90px;
   border: 2px solid #72efdd;
   border-radius: 10px;
-  box-shadow: 0 0 0 9999px rgba(10, 21, 37, 0.22), 0 0 14px rgba(114, 239, 221, 0.45);
+  box-shadow: 0 0 0 9999px rgba(10, 21, 37, 0.28), 0 0 14px rgba(114, 239, 221, 0.45);
   overflow: hidden;
 }
 .custom-scan-line {

@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.17.1';
+} from './config.js?v=1.17.2';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.17.1';
+} from './receipt.js?v=1.17.2';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.17.1';
+} from './firebase.js?v=1.17.2';
 import {
   $,
   fmtTime,
@@ -66,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.17.1';
-import { initPWA } from './pwa.js?v=1.17.1';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.17.1';
+} from './utils.js?v=1.17.2';
+import { initPWA } from './pwa.js?v=1.17.2';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.17.2';
 
 let initialRoutePending = parseRoute();
 
@@ -2195,9 +2195,18 @@ let lastScannedCode = '';
 let lastScannedAt = 0;
 let lastScannedSeenAt = 0;
 let lastScannedLuma = null;
-const SAME_BARCODE_RELEASE_MS = 2200; // 同條碼須移開鏡頭滿 2.2 秒才自動解鎖
-const SAME_BARCODE_MIN_INTERVAL_MS = 1400; // 同條碼最短防抖間隔
-const FRAME_EUCLIDEAN_THRESHOLD = 0.28; // 去均值正規化歐式距離門檻（抗自動曝光／閃爍）
+let lastAcceptedAnyAt = 0;
+const recentScanMap = new Map(); // code -> { acceptedAt, lastSeenAt, luma }
+let pendingScanCode = '';
+let pendingScanCount = 0;
+let pendingScanAt = 0;
+const SAME_BARCODE_RELEASE_MS = 3500; // 同條碼須移開掃描框滿 3.5 秒才自動解鎖
+const SAME_BARCODE_MIN_INTERVAL_MS = 3000; // 同條碼最短冷卻間隔（防條碼總表微微手震就解鎖）
+const GLOBAL_SCAN_COOLDOWN_MS = 650; // 任意兩筆成功掃描間的最小冷卻間隔（防 A↔B 瞬間來回跳）
+const FRAME_EUCLIDEAN_THRESHOLD = 0.38; // 去均值正規化歐式距離門檻（提高以抗條碼總表微幅位移）
+const SCAN_CONFIRM_FRAMES = 2; // 連續 2 幀讀到同一條碼才正式採信（排除掠過邊緣的偏移誤掃）
+const SCAN_CONFIRM_WINDOW_MS = 900; // 穩定確認時間窗
+const RECENT_SCAN_TTL_MS = 10000; // 多碼冷卻表清理門檻
 let scanSampleCanvas = null;
 
 function sampleScannerLuma() {
@@ -2211,7 +2220,14 @@ function sampleScannerLuma() {
     }
     const ctx = scanSampleCanvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, 16, 16);
+    // 僅取樣中央掃描框對應區域，避免框外鄰近條碼移動影響鎖定判斷
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const sx = Math.round(vw * 0.13);
+    const sy = Math.round(vh * 0.30);
+    const sw = Math.max(16, Math.round(vw * 0.74));
+    const sh = Math.max(16, Math.round(vh * 0.40));
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 16, 16);
     const data = ctx.getImageData(0, 0, 16, 16).data;
     const out = new Float32Array(256);
     let mean = 0;
@@ -2245,6 +2261,11 @@ function resetScannerLock() {
   lastScannedAt = 0;
   lastScannedSeenAt = 0;
   lastScannedLuma = null;
+  lastAcceptedAnyAt = 0;
+  recentScanMap.clear();
+  pendingScanCode = '';
+  pendingScanCount = 0;
+  pendingScanAt = 0;
 }
 
 function showScanPopup(ok, title, sub) {
@@ -2268,18 +2289,49 @@ async function handleDecodedBarcode(decodedText) {
   if (!code) return;
   const now = Date.now();
   const curLuma = sampleScannerLuma();
-  if (code === lastScannedCode) {
-    const absentMs = now - lastScannedSeenAt;
-    const elapsedMs = now - lastScannedAt;
-    const dist = (lastScannedLuma && curLuma) ? calcFrameEuclideanDistance(lastScannedLuma, curLuma) : 0;
-    lastScannedSeenAt = now;
-    // 同條碼防護：只要尚未移開滿 2.2 秒，且畫面未出現顯著變化（或未過最短防抖），一律視為同一件商品不重複掃入
+
+  // 定期清理已逾期的多碼冷卻紀錄
+  for (const [k, v] of recentScanMap) {
+    if (now - v.lastSeenAt > RECENT_SCAN_TTL_MS) recentScanMap.delete(k);
+  }
+
+  // 1) 多碼記憶鎖：就算中間掃到別張條碼（A → B → A），仍記得近期掃過的 A，防止在條碼總表上來回 ping-pong 重複加入
+  const prev = recentScanMap.get(code);
+  if (prev) {
+    const absentMs = now - prev.lastSeenAt;
+    const elapsedMs = now - prev.acceptedAt;
+    const dist = (prev.luma && curLuma) ? calcFrameEuclideanDistance(prev.luma, curLuma) : 0;
+    prev.lastSeenAt = now;
     const unlockedByAbsence = absentMs >= SAME_BARCODE_RELEASE_MS;
     const unlockedBySceneChange = elapsedMs >= SAME_BARCODE_MIN_INTERVAL_MS && dist >= FRAME_EUCLIDEAN_THRESHOLD;
     if (!unlockedByAbsence && !unlockedBySceneChange) {
+      pendingScanCode = '';
+      pendingScanCount = 0;
       return;
     }
   }
+
+  // 2) 全域防抖間隔：避免手在密集條碼總表上晃動時瞬間連跳兩筆
+  if (now - lastAcceptedAnyAt < GLOBAL_SCAN_COOLDOWN_MS) {
+    return;
+  }
+
+  // 3) 連續 2 幀一致性確認：排除移動過程中掠過掃描框邊緣的單幀偏移誤掃
+  if (pendingScanCode === code && (now - pendingScanAt) <= SCAN_CONFIRM_WINDOW_MS) {
+    pendingScanCount += 1;
+  } else {
+    pendingScanCode = code;
+    pendingScanCount = 1;
+  }
+  pendingScanAt = now;
+  if (pendingScanCount < SCAN_CONFIRM_FRAMES) {
+    return;
+  }
+
+  pendingScanCode = '';
+  pendingScanCount = 0;
+  recentScanMap.set(code, { acceptedAt: now, lastSeenAt: now, luma: curLuma });
+  lastAcceptedAnyAt = now;
   lastScannedCode = code;
   lastScannedAt = now;
   lastScannedSeenAt = now;
@@ -2373,9 +2425,16 @@ async function handleDecodedBarcode(decodedText) {
     const plusBtn = $('scanner-add-one-btn');
     if (plusBtn) {
       plusBtn.onclick = () => {
+        const ts = Date.now();
         addToCart(p.id, 1);
-        lastScannedAt = Date.now();
-        lastScannedSeenAt = Date.now();
+        lastScannedAt = ts;
+        lastScannedSeenAt = ts;
+        lastAcceptedAnyAt = ts;
+        const entry = recentScanMap.get(code);
+        if (entry) {
+          entry.acceptedAt = ts;
+          entry.lastSeenAt = ts;
+        }
         showScanPopup(true, `再加 1 件：${p.name}`, `條碼：${code}`);
       };
     }
@@ -2406,13 +2465,19 @@ async function startCameraScanner() {
     await html5QrCode.start(
       { facingMode: currentFacingMode },
       {
-        fps: 8
+        fps: 8,
+        // 真正限制僅解碼中央掃描框內的條碼，避免 A4 條碼總表上的鄰近條碼被同時掃入
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          const width = Math.max(160, Math.min(280, Math.round(viewfinderWidth * 0.74)));
+          const height = Math.max(60, Math.min(92, Math.round(viewfinderHeight * 0.36)));
+          return { width, height };
+        }
       },
       handleDecodedBarcode,
       () => {}
     );
     cameraRunning = true;
-    $('scanner-status').textContent = '請將商品條碼對準框內…（同碼自動鎖定防連掃）';
+    $('scanner-status').textContent = '請將單一條碼對準框內（僅掃描框內・連 2 幀確認防誤掃）';
   } catch (err) {
     cameraRunning = false;
     $('scanner-status').textContent = '無法開啟相機：' + (err?.message || err);
@@ -4012,7 +4077,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.17.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.17.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4126,7 +4191,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.17.1: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.17.2: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4188,7 +4253,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.17.1: 低庫存叫貨清單 ----------------
+// ---------------- v1.17.2: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4261,7 +4326,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.17.1: 批次實盤模式 ----------------
+// ---------------- v1.17.2: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4368,7 +4433,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.17.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.17.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
