@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.16.3" />
+  <link rel="stylesheet" href="/css/app.css?v=1.17.0" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.16.3</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.17.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -315,7 +315,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.16.3</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.17.0</span>
           </h2>
         </div>
 
@@ -468,8 +468,16 @@
                 <div class="d-flex flex-wrap" style="gap: 6px;">
                   <button id="open-restock-btn" type="button" class="btn btn-outline-warning btn-sm">低庫存叫貨單</button>
                   <button id="export-products-btn" type="button" class="btn btn-outline-info btn-sm">匯出 CSV</button>
-                  <button id="seed-demo-btn" type="button" class="btn btn-outline-success btn-sm">匯入資料庫</button>
+                  <button id="seed-demo-btn" type="button" class="btn btn-outline-success btn-sm font-weight-bold">批次匯入</button>
+                  <button id="open-danger-zone-btn" type="button" class="btn btn-outline-danger btn-sm hidden" title="僅最高權限管理員可執行整批清空">資料清空</button>
                   <button id="open-add-btn" type="button" class="btn btn-primary btn-sm">+ 新增</button>
+                </div>
+              </div>
+              <div id="cms-batch-bar" class="alert alert-danger py-2 px-3 mb-2 d-flex flex-wrap justify-content-between align-items-center hidden" style="gap:8px;">
+                <span class="small font-weight-bold">已勾選 <span id="cms-sel-count" class="tabular-nums">0</span> 項商品</span>
+                <div class="d-flex" style="gap:6px;">
+                  <button id="cms-clear-sel-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">取消勾選</button>
+                  <button id="cms-batch-del-btn" type="button" class="btn btn-danger btn-sm py-0 px-2 font-weight-bold">🗑 批次刪除所選</button>
                 </div>
               </div>
               <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 6px;" id="cms-quick-filters">
@@ -482,6 +490,7 @@
                 <table class="table table-hover table-sm mb-0">
                   <thead class="thead-light">
                     <tr>
+                      <th class="cms-chk-col hidden" style="width:32px;"><input id="cms-check-all" type="checkbox" title="全選目前顯示商品" /></th>
                       <th>條碼</th>
                       <th>商品名稱</th>
                       <th>分類</th>
@@ -1255,7 +1264,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.16.3"></script>
+  <script type="module" src="/js/app.js?v=1.17.0"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1295,6 +1304,113 @@
     </div>
   </div>
 
-  <script src="/js/numpad.js?v=1.16.3" defer></script>
+  <!-- 批次匯入商品／資料庫 Modal（支援自訂 CSV / Excel / JSON 備份檔） -->
+  <div id="import-data-modal" class="modal-backdrop-custom hidden" role="dialog" aria-modal="true" aria-label="批次匯入商品資料">
+    <div class="light-card card w-100" style="max-width:680px;max-height:92dvh;display:flex;flex-direction:column;overflow:hidden;">
+      <div class="card-header bg-success text-white d-flex justify-content-between align-items-center py-2 flex-shrink-0">
+        <strong>📥 批次匯入商品資料（CSV / Excel / JSON）</strong>
+        <button id="close-import-modal-btn" type="button" class="close text-white">&times;</button>
+      </div>
+      <div class="card-body" style="overflow-y:auto;">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 p-2 rounded border bg-light" style="gap:8px;">
+          <div class="small text-muted">
+            支援 <strong>.csv / .xlsx / .xls / .json</strong>（自動辨識中英文欄位：條碼、商品名稱、分類、供應商、成本、售價、目前庫存、安全庫存）
+          </div>
+          <button id="import-download-sample-btn" type="button" class="btn btn-outline-primary btn-sm flex-shrink-0">⬇ 下載標準範例 CSV</button>
+        </div>
+
+        <div class="form-row align-items-end mb-2">
+          <div class="col-md-7 mb-2">
+            <label class="small font-weight-bold mb-1">1. 選擇要匯入的檔案</label>
+            <input id="import-file-input" type="file" accept=".csv,.xlsx,.xls,.json" class="form-control form-control-sm" style="height:auto;padding:4px 8px;" />
+          </div>
+          <div class="col-md-5 mb-2">
+            <label class="small font-weight-bold mb-1">2. 遇重複條碼時</label>
+            <select id="import-dup-mode" class="form-control form-control-sm">
+              <option value="upsert">更新覆蓋既有商品</option>
+              <option value="skip">略過既有商品（僅新增）</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="small d-inline-flex align-items-center mb-2" style="gap:6px;cursor:pointer;">
+          <input id="import-auto-suppliers" type="checkbox" checked />
+          匯入時同時自動建立缺少的供應商名稱
+        </label>
+
+        <div id="import-preview-wrap" class="hidden mt-2">
+          <div id="import-summary" class="alert alert-info py-2 px-3 small mb-2 font-weight-bold"></div>
+          <div class="table-responsive border rounded" style="max-height:220px;overflow-y:auto;">
+            <table class="table table-sm table-hover mb-0 small">
+              <thead class="thead-light">
+                <tr>
+                  <th>動作</th>
+                  <th>條碼</th>
+                  <th>商品名稱</th>
+                  <th>分類</th>
+                  <th>供應商</th>
+                  <th class="text-right">成本</th>
+                  <th class="text-right">售價</th>
+                  <th class="text-right">庫存</th>
+                </tr>
+              </thead>
+              <tbody id="import-preview-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <details class="mt-3 pt-2 border-top small">
+          <summary class="text-muted" style="cursor:pointer;">（選用）匯入內建原始示範資料庫（389 項商品與 42 家供應商）</summary>
+          <div class="d-flex flex-wrap align-items-center justify-content-between mt-2 p-2 bg-light rounded border" style="gap:8px;">
+            <span class="text-muted">僅在你想測試或還原最初內建資料庫時使用（不會自動強塞）。</span>
+            <button id="import-builtin-seed-btn" type="button" class="btn btn-outline-secondary btn-sm">匯入內建示範資料庫</button>
+          </div>
+        </details>
+      </div>
+      <div class="card-footer bg-light d-flex justify-content-end flex-shrink-0" style="gap:8px;">
+        <button id="cancel-import-modal-btn" type="button" class="btn btn-outline-secondary btn-sm">取消</button>
+        <button id="confirm-import-btn" type="button" class="btn btn-success btn-sm font-weight-bold" disabled>確認開始匯入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 最高權限管理員專用：整批清空資料（Danger Zone） -->
+  <div id="danger-zone-modal" class="modal-backdrop-custom hidden" role="dialog" aria-modal="true" aria-label="資料清空與重置">
+    <div class="light-card card w-100" style="max-width:500px;border:2px solid #dc2626;">
+      <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center py-2">
+        <strong>⚠ 最高權限專用：整批清空資料</strong>
+        <button id="close-danger-modal-btn" type="button" class="close text-white">&times;</button>
+      </div>
+      <div class="card-body small">
+        <div class="alert alert-warning py-2 px-3 mb-3">
+          <strong>提醒：</strong>清空後無法復原！建議執行前先點擊下方按鈕下載完整 JSON 備份。
+          <div class="mt-2">
+            <button id="danger-backup-btn" type="button" class="btn btn-outline-dark btn-sm">⬇ 先匯出完整備份 (JSON)</button>
+          </div>
+        </div>
+        <div class="font-weight-bold mb-2">請勾選要清空的資料表：</div>
+        <div class="d-flex flex-column mb-3" style="gap:6px;">
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="products" /> 所有商品主檔（<span id="dz-cnt-products" class="tabular-nums">0</span> 筆）</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="suppliers" /> 所有供應商（<span id="dz-cnt-suppliers" class="tabular-nums">0</span> 筆）</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="sales" /> 所有銷售與退貨紀錄（<span id="dz-cnt-sales" class="tabular-nums">0</span> 筆）</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="batches" /> 所有進貨紀錄（<span id="dz-cnt-batches" class="tabular-nums">0</span> 筆）</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="inventory_adjustments" /> 所有盤點調整紀錄（<span id="dz-cnt-adjustments" class="tabular-nums">0</span> 筆）</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="daily_closes_and_counters" /> 日結關帳紀錄與流水單號計數器</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="held_orders" /> 所有保留訂單</label>
+        </div>
+        <div class="form-group mb-0">
+          <label class="font-weight-bold text-danger mb-1">安全確認：請輸入「<code>確認清空</code>」以解鎖執行鈕</label>
+          <input id="danger-confirm-input" type="text" class="form-control form-control-sm" placeholder="請輸入：確認清空" autocomplete="off" />
+        </div>
+      </div>
+      <div class="card-footer bg-light d-flex justify-content-end" style="gap:8px;">
+        <button id="cancel-danger-modal-btn" type="button" class="btn btn-outline-secondary btn-sm">取消</button>
+        <button id="execute-danger-wipe-btn" type="button" class="btn btn-danger btn-sm font-weight-bold" disabled>確認執行清空</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="/js/numpad.js?v=1.17.0" defer></script>
 </body>
 </html>

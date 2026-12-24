@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.16.3';
+} from './config.js?v=1.17.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.16.3';
+} from './receipt.js?v=1.17.0';
 import {
   app,
   auth,
@@ -38,6 +38,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   addDoc,
   updateDoc,
@@ -49,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.16.3';
+} from './firebase.js?v=1.17.0';
 import {
   $,
   fmtTime,
@@ -65,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.16.3';
-import { initPWA } from './pwa.js?v=1.16.3';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.16.3';
+} from './utils.js?v=1.17.0';
+import { initPWA } from './pwa.js?v=1.17.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.17.0';
 
 let initialRoutePending = parseRoute();
 
@@ -109,12 +110,14 @@ function clearListeners(resetRole = false) {
 
 let autoSeedAttempted = false;
 let importingCatalog = false;
+const selectedProductIds = new Set();
+let pendingImportRows = [];
 
 async function importOriginalCatalog(silent = false) {
   if (!currentUser || importingCatalog) return;
   importingCatalog = true;
   try {
-    if (!silent) $('seed-demo-btn').textContent = '匯入中…';
+    if (!silent && $('import-builtin-seed-btn')) $('import-builtin-seed-btn').textContent = '匯入中…';
     showMsg('success', '正在從原始「崇元福利社資料庫」匯入 389 項商品與 42 家供應商…');
     const res = await fetch('/seed-data.json');
     if (!res.ok) throw new Error('無法讀取 seed-data.json');
@@ -160,7 +163,7 @@ async function importOriginalCatalog(silent = false) {
     if (!silent) showToast('error', '匯入失敗：' + (err?.message || err));
   } finally {
     importingCatalog = false;
-    if ($('seed-demo-btn')) $('seed-demo-btn').textContent = '匯入資料庫';
+    if ($('import-builtin-seed-btn')) $('import-builtin-seed-btn').textContent = '匯入內建示範資料庫';
   }
 }
 
@@ -246,10 +249,7 @@ function subscribeData() {
     products.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
     rebuildProductIndexes();
     saveProductsWarmCache();
-    if (snap.empty && !autoSeedAttempted && currentUser && acc.isAdmin) {
-      autoSeedAttempted = true;
-      importOriginalCatalog(true);
-    }
+    // 不自動強塞示範資料庫：清空商品後保持空白，由管理員自由匯入自訂 CSV / Excel / JSON
     renderPOS();
     scheduleAdminRender();
   }, showDbWarning));
@@ -683,6 +683,9 @@ function applyRoleUI() {
   const canStock = access.canManageStock;
   if ($('open-add-btn')) $('open-add-btn').classList.toggle('hidden', !canStock);
   if ($('seed-demo-btn')) $('seed-demo-btn').classList.toggle('hidden', !canStock);
+  if ($('open-danger-zone-btn')) $('open-danger-zone-btn').classList.toggle('hidden', !access.isAdmin);
+  document.querySelectorAll('.cms-chk-col').forEach(el => el.classList.toggle('hidden', !access.isAdmin));
+  if (!access.isAdmin && $('cms-batch-bar')) $('cms-batch-bar').classList.add('hidden');
   if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
   if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
   if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
@@ -1430,13 +1433,39 @@ function renderAdmin() {
     return (p.name || '').toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q) || (p.supplier || '').toLowerCase().includes(q);
   });
   const adminAcc = getEffectiveAccess();
+  const isAdminUser = adminAcc.isAdmin;
+  document.querySelectorAll('.cms-chk-col').forEach(el => el.classList.toggle('hidden', !isAdminUser));
   const shownList = plist.slice(0, cmsPageSize);
+  // 清除已不存在於目前商品庫的勾選 ID
+  for (const sid of Array.from(selectedProductIds)) {
+    if (!productById.has(sid)) selectedProductIds.delete(sid);
+  }
+  const updateCmsBatchBar = () => {
+    const bar = $('cms-batch-bar');
+    if (!bar) return;
+    if (!isAdminUser || selectedProductIds.size === 0) {
+      bar.classList.add('hidden');
+    } else {
+      bar.classList.remove('hidden');
+      if ($('cms-sel-count')) $('cms-sel-count').textContent = String(selectedProductIds.size);
+    }
+    const checkAll = $('cms-check-all');
+    if (checkAll && shownList.length) {
+      checkAll.checked = shownList.every(p => selectedProductIds.has(p.id));
+    } else if (checkAll) {
+      checkAll.checked = false;
+    }
+  };
   $('cms-tbody').innerHTML = shownList.length ? shownList.map(p => {
     const m = Number(p.price) > 0 ? Math.round(((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100) : 0;
     const low = Number(p.lowStock ?? 5);
     const needBc = !p.barcode || /^CY-/i.test(p.barcode) || /^AI-/i.test(p.barcode);
+    const chkCell = isAdminUser
+      ? `<td><input type="checkbox" class="cms-row-chk" data-chk-prod="${p.id}" ${selectedProductIds.has(p.id) ? 'checked' : ''} /></td>`
+      : '';
     return `
       <tr>
+        ${chkCell}
         <td class="small tabular-nums ${needBc ? 'text-warning' : 'text-muted'}">${p.barcode || '未綁定'}</td>
         <td class="font-weight-bold">${p.name}</td>
         <td class="small">${p.category}</td>
@@ -1452,7 +1481,27 @@ function renderAdmin() {
           ${adminAcc.isAdmin ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
       </tr>`;
-  }).join('') : `<tr><td colspan="9" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
+  }).join('') : `<tr><td colspan="${isAdminUser ? 10 : 9}" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
+  $('cms-tbody').querySelectorAll('.cms-row-chk').forEach(chk => {
+    chk.onchange = () => {
+      const id = chk.dataset.chkProd;
+      if (chk.checked) selectedProductIds.add(id);
+      else selectedProductIds.delete(id);
+      updateCmsBatchBar();
+    };
+  });
+  const checkAllEl = $('cms-check-all');
+  if (checkAllEl) {
+    checkAllEl.onchange = () => {
+      shownList.forEach(p => {
+        if (checkAllEl.checked) selectedProductIds.add(p.id);
+        else selectedProductIds.delete(p.id);
+      });
+      $('cms-tbody').querySelectorAll('.cms-row-chk').forEach(chk => { chk.checked = checkAllEl.checked; });
+      updateCmsBatchBar();
+    };
+  }
+  updateCmsBatchBar();
   const pagEl = $('cms-pagination');
   if (pagEl) {
     pagEl.innerHTML = `<span>顯示 ${shownList.length} / ${plist.length} 項商品</span>`
@@ -2790,7 +2839,336 @@ $('open-terminal-btn').onclick = () => openTerminalModal();
 $('close-term-modal-btn').onclick = () => $('terminal-modal').classList.add('hidden');
 $('cancel-term-modal-btn').onclick = () => $('terminal-modal').classList.add('hidden');
 
-$('seed-demo-btn').onclick = () => importOriginalCatalog(false);
+// ---------------- 自由批次匯入（CSV / Excel / JSON 備份檔） ----------------
+const IMPORT_FIELD_ALIASES = {
+  barcode: ['條碼', 'barcode', 'code', 'ean', '商品條碼', '國際條碼'],
+  name: ['商品名稱', '品名', '名稱', 'name', 'product_name', 'porduct_name', '產品名稱'],
+  category: ['分類', '類別', 'category', 'cat'],
+  supplier: ['預設供應商', '供應商', '廠商', 'supplier', 'vendor'],
+  cost: ['成本', '進貨成本', '單價成本', 'cost'],
+  price: ['售價', '價格', '單價', 'price'],
+  stock: ['目前庫存', '庫存', '現存', '數量', 'stock', 'qty'],
+  lowStock: ['安全庫存', '最低庫存', 'lowstock', 'low_stock', 'min_stock']
+};
+
+function normalizeImportKey(rawObj, field) {
+  const aliases = IMPORT_FIELD_ALIASES[field] || [];
+  for (const [k, v] of Object.entries(rawObj || {})) {
+    const clean = String(k || '').replace(/^\uFEFF/, '').trim().toLowerCase();
+    if (aliases.includes(clean)) return v;
+  }
+  return '';
+}
+
+function cleanImportNumber(v, fallback = 0) {
+  if (v === '' || v === null || v === undefined) return fallback;
+  const n = Number(String(v).replace(/[,$\sNTnt]/g, ''));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function cleanImportBarcode(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (/^\d+\.0+$/.test(s)) return s.replace(/\.0+$/, '');
+  return s;
+}
+
+function mapRawRowToProduct(raw) {
+  const name = String(normalizeImportKey(raw, 'name') || '').trim();
+  const barcode = cleanImportBarcode(normalizeImportKey(raw, 'barcode'));
+  if (!name && !barcode) return null;
+  return {
+    barcode: barcode || ('CY-' + Date.now().toString().slice(-6) + Math.floor(Math.random() * 90 + 10)),
+    name: name || barcode,
+    category: String(normalizeImportKey(raw, 'category') || '未分類').trim() || '未分類',
+    supplier: String(normalizeImportKey(raw, 'supplier') || '').trim(),
+    cost: Math.max(0, cleanImportNumber(normalizeImportKey(raw, 'cost'), 0)),
+    price: Math.max(0, cleanImportNumber(normalizeImportKey(raw, 'price'), 0)),
+    stock: Math.round(cleanImportNumber(normalizeImportKey(raw, 'stock'), 0)),
+    lowStock: Math.max(0, Math.round(cleanImportNumber(normalizeImportKey(raw, 'lowStock'), 5)))
+  };
+}
+
+function renderImportPreview() {
+  const wrap = $('import-preview-wrap');
+  const tbody = $('import-preview-tbody');
+  const summary = $('import-summary');
+  const btn = $('confirm-import-btn');
+  if (!wrap || !tbody || !summary || !btn) return;
+  if (!pendingImportRows.length) {
+    wrap.classList.add('hidden');
+    btn.disabled = true;
+    return;
+  }
+  const dupMode = $('import-dup-mode')?.value || 'upsert';
+  let addCount = 0;
+  let updCount = 0;
+  let skipCount = 0;
+  const rowsHtml = [];
+  pendingImportRows.forEach((row, idx) => {
+    const existing = row.barcode ? productByBarcode.get(row.barcode) : null;
+    let action = '新增';
+    let badgeCls = 'badge-success';
+    if (existing) {
+      if (dupMode === 'skip') { action = '略過'; badgeCls = 'badge-secondary'; skipCount++; }
+      else { action = '更新'; badgeCls = 'badge-info'; updCount++; }
+    } else {
+      addCount++;
+    }
+    if (idx < 30) {
+      rowsHtml.push(`
+        <tr>
+          <td><span class="badge ${badgeCls}">${action}</span></td>
+          <td class="tabular-nums">${row.barcode}</td>
+          <td class="font-weight-bold">${row.name}</td>
+          <td>${row.category}</td>
+          <td>${row.supplier || '—'}</td>
+          <td class="text-right tabular-nums">${row.cost}</td>
+          <td class="text-right tabular-nums">${row.price}</td>
+          <td class="text-right tabular-nums">${row.stock}</td>
+        </tr>`);
+    }
+  });
+  summary.textContent = `共解析 ${pendingImportRows.length} 筆｜預計 新增 ${addCount} 筆 · 更新 ${updCount} 筆 · 略過 ${skipCount} 筆${pendingImportRows.length > 30 ? '（下方預覽前 30 筆）' : ''}`;
+  tbody.innerHTML = rowsHtml.join('');
+  wrap.classList.remove('hidden');
+  btn.disabled = (addCount + updCount) === 0;
+}
+
+function resetImportModal() {
+  pendingImportRows = [];
+  if ($('import-file-input')) $('import-file-input').value = '';
+  if ($('import-preview-wrap')) $('import-preview-wrap').classList.add('hidden');
+  if ($('confirm-import-btn')) $('confirm-import-btn').disabled = true;
+}
+
+function openImportModal() {
+  resetImportModal();
+  $('import-data-modal')?.classList.remove('hidden');
+}
+
+$('seed-demo-btn').onclick = openImportModal;
+if ($('close-import-modal-btn')) $('close-import-modal-btn').onclick = () => $('import-data-modal')?.classList.add('hidden');
+if ($('cancel-import-modal-btn')) $('cancel-import-modal-btn').onclick = () => $('import-data-modal')?.classList.add('hidden');
+if ($('import-dup-mode')) $('import-dup-mode').onchange = renderImportPreview;
+
+if ($('import-download-sample-btn')) {
+  $('import-download-sample-btn').onclick = () => {
+    downloadCSV('商品匯入範例.csv', [
+      ['條碼', '商品名稱', '分類', '供應商', '成本', '售價', '目前庫存', '安全庫存'],
+      ['471000000001', '示範有機燕麥奶 1L', '飲品類', '崇元嚴選', 48, 65, 24, 5],
+      ['471000000002', '示範綜合堅果包', '零食類', '自然小舖', 75, 110, 15, 5]
+    ]);
+  };
+}
+
+if ($('import-file-input')) {
+  $('import-file-input').onchange = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      let rawList = [];
+      if (ext === 'json') {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed)) rawList = parsed;
+        else if (Array.isArray(parsed.products)) rawList = parsed.products;
+        else throw new Error('JSON 格式無法辨識（需為陣列或含 products 欄位的備份檔）');
+      } else {
+        if (!window.XLSX) throw new Error('Excel 解析元件尚未載入完成，請稍候重試或改用 CSV');
+        const buf = await file.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: 'array', raw: false });
+        const sheetName = wb.SheetNames[0];
+        if (!sheetName) throw new Error('檔案中找不到工作表');
+        rawList = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+      }
+      pendingImportRows = rawList.map(mapRawRowToProduct).filter(Boolean);
+      if (!pendingImportRows.length) {
+        showToast('warning', '檔案中沒有可匯入的商品列，請確認標題列名稱');
+      }
+      renderImportPreview();
+    } catch (err) {
+      pendingImportRows = [];
+      renderImportPreview();
+      showToast('error', '讀取檔案失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('confirm-import-btn')) {
+  $('confirm-import-btn').onclick = async () => {
+    if (!currentUser || !pendingImportRows.length || importingCatalog) return;
+    const dupMode = $('import-dup-mode')?.value || 'upsert';
+    const autoSup = Boolean($('import-auto-suppliers')?.checked);
+    importingCatalog = true;
+    const btn = $('confirm-import-btn');
+    btn.disabled = true;
+    btn.textContent = '匯入中…';
+    try {
+      const now = new Date().toISOString();
+      let added = 0;
+      let updated = 0;
+      const toWrite = [];
+      const supNames = new Set();
+      for (const row of pendingImportRows) {
+        const existing = row.barcode ? productByBarcode.get(row.barcode) : null;
+        if (existing) {
+          if (dupMode === 'skip') continue;
+          toWrite.push({ ref: doc(db, 'products', existing.id), data: { ...row, active: true, updatedAt: now, updatedBy: currentUser.uid }, merge: true });
+          updated++;
+        } else {
+          toWrite.push({ ref: doc(collection(db, 'products')), data: { ...row, active: true, updatedAt: now, updatedBy: currentUser.uid }, merge: false });
+          added++;
+        }
+        if (autoSup && row.supplier) supNames.add(row.supplier);
+      }
+
+      for (let i = 0; i < toWrite.length; i += 350) {
+        const b = writeBatch(db);
+        toWrite.slice(i, i + 350).forEach(op => {
+          if (op.merge) b.set(op.ref, op.data, { merge: true });
+          else b.set(op.ref, op.data);
+        });
+        await b.commit();
+      }
+
+      if (autoSup && supNames.size) {
+        const existingSup = new Set(suppliers.map(s => String(s.name || '').trim().toLowerCase()));
+        const newSups = Array.from(supNames).filter(n => !existingSup.has(n.toLowerCase()));
+        for (let i = 0; i < newSups.length; i += 350) {
+          const sb = writeBatch(db);
+          newSups.slice(i, i + 350).forEach(name => {
+            sb.set(doc(collection(db, 'suppliers')), { name, contact: '', phone: '', note: '批次匯入自動建立', createdAt: now, createdBy: currentUser.uid });
+          });
+          await sb.commit();
+        }
+      }
+
+      $('import-data-modal')?.classList.add('hidden');
+      resetImportModal();
+      showToast('success', `批次匯入完成：新增 ${added} 筆、更新 ${updated} 筆`);
+    } catch (err) {
+      showToast('error', '批次匯入失敗：' + (err?.message || err));
+    } finally {
+      importingCatalog = false;
+      btn.textContent = '確認開始匯入';
+      btn.disabled = false;
+    }
+  };
+}
+
+if ($('import-builtin-seed-btn')) {
+  $('import-builtin-seed-btn').onclick = async () => {
+    if (!confirm('確定要匯入內建原始示範資料庫（389 項商品與 42 家供應商）嗎？')) return;
+    await importOriginalCatalog(false);
+    $('import-data-modal')?.classList.add('hidden');
+  };
+}
+
+// ---------------- 最高權限管理員：產品批次刪除 & 整批清空資料 ----------------
+if ($('cms-clear-sel-btn')) {
+  $('cms-clear-sel-btn').onclick = () => {
+    selectedProductIds.clear();
+    renderAdmin();
+  };
+}
+
+if ($('cms-batch-del-btn')) {
+  $('cms-batch-del-btn').onclick = async () => {
+    if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可批次刪除商品');
+    const ids = Array.from(selectedProductIds);
+    if (!ids.length) return;
+    if (!confirm(`確定要永久刪除已勾選的 ${ids.length} 項商品嗎？此動作無法復原。`)) return;
+    const btn = $('cms-batch-del-btn');
+    btn.disabled = true;
+    try {
+      for (let i = 0; i < ids.length; i += 350) {
+        const b = writeBatch(db);
+        ids.slice(i, i + 350).forEach(id => b.delete(doc(db, 'products', id)));
+        await b.commit();
+      }
+      selectedProductIds.clear();
+      showToast('success', `已批次刪除 ${ids.length} 項商品`);
+    } catch (err) {
+      showToast('error', '批次刪除失敗：' + (err?.message || err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
+async function deleteEntireCollection(colName) {
+  const snap = await getDocs(collection(db, colName));
+  if (snap.empty) return 0;
+  const docs = snap.docs;
+  for (let i = 0; i < docs.length; i += 350) {
+    const b = writeBatch(db);
+    docs.slice(i, i + 350).forEach(d => b.delete(d.ref));
+    await b.commit();
+  }
+  return docs.length;
+}
+
+function updateDangerConfirmBtn() {
+  const okText = ($('danger-confirm-input')?.value || '').trim() === '確認清空';
+  const anyChecked = Boolean(document.querySelector('.dz-chk:checked'));
+  if ($('execute-danger-wipe-btn')) $('execute-danger-wipe-btn').disabled = !(okText && anyChecked);
+}
+
+if ($('open-danger-zone-btn')) {
+  $('open-danger-zone-btn').onclick = () => {
+    if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可使用此功能');
+    if ($('dz-cnt-products')) $('dz-cnt-products').textContent = String(products.length);
+    if ($('dz-cnt-suppliers')) $('dz-cnt-suppliers').textContent = String(suppliers.length);
+    if ($('dz-cnt-sales')) $('dz-cnt-sales').textContent = String(sales.length);
+    if ($('dz-cnt-batches')) $('dz-cnt-batches').textContent = String(batches.length);
+    if ($('dz-cnt-adjustments')) $('dz-cnt-adjustments').textContent = String(adjustments.length);
+    document.querySelectorAll('.dz-chk').forEach(chk => { chk.checked = false; });
+    if ($('danger-confirm-input')) $('danger-confirm-input').value = '';
+    updateDangerConfirmBtn();
+    $('danger-zone-modal')?.classList.remove('hidden');
+  };
+}
+if ($('close-danger-modal-btn')) $('close-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
+if ($('cancel-danger-modal-btn')) $('cancel-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
+if ($('danger-backup-btn')) $('danger-backup-btn').onclick = () => $('export-backup-btn')?.click();
+if ($('danger-confirm-input')) $('danger-confirm-input').addEventListener('input', updateDangerConfirmBtn);
+document.querySelectorAll('.dz-chk').forEach(chk => chk.addEventListener('change', updateDangerConfirmBtn));
+
+if ($('execute-danger-wipe-btn')) {
+  $('execute-danger-wipe-btn').onclick = async () => {
+    if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可執行清空');
+    if (($('danger-confirm-input')?.value || '').trim() !== '確認清空') return;
+    const selected = Array.from(document.querySelectorAll('.dz-chk:checked')).map(c => c.value);
+    if (!selected.length) return;
+    const btn = $('execute-danger-wipe-btn');
+    btn.disabled = true;
+    btn.textContent = '清空中…';
+    try {
+      const targetCols = [];
+      for (const k of selected) {
+        if (k === 'daily_closes_and_counters') {
+          targetCols.push('daily_closes', 'counters');
+        } else {
+          targetCols.push(k);
+        }
+      }
+      let totalDeleted = 0;
+      for (const col of targetCols) {
+        totalDeleted += await deleteEntireCollection(col);
+      }
+      selectedProductIds.clear();
+      $('danger-zone-modal')?.classList.add('hidden');
+      showToast('success', `已完成清空，共移除 ${totalDeleted} 筆資料`);
+    } catch (err) {
+      showToast('error', '清空失敗：' + (err?.message || err));
+    } finally {
+      btn.textContent = '確認執行清空';
+      updateDangerConfirmBtn();
+    }
+  };
+}
 
 $('seed-terminals-btn').onclick = async () => {
   if (!currentUser) return;
@@ -3604,7 +3982,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.16.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.17.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -3718,7 +4096,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.16.3: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.17.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -3780,7 +4158,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.16.3: 低庫存叫貨清單 ----------------
+// ---------------- v1.17.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -3853,7 +4231,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.16.3: 批次實盤模式 ----------------
+// ---------------- v1.17.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -3960,7 +4338,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.16.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.17.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

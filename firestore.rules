@@ -46,7 +46,7 @@ rules_version = '2';
 // Document ID: string (auto-ID or batch ID)
 // Audit trail (read by admin/warehouse/accountant; normal batch create by admin/warehouse;
 // admin-only void/reversal batch create; admin/accountant supplier payment status update;
-// admin/warehouse barcode label print status update; delete denied)
+// admin/warehouse barcode label print status update; delete by admin only for database reset)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
@@ -72,7 +72,7 @@ rules_version = '2';
 // Document ID: string (auto-ID or sale ID)
 // POS sales ledger (read by admin/accountant or return-authorized staff; create normal sales by POS roles with
 // volunteer original-price cash/transfer safeguard; create void/return sales by admin or allowReturn;
-// admin/accountant credit settlement update on '記帳' sales; delete denied)
+// admin/accountant credit settlement update on '記帳' sales; delete by admin only for database reset)
 // Fields:
 //   - payment: string (required, enum: ['現金', '轉帳', '記帳']) - payment method
 //   - total: number (required, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - sale total amount
@@ -99,7 +99,7 @@ rules_version = '2';
 // Collection: inventory_adjustments/{adjId} (盤點與庫存異動流水帳)
 // Document ID: string (auto-ID or adjustment ID)
 // Immutable audit trail (read by admin/warehouse/accountant; create by admin/warehouse, POS checkout deduction,
-// or return stock restoration; update/delete denied)
+// or return stock restoration; update denied; delete by admin only for database reset)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
@@ -162,7 +162,7 @@ rules_version = '2';
 //
 // Collection: counters/{counterId} (每日單號交易序號計數器)
 // Document ID: string (e.g. 'S_20261220', 'P_20261220')
-// Atomic sequential counter incremented via runTransaction (create at 1, update +1 only; delete denied)
+// Atomic sequential counter incremented via runTransaction (create at 1, update +1 only; delete by admin only for database reset)
 // Fields:
 //   - seq: int (required; == 1 on create, == resource.data.seq + 1 on update) - sequential counter value
 //   - updatedAt: timestamp | ISO date string (optional) - last increment timestamp
@@ -183,7 +183,7 @@ rules_version = '2';
 //
 // Collection: daily_closes/{dateId} (每日日結／關帳紀錄)
 // Document ID: date string (e.g. '2026-12-21')
-// Admin/accountant create/read/update; delete denied
+// Admin/accountant create/read/update; delete by admin only for database reset
 // Fields:
 //   - date: string (required, 1..20 chars) - business date
 //   - netRev: number (required, -100000000..100000000) - net revenue
@@ -884,7 +884,7 @@ service cloud.firestore {
     // - read: admin/warehouse/accountant.
     // - create: normal batches by admin/warehouse; red reversal/void batches by admin only.
     // - update: supplier payment status by admin/accountant; barcode label print status by admin/warehouse.
-    // - delete: denied.
+    // - delete: admin only (database reset).
     match /batches/{batchId} {
       allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidBatch(request.resource.data) &&
@@ -904,7 +904,7 @@ service cloud.firestore {
         (canManageStock() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printStatus', 'printedAt', 'printedCount']))
       );
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // POS sales ledger:
@@ -912,7 +912,7 @@ service cloud.firestore {
     // - create: normal sales by POS roles (volunteer 'staff' without pos/admin/editPrice restricted to
     //   original-price '現金'/'轉帳' with zero discount); void/return reversal sales by admin or allowReturn.
     // - update: admin/accountant settling '記帳' credit sales as paid.
-    // - delete: denied.
+    // - delete: admin only (database reset).
     match /sales/{saleId} {
       allow read: if canAuditFinance() || canProcessReturn();
       allow create: if isValidSale(request.resource.data) &&
@@ -933,14 +933,14 @@ service cloud.firestore {
         isValidOptionalTimestampOrDateString(request.resource.data, 'creditPaidAt') &&
         isValidOptionalString(request.resource.data, 'creditPaidBy', 1, 128) &&
         (!('creditPaidBy' in request.resource.data) || request.resource.data.creditPaidBy == request.auth.uid);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // Inventory adjustments & movement ledger: immutable audit trail.
     // - read: admin/warehouse/accountant.
     // - create: admin/warehouse for any valid type; POS roles for '銷售扣庫' with negative delta;
     //   return-authorized roles (admin or allowReturn) for '銷售退回' with positive delta.
-    // - update/delete: denied.
+    // - update: denied; delete: admin only (database reset).
     match /inventory_adjustments/{adjId} {
       allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidInventoryAdjustment(request.resource.data) &&
@@ -953,7 +953,8 @@ service cloud.firestore {
             request.resource.data.type == '銷售退回' &&
             request.resource.data.delta > 0)
         );
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // User profiles & Multi-Role RBAC (Admin Approval & Pre-Assigned Email Whitelist enforced):
@@ -1057,7 +1058,7 @@ service cloud.firestore {
     }
 
     // Daily sequential receipt counters (e.g. 'S_20261220', 'P_20261220'):
-    // Approved users may read, initialize at 1, or increment by exactly +1 inside runTransaction.
+    // Approved users may read, initialize at 1, or increment by exactly +1 inside runTransaction; delete by admin only (database reset).
     match /counters/{counterId} {
       allow read: if isApproved();
       allow create: if isApproved() &&
@@ -1066,7 +1067,7 @@ service cloud.firestore {
       allow update: if isApproved() &&
         isValidCounter(request.resource.data) &&
         request.resource.data.seq == resource.data.seq + 1;
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // POS held/parked orders (shared across concurrent POS terminals):
@@ -1079,11 +1080,11 @@ service cloud.firestore {
       allow delete: if canPos();
     }
 
-    // Daily close / end-of-day settlement records (admin/accountant read/create/update; delete denied).
+    // Daily close / end-of-day settlement records (admin/accountant read/create/update; delete by admin only for database reset).
     match /daily_closes/{dateId} {
       allow read: if canAuditFinance();
       allow create, update: if canAuditFinance() && isValidDailyClose(request.resource.data);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // Barcode label templates library:

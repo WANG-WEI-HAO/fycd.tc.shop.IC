@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.16.3</span>
+        <span class="ver-pill">v1.17.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.16.3</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.17.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.17.0</span><span class="changelog-date">2026-12-24</span></div>
+          <p><strong>新增「自由批次匯入（CSV / Excel / JSON）」與「最高權限專用：商品批次刪除＆整批清空資料」</strong>：移除清空後自動強塞示範資料庫（<span class="code">seed-data.json</span>）的行為；將 <strong>產品管理</strong> 按鈕升級為 <strong>「批次匯入」</strong>（支援自訂 <span class="code">.csv / .xlsx / .xls / .json</span>、下載範例檔、自動辨識中英文欄位、重複條碼覆蓋或略過、匯入前即時預覽、自動補建供應商，並保留選用示範資料庫入口）。同時於 <strong>前後端與 <span class="code">firestore.rules</span> 雙重鎖定最高權限（<span class="code">admin</span>）</strong>：開放產品表<strong>多選勾選批次刪除</strong>，並新增 <strong>「資料清空」危險操作區</strong>（可個別勾選清空商品主檔、供應商、銷售紀錄、進貨紀錄、盤點紀錄、日結／單號計數器與保留訂單，內建一鍵 JSON 備份提示與強制輸入 <strong>「確認清空」</strong> 防呆）。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.16.3</span><span class="changelog-date">2026-12-24</span></div>
