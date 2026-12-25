@@ -1,0 +1,137 @@
+// 崇元福利社智慧核 — Univer Docs 類 Word 文件工作區 (/docs)
+// 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
+import { getTaipeiDateISO } from '../utils.js?v=1.23.1';
+
+const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
+const $ = id => document.getElementById(id);
+let univerAPI = null;
+let toastTimer = null;
+
+function toast(msg) {
+  const el = $('doc-toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function buildInitialDocData() {
+  const title = `崇元福利社公告_${getTaipeiDateISO()}\r\n`;
+  const body = '在此直接撰寫公告、會議紀錄、採購說明或福利社通知單（支援標題、字級、粗斜體、顏色與項目清單）。\r\n\r\n若要製作「貨架價卡」或「條碼小貼紙」，請點上方「條碼標籤」。\r\n';
+  return {
+    id: 'fycd_doc_' + Date.now(),
+    title: `崇元福利社文件_${getTaipeiDateISO()}`,
+    body: {
+      dataStream: title + body + '\r\n',
+      textRuns: [
+        { st: 0, ed: title.length, ts: { fs: 20, bl: 1 } }
+      ],
+      paragraphs: [
+        { startIndex: title.length - 1 }
+      ]
+    },
+    documentStyle: {
+      pageSize: { width: 595, height: 842 },
+      marginTop: 50,
+      marginBottom: 50,
+      marginLeft: 60,
+      marginRight: 60
+    }
+  };
+}
+
+function initUniverDoc(initialData) {
+  const container = $('univer-doc-container');
+  if (!window.UniverPresets || !window.UniverPresetDocsCore || !window.UniverCore || !window.UniverDesign) {
+    if (container) {
+      container.innerHTML = `
+        <div class="doc-fallback">
+          <h3>⚠️ 目前無法載入 Univer Docs CDN 資源</h3>
+          <p>請確認網路連線正常，或前往 <a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤工作台</a> 繼續編輯與列印。</p>
+        </div>`;
+    }
+    return;
+  }
+
+  try {
+    container.innerHTML = '';
+    const { createUniver } = window.UniverPresets;
+    const { LocaleType, merge } = window.UniverCore;
+    const { defaultTheme } = window.UniverDesign;
+    const { UniverDocsCorePreset } = window.UniverPresetDocsCore;
+
+    const hasZhTW = Boolean(window.UniverPresetDocsCoreZhTW && LocaleType.ZH_TW);
+    const activeLocale = hasZhTW ? LocaleType.ZH_TW : LocaleType.EN_US;
+    const activeBundle = hasZhTW
+      ? merge({}, window.UniverPresetDocsCoreZhTW)
+      : merge({}, window.UniverPresetDocsCoreEnUS || {});
+
+    const res = createUniver({
+      locale: activeLocale,
+      locales: { [activeLocale]: activeBundle },
+      theme: defaultTheme,
+      presets: [
+        UniverDocsCorePreset({ container: 'univer-doc-container' })
+      ]
+    });
+    univerAPI = res.univerAPI;
+
+    const docData = initialData || buildInitialDocData();
+    if (typeof univerAPI.createUniverDoc === 'function') {
+      univerAPI.createUniverDoc(docData);
+    } else if (res.univer?.createUnit) {
+      res.univer.createUnit(window.UniverCore.UniverInstanceType?.UNIVER_DOC || 1, docData);
+    }
+    toast('Univer Docs 文件編輯器已就緒！');
+  } catch (err) {
+    console.error('[docs-app] init error:', err);
+    container.innerHTML = `<div class="doc-fallback"><h3>初始化失敗</h3><p>${String(err?.message || err)}</p><p><a href="/labels">← 返回條碼標籤工作台</a></p></div>`;
+  }
+}
+
+$('doc-save-local').onclick = () => {
+  if (!univerAPI) return toast('文件編輯器尚未就緒');
+  try {
+    const doc = univerAPI.getActiveDocument?.();
+    const snap = doc?.getSnapshot?.() || doc?.save?.();
+    if (!snap) return toast('目前版本無法讀取快照');
+    localStorage.setItem(DOCS_CACHE_KEY, JSON.stringify(snap));
+    toast('已暫存文件至本機瀏覽器！');
+  } catch (err) {
+    toast('暫存失敗：' + (err?.message || err));
+  }
+};
+
+$('doc-load-local').onclick = () => {
+  const raw = localStorage.getItem(DOCS_CACHE_KEY);
+  if (!raw) return toast('尚無暫存的文件');
+  try {
+    initUniverDoc(JSON.parse(raw));
+    toast('已載入上次暫存的文件！');
+  } catch {
+    toast('暫存資料格式損毀');
+  }
+};
+
+$('doc-export-json').onclick = () => {
+  if (!univerAPI) return toast('文件編輯器尚未就緒');
+  const doc = univerAPI.getActiveDocument?.();
+  const snap = doc?.getSnapshot?.() || doc?.save?.();
+  if (!snap) return toast('目前無法匯出');
+  const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `崇元文件_${getTaipeiDateISO()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+};
+
+$('doc-print').onclick = () => window.print();
+
+try {
+  const cached = localStorage.getItem(DOCS_CACHE_KEY);
+  initUniverDoc(cached ? JSON.parse(cached) : null);
+} catch {
+  initUniverDoc(null);
+}

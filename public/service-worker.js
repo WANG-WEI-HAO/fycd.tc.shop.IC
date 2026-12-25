@@ -1,4 +1,4 @@
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.23.1';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
 const STATIC_ASSETS = [
   '/',
@@ -6,21 +6,21 @@ const STATIC_ASSETS = [
   '/labels.html',
   '/guide.html',
   '/manifest.json',
-  '/css/app.css?v=1.23.0',
-  '/css/labels.css?v=1.23.0',
-  '/js/app.js?v=1.23.0',
-  '/js/config.js?v=1.23.0',
-  '/js/firebase.js?v=1.23.0',
-  '/js/utils.js?v=1.23.0',
-  '/js/pwa.js?v=1.23.0',
-  '/js/router.js?v=1.23.0',
-  '/js/numpad.js?v=1.23.0',
-  '/js/receipt.js?v=1.23.0',
-  '/js/labels/barcode-engine.js?v=1.23.0',
-  '/js/labels/btw-parser.js?v=1.23.0',
-  '/js/labels/docx-parser.js?v=1.23.0',
-  '/js/labels/tspl-webusb.js?v=1.23.0',
-  '/js/labels/labels-app.js?v=1.23.0',
+  '/css/app.css?v=1.23.1',
+  '/css/labels.css?v=1.23.1',
+  '/js/app.js?v=1.23.1',
+  '/js/config.js?v=1.23.1',
+  '/js/firebase.js?v=1.23.1',
+  '/js/utils.js?v=1.23.1',
+  '/js/pwa.js?v=1.23.1',
+  '/js/router.js?v=1.23.1',
+  '/js/numpad.js?v=1.23.1',
+  '/js/receipt.js?v=1.23.1',
+  '/js/labels/barcode-engine.js?v=1.23.1',
+  '/js/labels/btw-parser.js?v=1.23.1',
+  '/js/labels/docx-parser.js?v=1.23.1',
+  '/js/labels/tspl-webusb.js?v=1.23.1',
+  '/js/labels/labels-app.js?v=1.23.1',
   '/icons/icon-192.png?v=3',
   '/icons/icon-512.png?v=3'
 ];
@@ -85,6 +85,9 @@ self.addEventListener('fetch', event => {
               }
               if (url.pathname === '/sheets' || url.pathname.startsWith('/sheets/') || url.pathname === '/sheets.html') {
                 return caches.match('/sheets.html');
+              }
+              if (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/docs.html') {
+                return caches.match('/docs.html');
               }
               if (url.pathname === '/guide.html') {
                 return caches.match('/guide.html');

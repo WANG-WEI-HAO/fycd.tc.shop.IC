@@ -9,11 +9,11 @@
   <script crossorigin="anonymous" src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
   <script crossorigin="anonymous" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <script crossorigin="anonymous" src="https://unpkg.com/rxjs/dist/bundles/rxjs.umd.min.js"></script>
-  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/presets/lib/umd/index.js"></script>
-  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/index.js"></script>
-  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/locales/en-US.js"></script>
-  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core/lib/umd/locales/zh-TW.js"></script>
-  <link crossorigin="anonymous" rel="stylesheet" href="https://unpkg.com/@univerjs/preset-sheets-core/lib/index.css" />
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/presets@0.15.5/lib/umd/index.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core@0.15.5/lib/umd/index.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core@0.15.5/lib/umd/locales/en-US.js"></script>
+  <script crossorigin="anonymous" src="https://unpkg.com/@univerjs/preset-sheets-core@0.15.5/lib/umd/locales/zh-TW.js"></script>
+  <link crossorigin="anonymous" rel="stylesheet" href="https://unpkg.com/@univerjs/preset-sheets-core@0.15.5/lib/index.css" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; height: 100%; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: #f1f5f9; }
@@ -44,13 +44,14 @@
     <header class="sh-header">
       <div class="sh-brand">
         <span>📗 崇元福利社智慧核 · 試算表工作區</span>
-        <span class="sh-ver" data-app-version-label>v1.23.0</span>
+        <span class="sh-ver" data-app-version-label>v1.23.1</span>
       </div>
       <nav class="sh-nav">
         <span id="sh-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
         <a href="/pos" class="sh-pill">POS 收銀</a>
         <a href="/admin/products" class="sh-pill">進銷存管理</a>
         <a href="/labels" class="sh-pill">條碼標籤</a>
+        <a href="/docs" class="sh-pill">文件 (Word)</a>
         <a href="/guide.html" class="sh-pill">說明書</a>
       </nav>
     </header>
@@ -73,6 +74,6 @@
   </div>
   <div id="sh-toast" class="sh-toast"></div>
 
-  <script type="module" src="/js/sheets/sheets-app.js?v=1.23.0"></script>
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.23.1"></script>
 </body>
 </html>

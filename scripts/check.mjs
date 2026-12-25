@@ -40,7 +40,8 @@ const esmFiles = [
   'public/js/labels/docx-parser.js',
   'public/js/labels/tspl-webusb.js',
   'public/js/labels/labels-app.js',
-  'public/js/sheets/sheets-app.js'
+  'public/js/sheets/sheets-app.js',
+  'public/js/docs/docs-app.js'
 ];
 for (const rel of esmFiles) {
   try {

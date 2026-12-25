@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.23.0</span>
+        <span class="ver-pill">v1.23.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.23.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.23.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.23.1</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>修復 <span class="code">/sheets</span> Univer CDN 404 問題並新增類 Word 文件工作區（<span class="code">/docs</span>）</strong>：將 Univer Sheets CDN 明確釘選至經實測回傳 <span class="code">HTTP 200</span> 之 <strong><span class="code">@0.15.5</span></strong>（解決新版移除 <span class="code">lib/umd/index.js</span> 導致無法載入的問題）；並同步新增按需載入的 <strong><span class="code">/docs</span> Univer Docs Core 0.15.5 文件編輯器</strong>（支援公告、會議紀錄、通知單撰寫、本機暫存、匯出 JSON 與 <span class="code">window.print()</span> 列印 / PDF），頂部導覽列可一鍵在「條碼標籤 / 試算表 / 文件」之間切換。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.23.0</span><span class="changelog-date">2026-12-25</span></div>
