@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.25.0';
+} from '../config.js?v=1.25.1';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.25.0';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.25.0';
-import { initPWA } from '../pwa.js?v=1.25.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.25.0';
-import { parseBtwFile } from './btw-parser.js?v=1.25.0';
-import { parseDocxFile } from './docx-parser.js?v=1.25.0';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.25.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.25.0';
+} from '../firebase.js?v=1.25.1';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.25.1';
+import { initPWA } from '../pwa.js?v=1.25.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.25.1';
+import { parseBtwFile } from './btw-parser.js?v=1.25.1';
+import { parseDocxFile } from './docx-parser.js?v=1.25.1';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.25.1';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.25.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.25.0';
+} from './tspl-webusb.js?v=1.25.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -5297,7 +5297,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.25.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.25.1 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5844,7 +5844,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.25.0 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.25.1 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -5979,20 +5979,23 @@ if ($('grid-add-row')) {
 if ($('grid-load-products')) {
   $('grid-load-products').onclick = () => {
     if (!sysProducts.length) return toast('err', '尚未載入商品主檔（請確認已登入）');
-    const rows = sysProducts.map(p => ({
-      company: p.supplier || '崇元',
-      supplier: p.supplier || '崇元',
-      porduct_name: p.name || '',
-      product_name: p.name || '',
-      barcode: p.barcode || '',
-      price: normalizeCellValue(p.price ?? ''),
-      weight: p.spec || p.weight || '',
-      unit: p.unit || '包',
-      veget: p.veget || '全素',
-      valid_date: '',
-      category: p.category || '',
-      print: 1
-    }));
+    const rows = sysProducts.map(p => {
+      const f = extractProductShelfFields(p);
+      return {
+        company: f.company,
+        supplier: f.supplier,
+        porduct_name: f.cleanName,
+        product_name: f.cleanName,
+        barcode: p.barcode || '',
+        price: normalizeCellValue(p.price ?? ''),
+        weight: f.weight,
+        unit: f.unit,
+        veget: f.veget || '全素',
+        valid_date: '',
+        category: p.category || '',
+        print: 1
+      };
+    });
     setActiveRecords(`智慧核商品主檔 (${rows.length} 筆)`, rows);
     renderInlineGridView();
     toast('ok', `已帶入 ${rows.length} 筆商品主檔至資料表（修改不會動到原主檔）`);

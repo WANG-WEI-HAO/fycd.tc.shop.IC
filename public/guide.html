@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.25.0</span>
+        <span class="ver-pill">v1.25.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -580,7 +580,8 @@
           <li>內建原始 <strong>389 項商品</strong>（從崇元福利社資料庫匯入），支援關鍵字與分類篩選，採每頁 <strong>50 筆分頁載入更多</strong>。</li>
           <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>。</li>
           <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）。</li>
-          <li><strong>權限差異</strong>：倉管可新增／編輯商品；刪除商品僅限管理員。</li>
+          <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
+          <li><strong>權限差異</strong>：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；單筆與批次刪除商品僅限管理員（<span class="code">admin</span>）。</li>
         </ul>
       </article>
 
@@ -768,7 +769,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +787,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.25.1</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>補齊單品「印標籤」與「資料表帶入商品主檔」完整貨架卡欄位拆解</strong>：產品管理單列 <strong>「印標籤」</strong> 拋轉與 <span class="code">/labels</span>「📊 自訂欄位資料表 → 📦 帶入商品主檔」同步串接智慧規格拆解（自動擷取括號內重量／容量規格並帶入公司／供應商、單位、素別），切換貨架小卡／大卡時不再漏欄位，並補齊說明書第 5 節產品管理批次印貨架卡說明。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.25.0</span><span class="changelog-date">2026-12-25</span></div>
