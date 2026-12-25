@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.31.2';
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.31.2';
-import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.31.2';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.31.2';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.31.2';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.31.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.31.2';
-import { initPWA } from '../pwa.js?v=1.31.2';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.31.3';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.31.3';
+import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.31.3';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.31.3';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.31.3';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.31.3';
+import { attachUniverTouchController } from '../office-touch.js?v=1.31.3';
+import { initPWA } from '../pwa.js?v=1.31.3';
 
 initPWA();
 

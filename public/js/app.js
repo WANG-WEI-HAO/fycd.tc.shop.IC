@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.31.2';
+} from './config.js?v=1.31.3';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.31.2';
+} from './receipt.js?v=1.31.3';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.31.2';
+} from './firebase.js?v=1.31.3';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.31.2';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.2';
+} from './utils.js?v=1.31.3';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.3';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.3';
 
 let initialRoutePending = parseRoute();
 
@@ -737,7 +737,7 @@ function applyRoleUI() {
   if ($('seed-demo-btn')) $('seed-demo-btn').classList.toggle('hidden', !canStock);
   if ($('open-danger-zone-btn')) $('open-danger-zone-btn').classList.toggle('hidden', !access.isAdmin);
   if ($('cms-batch-del-btn')) $('cms-batch-del-btn').classList.toggle('hidden', !access.isAdmin);
-  ['clear-products-btn', 'clear-batches-btn', 'clear-sales-btn'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !access.isAdmin); });
+  ['clear-batches-btn', 'clear-sales-btn'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !access.isAdmin); });
   if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
   if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
   if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
@@ -3392,9 +3392,8 @@ function openDangerZone(preset = []) {
     $('danger-zone-modal')?.classList.remove('hidden');
   }
 }
-if ($('open-danger-zone-btn')) $('open-danger-zone-btn').onclick = () => openDangerZone([]);
+if ($('open-danger-zone-btn')) $('open-danger-zone-btn').onclick = () => openDangerZone(['products']);
 [
-  ['clear-products-btn', ['products']],
   ['clear-batches-btn', ['batches', 'inventory_adjustments']],
   ['clear-sales-btn', ['sales']]
 ].forEach(([id, preset]) => { if ($(id)) $(id).onclick = () => openDangerZone(preset); });
@@ -4265,7 +4264,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.31.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.31.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4379,7 +4378,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.31.2: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.31.3: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4441,7 +4440,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.31.2: 低庫存叫貨清單 ----------------
+// ---------------- v1.31.3: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4514,7 +4513,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.31.2: 批次實盤模式 ----------------
+// ---------------- v1.31.3: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4621,7 +4620,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.31.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.31.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

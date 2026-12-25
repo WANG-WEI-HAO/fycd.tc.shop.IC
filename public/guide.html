@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.31.2</span>
+        <span class="ver-pill">v1.31.3</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -582,7 +582,7 @@
           <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>，並可開啟 <strong>「低庫存叫貨單」</strong> 一鍵複製傳 LINE 或匯出 CSV。</li>
           <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）；新增／編輯商品視窗條碼欄亦提供 <strong>「📷 掃碼」</strong> 按鈕與條碼槍 Enter 防誤送出保護。</li>
           <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
-          <li><strong>權限差異與管理員清空防呆</strong>（產品／進貨／銷售頁籤各有「🗑 清除…資料」快捷鈕，清空後欄位表頭保留）：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
+          <li><strong>權限差異與管理員清空防呆</strong>（產品／進貨／銷售頁籤各有一顆「🗑 清除…」按鈕，清空後欄位表頭保留）：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
         </ul>
       </article>
 
@@ -788,7 +788,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.31.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.31.3</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -806,6 +806,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.31.3</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>移除「產品」頁籤重複的清除按鈕</strong>：只保留一顆「🗑 清除資料」（預設勾選商品，可在視窗內改選其他資料）；「進貨」與「銷售」頁籤各保留自己的清除按鈕。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.31.2</span><span class="changelog-date">2026-12-25</span></div>
