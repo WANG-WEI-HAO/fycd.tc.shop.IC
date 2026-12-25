@@ -676,29 +676,29 @@ input, select, textarea { font-family: inherit; user-select: text; }
   height: 8px;
   background: #ffffff;
   border: 1.5px solid var(--bt-blue);
-  z-index: 15;
+  z-index: 26;
   touch-action: none;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
 }
 .bt-handle::after {
   content: '';
   position: absolute;
-  inset: -7px;
+  inset: -8px;
 }
 .bt-handle.nw, .bt-handle.ne, .bt-handle.se, .bt-handle.sw {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #0284c7;
   border-color: #ffffff;
 }
-.bt-handle.nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.bt-handle.nw { left: -5.5px; top: -5.5px; cursor: nwse-resize; }
 .bt-handle.n  { left: calc(50% - 4px); top: -4px; cursor: ns-resize; }
-.bt-handle.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.bt-handle.ne { right: -5.5px; top: -5.5px; cursor: nesw-resize; }
 .bt-handle.e  { right: -4px; top: calc(50% - 4px); cursor: ew-resize; }
-.bt-handle.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.bt-handle.se { right: -5.5px; bottom: -5.5px; cursor: nwse-resize; }
 .bt-handle.s  { left: calc(50% - 4px); bottom: -4px; cursor: ns-resize; }
-.bt-handle.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.bt-handle.sw { left: -5.5px; bottom: -5.5px; cursor: nesw-resize; }
 .bt-handle.w  { left: -4px; top: calc(50% - 4px); cursor: ew-resize; }
 
 /* 右側物件屬性快速面板 (Region 4) */
@@ -1005,13 +1005,15 @@ input, select, textarea { font-family: inherit; user-select: text; }
   .bt-guide-y { height: 18px; margin-top: -9px; }
   .bt-guide-y::before { top: 8px; }
   .bt-handle { width: 14px; height: 14px; border-radius: 3px; }
-  .bt-handle.nw { left: -7px; top: -7px; }
+  .bt-handle::after { inset: -10px; }
+  .bt-handle.nw, .bt-handle.ne, .bt-handle.se, .bt-handle.sw { width: 18px; height: 18px; border-radius: 50%; }
+  .bt-handle.nw { left: -9px; top: -9px; }
   .bt-handle.n  { left: calc(50% - 7px); top: -7px; }
-  .bt-handle.ne { right: -7px; top: -7px; }
+  .bt-handle.ne { right: -9px; top: -9px; }
   .bt-handle.e  { right: -7px; top: calc(50% - 7px); }
-  .bt-handle.se { right: -7px; bottom: -7px; }
+  .bt-handle.se { right: -9px; bottom: -9px; }
   .bt-handle.s  { left: calc(50% - 7px); bottom: -7px; }
-  .bt-handle.sw { left: -7px; bottom: -7px; }
+  .bt-handle.sw { left: -9px; bottom: -9px; }
   .bt-handle.w  { left: -7px; top: calc(50% - 7px); }
   .bt-btn { min-height: 32px; }
   .bt-tool-card { padding: 9px 10px; font-size: 13px; }
@@ -1577,8 +1579,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
 /* 表格左上角專用移動把手（框選多格時不會誤拖整個表格） */
 .bt-tbl-move-grip {
   position: absolute;
-  top: -22px;
-  left: 0;
+  top: -24px;
+  left: 18px;
   z-index: 22;
   background: #0f172a;
   color: #ffffff;
