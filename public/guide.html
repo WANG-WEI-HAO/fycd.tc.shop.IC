@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.25.1</span>
+        <span class="ver-pill">v1.25.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -387,7 +387,7 @@
       <a href="#sec-sales">7. 銷售、應收與沖銷</a>
       <a href="#sec-inventory">8. 盤點與盤損統計</a>
       <a href="#sec-staff">9. 人員與角色權限</a>
-      <a href="#sec-labels">10. 條碼標籤工作台</a>
+      <a href="#sec-labels">10. 條碼與貨架卡工作台</a>
       <a href="#sec-pwa">11. PWA 更新與常見問題</a>
       <a href="#sec-changelog">12. 版本更新紀錄</a>
     </nav>
@@ -403,17 +403,17 @@
         <a href="#sec-sales">銷售</a>
         <a href="#sec-inventory">盤點</a>
         <a href="#sec-staff">權限</a>
-        <a href="#sec-labels">標籤</a>
+        <a href="#sec-labels">貨架卡/標籤</a>
         <a href="#sec-pwa">更新</a>
         <a href="#sec-changelog">紀錄</a>
       </div>
 
       <section class="hero">
         <h1>崇元福利社智慧核 操作手冊</h1>
-        <p>本手冊涵蓋所有前台收銀、跨機台保留單、5 台 POS 高併發交易、進銷存、相容 BarTender <span class="code">.btw</span> 之條碼標籤設計與列印工作台、會計日結與人員權限操作。之後系統每新增功能，本手冊與下方「版本更新紀錄」也會同步更新。</p>
+        <p>本手冊涵蓋前台 POS 收銀（含防誤掃／防連掃相機條碼辨識）、跨機台保留單、5 台 POS 高併發交易、進銷存管理、<strong>直接選取商品印製貨架小卡／大卡</strong>、相容 BarTender <span class="code">.btw</span> 與 Word <span class="code">.docx</span> 之標籤工作台（含進階試算表 <span class="code">/sheets</span> 與進階文件 <span class="code">/docs</span>）、會計日結與人員多角色權限操作。</p>
       </section>
 
-      <input id="guide-search" type="search" class="search-box" placeholder="搜尋說明書關鍵字…（例如：找零、保留、沖銷、條碼、日結、權限）" />
+      <input id="guide-search" type="search" class="search-box" placeholder="搜尋說明書關鍵字…（例如：貨架小卡、大卡、選商品、批次匯入、補印、條碼、日結、權限）" />
 
       <!-- 1. 登入與帳號審核 -->
       <article id="sec-start" class="guide-card" data-keywords="登入 google 審核 權限 核准 帳號 首次 預先指派 白名單 免待審">
@@ -494,6 +494,7 @@
         </div>
         <ul>
           <li><strong>4 種加入方式</strong>：相機掃條碼（預設連續掃描，掃描視窗內可直接看即時購物車與 <span class="code">+ / −</span>）、條碼槍／Enter、關鍵字快搜選單、手動下拉。</li>
+          <li><strong>A4 條碼總表防誤掃與防連掃機制</strong>：相機僅解碼<strong>中央橫條掃描框（<span class="code">qrbox</span>）</strong>內的單一條碼，搭配<strong>連續 2 幀一致性確認</strong>、<strong>多碼記憶冷卻表（防來回重複刷入）</strong>與<strong>3.5 秒移開解鎖</strong>；同商品購買多件時直接點結果列右側 <strong>「再 +1 件」</strong> 即可秒加。</li>
           <li><strong>系統自定義數字鍵盤（⌨）</strong>：點擊「實收現金」或「購買數量」會直接彈出深藍毛玻璃大鍵盤，不跳手機原生鍵盤遮擋畫面；右上角可隨時切回「系統鍵盤」。</li>
           <li><strong>付款方式</strong>：
             <ul>
@@ -570,23 +571,23 @@
       </article>
 
       <!-- 5. 產品與掃碼補綁 -->
-      <article id="sec-products" class="guide-card" data-keywords="產品 商品 條碼 補綁 篩選 分頁 csv 匯入 CY">
+      <article id="sec-products" class="guide-card" data-keywords="產品 商品 條碼 補綁 篩選 分頁 csv excel json 批次匯入 貨架小卡 貨架大卡 資料清空 批次刪除 CY">
         <div class="card-head">
           <span class="step-badge">5</span>
-          <h2>產品與掃碼補綁</h2>
+          <h2>產品管理、批次匯入與一鍵印貨架卡</h2>
           <span class="tag stock">管理員 / 倉管</span>
         </div>
         <ul>
-          <li>內建原始 <strong>389 項商品</strong>（從崇元福利社資料庫匯入），支援關鍵字與分類篩選，採每頁 <strong>50 筆分頁載入更多</strong>。</li>
-          <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>。</li>
-          <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）。</li>
+          <li><strong>彈性批次匯入（<span class="code">.csv / .xlsx / .xls / .json</span>）</strong>：點右上角 <strong>「批次匯入」</strong> 可下載標準範例檔、自動辨識中英文欄位、預覽匯入明細並選擇重複條碼要「覆蓋更新」或「略過」（自動補建供應商），支援關鍵字與分類篩選及每頁 <strong>50 筆分頁載入更多</strong>。</li>
+          <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>，並可開啟 <strong>「低庫存叫貨單」</strong> 一鍵複製傳 LINE 或匯出 CSV。</li>
+          <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）；新增／編輯商品視窗條碼欄亦提供 <strong>「📷 掃碼」</strong> 按鈕與條碼槍 Enter 防誤送出保護。</li>
           <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
-          <li><strong>權限差異</strong>：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；單筆與批次刪除商品僅限管理員（<span class="code">admin</span>）。</li>
+          <li><strong>權限差異與管理員清空防呆</strong>：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
         </ul>
       </article>
 
       <!-- 6. 進貨與加權平均成本 -->
-      <article id="sec-purchase" class="guide-card" data-keywords="進貨 供應商 應付 已付 未付 加權平均 成本 ai 拍照 辨識 市價">
+      <article id="sec-purchase" class="guide-card" data-keywords="進貨 供應商 應付 已付 未付 加權平均 成本 ai 拍照 辨識 新條碼 新增商品">
         <div class="card-head">
           <span class="step-badge">6</span>
           <h2>進貨與移動加權平均成本</h2>
@@ -600,18 +601,19 @@
           </svg>
         </div>
         <ul>
-          <li>支援 <strong>單筆入庫</strong> 與 <strong>整批進貨單</strong>（點 <strong>「+ 清單」</strong> 加入多項商品，再按 <strong>「整批確認入庫」</strong>，原子交易共用一張進貨單號 <span class="code">P-xxx</span>），亦支援相機掃碼與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>）。</li>
+          <li>支援 <strong>單筆入庫</strong> 與 <strong>整批進貨單</strong>（點 <strong>「+ 清單」</strong> 加入多項商品，再按 <strong>「整批確認入庫」</strong>，原子交易共用一張進貨單號 <span class="code">P-xxx</span>），亦支援相機／條碼槍掃碼與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>）。</li>
+          <li><strong>掃到未知新條碼自動建檔</strong>：進貨頁除可直接點 <strong>「+ 新增商品」</strong> 外，無論用條碼槍或點「📷 掃碼進貨」掃到系統尚未建檔的新條碼，都會<strong>自動彈出新增商品視窗並預填該條碼與供應商</strong>，存檔後無縫帶回進貨單。</li>
           <li>進貨時若舊庫存 ≤ 0，則直接採用新進價；同時更新商品主檔的預設供應商。</li>
-          <li><strong>廠商應付帳款</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，管理員日後可在進貨紀錄表一鍵核銷。</li>
+          <li><strong>廠商應付帳款與一鍵套印</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，日後可一鍵核銷；入庫完成可立即點 <strong>「🖨 套印剛入庫標籤」</strong>。</li>
         </ul>
       </article>
 
       <!-- 7. 銷售、應收與沖銷 -->
-      <article id="sec-sales" class="guide-card" data-keywords="銷售 紀錄 記帳 應收 未收 已收 退貨 作廢 沖銷 紅字">
+      <article id="sec-sales" class="guide-card" data-keywords="銷售 紀錄 補印 列印明細 記帳 應收 未收 已收 退貨 作廢 沖銷 紅字">
         <div class="card-head">
           <span class="step-badge">7</span>
-          <h2>銷售、應收核銷與退貨沖銷</h2>
-          <span class="tag admin">僅管理員</span>
+          <h2>銷售、補印明細、應收核銷與退貨沖銷</h2>
+          <span class="tag admin">管理員 / 財務</span>
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 680 104" xmlns="http://www.w3.org/2000/svg">
@@ -634,7 +636,8 @@
         </div>
         <ul>
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
-          <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員可按 <strong>「標記已收款」</strong>。</li>
+          <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
+          <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
           <li><strong>整單沖銷與單品部分退貨</strong>：保留原單不動（符合會計稽核），可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
         </ul>
       </article>
@@ -647,14 +650,14 @@
           <span class="tag stock">管理員 / 倉管</span>
         </div>
         <ul>
-          <li>支援 4 種調整類型：<strong>盤點調整</strong>（填實盤數）、<strong>期初入帳</strong>（填實盤數）、<strong>報廢耗損</strong>（填扣除數）、<strong>內部領用</strong>（填扣除數）。</li>
+          <li>支援 4 種調整類型：<strong>盤點調整</strong>（填實盤數）、<strong>期初入帳</strong>（填實盤數）、<strong>報廢耗損</strong>（填扣除數）、<strong>內部領用</strong>（填扣除數），並提供<strong>多品項批次實盤模式</strong>。</li>
           <li>輸入後會即時預覽調整前／後差異；若調整後為負數或單次異動 ≥ 50 件會跳出二次確認。</li>
           <li>異動會自動紀錄當下成本（<span class="code">unitCost</span>）與金額（<span class="code">amount</span>），並在表格上方統計 <strong>「盤損／報廢／內部領用成本合計」</strong>。</li>
         </ul>
       </article>
 
       <!-- 9. 人員與角色權限 -->
-      <article id="sec-staff" class="guide-card" data-keywords="人員 機台 角色 權限 admin warehouse pos staff 核准 停用">
+      <article id="sec-staff" class="guide-card" data-keywords="人員 機台 鎖定徽章 角色 權限 admin accountant warehouse pos staff 核准 停用">
         <div class="card-head">
           <span class="step-badge">9</span>
           <h2>人員與角色權限矩陣</h2>
@@ -677,85 +680,98 @@
               <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕（可複選收銀）</td><td class="no">✕（可複選收銀）</td><td class="ok">✓</td><td class="ok">✓</td></tr>
               <tr><td>單品改價折扣 / 整單折讓 / 記帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="ok">✓（隱藏進價毛利）</td><td class="no">✕（鎖定原價現轉）</td></tr>
               <tr><td>總覽毛利報表 / 日結關帳</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>產品管理 / 掃碼補綁</td><td class="ok">增改刪</td><td class="ok">唯讀查閱／匯出</td><td class="ok">增改（不可刪）</td><td class="no">僅結帳扣庫</td><td class="no">僅結帳扣庫</td></tr>
+              <tr><td>產品管理 / 勾選印貨架卡</td><td class="ok">增改刪＋印貨架卡</td><td class="ok">唯讀查閱／印貨架卡</td><td class="ok">增改（不可刪）＋印貨架卡</td><td class="no">由 /labels 選商品印</td><td class="no">由 /labels 選商品印</td></tr>
               <tr><td>進貨登錄 / 廠商應付核銷</td><td class="ok">全部（含作廢）</td><td class="ok">唯讀查帳＋應付核銷</td><td class="ok">進貨與供應商增改</td><td class="no">✕</td><td class="no">✕</td></tr>
               <tr><td>銷售紀錄 / 記帳應收核銷 / 退貨</td><td class="ok">全部（含退貨沖銷）</td><td class="ok">查帳匯出＋應收核銷</td><td class="no">✕</td><td class="no">僅結帳（可微調開退貨）</td><td class="no">僅原價結帳</td></tr>
               <tr><td>盤點調整 / 盤損流水帳</td><td class="ok">✓</td><td class="ok">唯讀查閱盤損</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>條碼標籤工作台（<span class="code">/labels</span>）</td><td class="ok">設計雲端範本＋套印＋刪除</td><td class="ok">載入套印</td><td class="ok">設計雲端範本＋套印</td><td class="ok">載入範本套印／重印</td><td class="ok">現場輸入／套印（防誤改範本）</td></tr>
-              <tr><td>帳號審核 / 預先指派 / 機台</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>條碼與貨架卡工作台（<span class="code">/labels</span>）</td><td class="ok">選商品印卡＋設計雲端範本＋刪除</td><td class="ok">選商品印卡＋套印</td><td class="ok">選商品印卡＋設計雲端範本</td><td class="ok">選商品印卡＋套印／重印</td><td class="ok">選商品印卡／套印（防誤改範本）</td></tr>
+              <tr><td>帳號審核 / 預先指派 / 機台切換</td><td class="ok">✓（可自由切換機台）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td></tr>
             </tbody>
           </table>
         </div>
         <ul>
           <li><strong>個人細項微調開關</strong>：管理員除了為人員複選多個角色外，也可針對個別人員點擊開啟 <strong><span class="code">+支援 POS 收銀</span></strong>、<strong><span class="code">+改價／折扣／記帳</span></strong>、<strong><span class="code">+辦理銷售退貨</span></strong>（自動開放銷售頁退貨沖銷並隱藏全店毛利）、<strong><span class="code">+儲存雲端條碼範本</span></strong>。</li>
+          <li><strong>指派機台唯讀防誤切</strong>：非管理員帳號一旦由管理員指派固定機台（如 <span class="code">POS-1</span>），頂部即鎖定顯示為唯讀徽章，防止收銀途中誤切別台機號；管理員則保留機台下拉選單以便跨機查核。</li>
         </ul>
         <div class="warn">所有多角色聯集與細項權限同時在<strong>前端介面</strong>與 <strong>Firestore 後端規則（<span class="code">firestore.rules</span>）</strong>雙重鎖定；管理員點擊角色膠囊切換後即時生效，不需對方重新登入。</div>
       </article>
 
-      <!-- 10. 條碼標籤設計與列印工作台 -->
-      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
+      <!-- 10. 條碼與貨架標籤設計列印工作台 -->
+      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 貨架小卡 貨架大卡 選商品印貨架卡 雙卡同品 表格 合併儲存格 富文字 docx xlsx google docs sheets 試算表 文件 鎖定紙張 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
         <div class="card-head">
           <span class="step-badge">10</span>
-          <h2>條碼標籤設計與列印工作台（相容 BarTender <span class="code">.btw</span>）</h2>
+          <h2>條碼與貨架卡工作台（<span class="code">/labels</span> · 含進階試算表 <span class="code">/sheets</span> 與進階文件 <span class="code">/docs</span>）</h2>
           <span class="tag stock">進銷存 / 列印</span>
         </div>
-        <p>點擊頂部導覽列 <strong>「條碼標籤」</strong>（或直達 <span class="code">/labels</span>）即可開啟 100% 純網頁版 5 區 CAD 標籤設計與套印工作台，頂部整併為<strong>單一俐落工具列</strong>（無重複按鈕，次要工具收納於 <strong>「⚙ 更多 ▾」</strong> 選單），免安裝桌面端代理程式即可直接匯入 <span class="code">.btw</span>、對位微調、連接 Excel 或進貨單套印，亦支援印製 <strong>A4 / A5 / B5 一般文件與放大條碼參照單（直印／橫印）</strong>。</p>
+        <p>點擊頂部導覽列 <strong>「條碼標籤」</strong>（或直達 <span class="code">/labels</span>）即可印製門市所有<strong>貨架價卡（小卡／大卡）</strong>與<strong>條碼貼紙</strong>。系統採用<strong>「日常極簡選商品」＋「進階自由排版」雙軌設計</strong>：一般印貨架卡只要勾選系統既有商品即可一步出紙；遇到特殊欄位或客製版型時，再使用畫布、資料表、進階試算表（<span class="code">/sheets</span>）或進階文件（<span class="code">/docs</span>）。</p>
         <div class="diagram-box">
-          <svg viewBox="0 0 680 124" xmlns="http://www.w3.org/2000/svg">
-            <rect x="8" y="20" width="150" height="84" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-            <text x="83" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#0369a1">1. 開新空白 / 匯入 .btw</text>
-            <text x="83" y="70" text-anchor="middle" font-size="11" fill="#334155">貼紙耗材或 A4 / A5 紙張</text>
-            <text x="83" y="88" text-anchor="middle" font-size="11" fill="#334155">直印 / 橫印與一鍵放大</text>
+          <svg viewBox="0 0 680 182" xmlns="http://www.w3.org/2000/svg">
+            <!-- 軌道 A：日常最簡流程 -->
+            <rect x="8" y="10" width="664" height="74" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8"/>
+            <text x="22" y="29" font-size="11.5" font-weight="800" fill="#15803d">★ 日常最簡流程（免開試算表・10 秒印出）</text>
+            <rect x="22" y="37" width="192" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
+            <text x="118" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">1. 點「🏷 選商品印貨架卡」</text>
+            <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於產品管理直接勾選商品</text>
+            <line x1="214" y1="56" x2="238" y2="56" stroke="#16a34a" stroke-width="2"/>
+            <polygon points="238,56 231,51 231,61" fill="#16a34a"/>
+            <rect x="240" y="37" width="206" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
+            <text x="343" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">2. 選「貨架小卡 / 貨架大卡」</text>
+            <text x="343" y="68" text-anchor="middle" font-size="10.5" fill="#475569">130.7×27.8 / 130.7×40.75 · 自動拆規格</text>
+            <line x1="446" y1="56" x2="470" y2="56" stroke="#16a34a" stroke-width="2"/>
+            <polygon points="470,56 463,51 463,61" fill="#16a34a"/>
+            <rect x="472" y="37" width="186" height="38" rx="8" fill="#16a34a"/>
+            <text x="565" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3. 直接列印 / 下載 .docx</text>
+            <text x="565" y="68" text-anchor="middle" font-size="10.5" fill="#dcfce7">預設雙卡同品・A4 整頁排好</text>
 
-            <line x1="158" y1="62" x2="180" y2="62" stroke="#64748b" stroke-width="2"/>
-            <polygon points="180,62 173,57 173,67" fill="#64748b"/>
-
-            <rect x="182" y="20" width="154" height="84" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-            <text x="259" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">2. 對位並存入雲端</text>
-            <text x="259" y="70" text-anchor="middle" font-size="11" fill="#334155">半透明原版底圖校準座標</text>
-            <text x="259" y="88" text-anchor="middle" font-size="11" fill="#334155">按 Ctrl+S 逐步建立範本庫</text>
-
-            <line x1="336" y1="62" x2="358" y2="62" stroke="#64748b" stroke-width="2"/>
-            <polygon points="358,62 351,57 351,67" fill="#64748b"/>
-
-            <rect x="360" y="20" width="150" height="84" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-            <text x="435" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">3. 綁定套印資料</text>
-            <text x="435" y="70" text-anchor="middle" font-size="11" fill="#334155">進貨單「套印」一鍵帶入</text>
-            <text x="435" y="88" text-anchor="middle" font-size="11" fill="#334155">或匯入 .xlsx / 商品庫</text>
-
-            <line x1="510" y1="62" x2="532" y2="62" stroke="#64748b" stroke-width="2"/>
-            <polygon points="532,62 525,57 525,67" fill="#64748b"/>
-
-            <rect x="534" y="20" width="138" height="84" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
-            <text x="603" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#5b21b6">4. 標籤機 / A4 列印</text>
-            <text x="603" y="70" text-anchor="middle" font-size="11" fill="#334155">預設 TSC TTP-345 相容多牌</text>
-            <text x="603" y="88" text-anchor="middle" font-size="11" fill="#334155">Wi-Fi / WebUSB / 一般印表機</text>
+            <!-- 軌道 B：進階客製流程 -->
+            <rect x="8" y="96" width="664" height="76" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
+            <text x="22" y="115" font-size="11.5" font-weight="700" fill="#334155">⚙ 特殊版型／自訂欄位進階流程（需要特殊排版時才用）</text>
+            <rect x="22" y="123" width="192" height="38" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+            <text x="118" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369a1">匯入 .btw / .docx 或開新檔</text>
+            <text x="118" y="154" text-anchor="middle" font-size="10" fill="#334155">貼紙耗材 / A4·A5 / 鎖定紙張防跑版</text>
+            <line x1="214" y1="142" x2="238" y2="142" stroke="#64748b" stroke-width="2"/>
+            <polygon points="238,142 231,137 231,147" fill="#64748b"/>
+            <rect x="240" y="123" width="206" height="38" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
+            <text x="343" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">類 Word 表格 / 進階試算表</text>
+            <text x="343" y="154" text-anchor="middle" font-size="10" fill="#334155">框選合併儲存格・/sheets・/docs</text>
+            <line x1="446" y1="142" x2="470" y2="142" stroke="#64748b" stroke-width="2"/>
+            <polygon points="470,142 463,137 463,147" fill="#64748b"/>
+            <rect x="472" y="123" width="186" height="38" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+            <text x="565" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#5b21b6">存雲端範本＋四通道出紙</text>
+            <text x="565" y="154" text-anchor="middle" font-size="10" fill="#334155">WebUSB / 店內主機 / Wi-Fi / Google雲端</text>
           </svg>
         </div>
         <ul>
-          <li><strong>單一精簡工具列、開新空白頁（<span class="code">Alt+N</span>）、一鍵清空畫布與 <span class="code">.btw</span> 匯入</strong>：頂部整併為單排工具列（檔案、復原、版面／A4、直橫印、等比放大、資料與列印一目了然；「歷史重印紀錄、連接 USB 標籤機、店內列印主機、匯出 JSON」收納於右側 <strong>「⚙ 更多 ▾」</strong>）。點擊 <strong>「📄 開新空白」</strong>（<span class="code">Alt+N</span>）即可建立<strong>純空白頁面</strong>（亦可選帶入基礎 4 欄範例）；點擊 <strong>「🧹 清空」</strong> 則可在保留目前紙張規格下，一鍵清空畫布上所有文字、條碼與底圖（支援 <span class="code">Ctrl+Z</span> / <span class="code">↩</span> 復原）。亦可將 <span class="code">.btw</span> 檔拖曳進畫面（<span class="code">Ctrl+O</span>）解包擷取紙張規格、欄位與<strong>原版預覽底圖</strong>，按 <strong><span class="code">Ctrl+S</span> 儲存雲端範本</strong>。</li>
-          <li><strong>一般 A4 / A5 / B5 文件、貨架插卡自動排版與放大條碼參照單（直印／橫印＋框線與色彩樣式）</strong>：
+          <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」（最推薦日常流程）</strong>：
             <ul>
-              <li><strong>工具列直接切換紙張尺寸</strong>：工具列最醒目處提供 <strong>紙張下拉選單</strong>（<span class="code">貼紙 99×15 / 100×80</span>、<span class="code">A4 直印 / 橫印</span>、<span class="code">A5 直印 / 橫印</span>、<span class="code">B5 橫印</span>、<span class="code">A4 10格 / 21格</span>、<span class="code">A5 8格</span> 及 <span class="code">自訂／貨架卡排版…</span>），一眼即可切換，不須再進深層彈窗尋找。</li>
-              <li><strong>貨架標籤／插卡一鍵自動排滿</strong>：點選 <strong>「📐 設定」</strong>（或下拉選單最後一項）打開 <strong>「③ 貨架標籤／插卡一鍵自動排滿」</strong>，選擇底紙（<span class="code">A4 / A5 直印或橫印</span>）並輸入單格卡槽寬高（如 <span class="code">90×38 mm</span>）與裁切間距，點擊 <strong>「✨ 自動排滿」</strong> 即自動計算最大欄列數與置中邊距，並可勾選自動加上<strong>虛線裁切外框</strong>，印出即可裁切插入透明標價軌。</li>
-              <li><strong>一鍵直印／橫印與等比放大條碼</strong>：工具列提供 <strong>「🔄 直/橫印」</strong>（一鍵對調紙張長寬）與 <strong>「🔍 等比放大」</strong>（自動放大條碼窄條寬度、高度與文字字級鋪滿 A5 / A4 單格，亦支援直接拖曳條碼控制點縮放）。</li>
-              <li><strong>完整框線、線條與彩印色彩屬性面板</strong>：點選 <strong>「▭ 矩形外框」</strong> 或 <strong>「─ 線條」</strong> 即可於右側屬性面板精調<strong>粗細（<span class="code">0.1–10 mm</span> 與常用快選鈕）</strong>、<strong>線條樣式（實線／虛線裁切線／點線／雙線）</strong>、<strong>框線顏色（黑／灰／紅／藍／橘與自由色票）</strong>、<strong>圓角半徑</strong>、<strong>底色填滿</strong>及一鍵切換<strong>橫線／直線</strong>；文字物件亦支援選配<strong>文字色彩、背景色與外框粗細</strong>，方便印製促銷貨架牌。</li>
+              <li><strong>直覺尺寸命名（不列年份）</strong>：內建 <strong>「貨架小卡（<span class="code">130.7×27.8 mm</span> · A4 橫印 12 張）」</strong> 與 <strong>「貨架大卡（<span class="code">130.7×40.75 mm</span> · A4 橫印 8 張）」</strong>，預設開啟<strong>「雙卡同品」</strong>（每項商品左右並排各印 2 張），亦可選擇含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span>）」</strong>。</li>
+              <li><strong>兩處一鍵入口</strong>：① 於「進銷存管理 → 產品管理」勾選商品後直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，搜尋／篩選分類勾選系統商品（自動從品名尾端括號如 <span class="code">（520g）</span> 拆出重量規格，並可直接於列上微調品名、規格、單位、素別與組數），按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
             </ul>
           </li>
-          <li><strong>尺規點兩下與 <span class="code">Ctrl</span>+滑鼠／手指拖曳參考線（支援手機與平板 RWD 全畫面工作檯）</strong>：上方與左側毫米尺規以單張標籤左上角 <span class="code">(0, 0)</span> 為精準原點並即時追蹤游標紅線；在電腦與手機／平板上皆可於尺規<strong>點兩下</strong>，或直接用<strong>手指從尺規拖曳</strong>（電腦亦可在畫布按住 <span class="code">Ctrl</span>+滑鼠拖曳）拉出橫跨整個中央工作區的垂直／水平參考線（支援拖曳微調、畫布物件邊緣與中心磁吸對齊、隨雲端範本保存且列印不印出；連點兩下參考線或拖回尺規即可移除）。<strong>手機與平板版採用全畫面 App Shell 架構</strong>：預設啟用<strong>「適應畫面」智慧縮放</strong>（支援 <span class="code">18%–600%</span> 縮放，無論 <span class="code">1×3</span> 貼紙或 <span class="code">A4 / A5</span> 整頁參照單皆完整一覽無遺），左側「<span class="code">🧰 元件/欄位</span>」與右側「<span class="code">⚙ 屬性</span>」改為<strong>滑出式側邊抽屜（平板）／底部抽屜（手機）</strong>，點選畫布物件時底部即時浮出<strong>懸浮操作膠囊（調整屬性 · 完整設定 · 刪除）</strong>。</li>
-          <li><strong>像素級條碼與壓縮字寬還原</strong>：支援 <strong>Code 128（Auto / A / B / C 最佳子集切換）</strong>、EAN-13/8、UPC-A、Code 39、ITF-14、QR Code 與 Data Matrix；文字物件支援<strong>字寬比例（如 <span class="code">69.2%</span> 窄體效期、最大 <span class="code">300pt</span> 海報字級）</strong>與<strong>多子字串串接（Multi-SubStrings：前綴 + 資料庫欄位 + 後綴 / 流水號 / 時鐘效期偏移）</strong>；人眼可讀碼支援「置中」與<strong>「隨條碼寬度左右分散對齊」</strong>。</li>
-          <li><strong>最簡選商品印貨架卡（貨架小卡／貨架大卡）與進階資料來源切換</strong>：
+          <li><strong>類 Word 表格編輯器、單格合併列印（Mail Merge）與紙張鎖定保護</strong>：
             <ul>
-              <li><strong>直接選取系統商品印貨架卡（免填試算表）</strong>：於「進銷存管理 → 產品管理」直接勾選多筆商品，點擊上方批次列 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong> 或 <strong>「🏷 印貨架大卡 (130.7×40.75)」</strong>；或直接在 <span class="code">/labels</span> 點擊工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，勾選系統既有商品（自動從品名括號拆出規格／重量，並可直接在列上微調品名、規格、單位、素別與組數，支援雙卡同品），一鍵 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong>。</li>
-              <li><strong>進銷存進貨一鍵拋轉</strong>：於「進貨管理」完成入庫後點 <strong>「🖨 套印剛入庫標籤」</strong>，或在進貨紀錄表點 <strong>「套印」</strong>，自動帶入該單所有商品與入庫數量。</li>
-              <li><strong>特殊版型／自訂欄位進階模式（資料表 / 進階試算表 <span class="code">/sheets</span> / 進階文件 <span class="code">/docs</span>）</strong>：唯有遇到系統未建檔商品、特殊欄位公式或客製文件排版時，才需開啟底部 <strong>「📊 資料表」</strong>、頂部 <strong>「進階試算表」</strong> 或上傳 <span class="code">.xlsx / .docx</span> 自由設定。</li>
+              <li><strong>框選合併／分割儲存格與局部富文字混排（Runs）</strong>：在表格儲存格內拖曳（或 <span class="code">Shift+點選</span>）即可框選多格按 <strong>「⊞ 合併選取」</strong>，手機長按或滑鼠右鍵可叫出<strong>儲存格快捷選單</strong>；點擊 <strong>「✎ 富文字 / 框線」</strong> 可在同一格內混排不同字級（如 <span class="code">48pt / 72pt</span> 售價數字＋<span class="code">20pt</span>「元」）並設定個別四邊框線；要移動整張表格請拖曳左上角 <strong>「⠿ 移動表格」</strong> 把手。</li>
+              <li><strong>空值斜線自動收合、整版置中與裁切線</strong>：支援 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}/{{unit}}/{{veget}}</span>、<span class="code">{{price}}</span>（及 <span class="code">«品名»</span> 語法），當欄位為空時自動省略多餘斜線（如 <span class="code">300g//全素</span> → <span class="code">300g/全素</span>）；列印設定支援 <strong>「整版水平置中」</strong> 與 <strong>「裁切線：無框線／灰虛線／實線外框」</strong>。</li>
+              <li><strong>「🔒 鎖定紙張」與「🔒 鎖定字級」</strong>：預設鎖定紙張外框尺寸避免誤拖邊緣跑版（需手動拉紙張時再點「🔒 鎖定紙張」解鎖）；拖拉表格或文字四角斜向控制點時，亦可切換「鎖定字級」或「等比縮放字級」。</li>
             </ul>
           </li>
-          <li><strong>多廠牌條碼機支援（預設 <span class="code">TSC TTP-345</span>）與四通道 Wi-Fi／一般印表機列印（<span class="code">Ctrl+P</span>）</strong>：
+          <li><strong>進階試算表（<span class="code">/sheets</span>）、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
             <ul>
-              <li><strong>預設 <span class="code">TSC TTP-345</span> 並相容多廠牌與一般辦公室印表機</strong>：新範本與列印面板預設為 <strong><span class="code">TSC TTP-345</span>（<span class="code">300 dpi · TSPL2 · 間隙標籤紙 Gap</span>）</strong>，並內建 <strong>TSC</strong>、<strong>Zebra 斑馬（<span class="code">ZPL II</span>）</strong>、<strong>Godex 科誠</strong>、<strong>Argox 立象</strong>、<strong>Xprinter／Gprinter／HPRT（<span class="code">203 dpi · TSPL2</span>）</strong>、<strong>ESC/POS 熱感機</strong>及 <strong>一般雷射／噴墨／Wi-Fi／AirPrint 印表機</strong>快速選單。</li>
-              <li><strong><span class="code">1×3</span> 三排貼與 <span class="code">A4 / A5</span> 多列多欄省紙拼版</strong>：支援一排三模（如 <span class="code">99×15 mm</span>）與 A4/A5 多格參照表指定<strong>「起始列印位置：第 N 格」</strong>（續印已撕除貼紙或半張標籤紙不浪費）與一鍵「湊 3 倍數」。</li>
-              <li><strong>四大列印通道（全面支援有線、Wi-Fi 無線與 PDF 輸出）</strong>：① <strong>「🖨 驅動 / Wi-Fi 列印」</strong>（透過瀏覽器 <span class="code">@page</span> 直接呼叫一般 A4/A5 印表機、另存 PDF、手機 AirPrint、Android Mopria 或區域網路共用印表機）；② <strong>「⚡ WebUSB 直印」</strong>（Chrome／Edge／Android OTG 直連多廠牌條碼機，自動輸出原生 <span class="code">TSPL2</span>、<span class="code">ZPL II</span> 或 <span class="code">ESC/POS</span> 1-bit 點陣指令）；③ <strong>「📡 店內列印主機」無線中繼</strong>（於接有條碼機的櫃台電腦點開「<span class="code">⚙ 更多 ▾ → 📡 店內列印主機</span>」，店內手機／平板即可雲端無線驅動櫃台條碼機秒印）；④ <strong>「🌐 Wi-Fi IP 直傳」與指令檔下載</strong>。列印完成自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單 <span class="code">已印標籤</span> 狀態。</li>
+              <li><strong>何時使用</strong>：唯有遇到系統未建檔商品、複雜公式、多工作表或特殊公告通知單排版時，才需開啟底部 <strong>「📊 自訂欄位資料表」</strong>（支援 Excel <span class="code">Ctrl+V</span> 整塊貼上）、頂部 <strong>「進階試算表（<span class="code">/sheets</span>）」</strong> 或 <strong>「進階文件（<span class="code">/docs</span>）」</strong>（100% 本機自託管 Univer 引擎，零外部 CDN 依賴，編輯後一鍵拋轉回 <span class="code">/labels</span> 套印）。</li>
+              <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
+              <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
+            </ul>
+          </li>
+          <li><strong>單一精簡工具列、<span class="code">.btw / .docx</span> 匯入、A4/A5 放大參照單與毫米尺規參考線</strong>：
+            <ul>
+              <li>點擊 <strong>「📄 開新空白」</strong>（<span class="code">Alt+N</span>）或 <strong>「🧹 清空」</strong> 快速起稿；支援拖曳匯入原版 BarTender <span class="code">.btw</span>（含原版半透明預覽底圖對位與雲端 6 大標準貼紙套板）或 Word <span class="code">.docx</span> 價卡表格。</li>
+              <li>工具列內建 <strong>紙張下拉選單</strong>（貨架小卡／大卡、貼紙 <span class="code">99×15 / 70×50 / 100×80</span>、A4 / A5 / B5 直橫印與多格參照表）、<strong>「🔄 直/橫印」</strong>、<strong>「🔍 等比放大」</strong> 與 <strong>「貨架插卡自動排滿計算器」</strong>；上方與左側毫米尺規支援點兩下或拖曳拉出磁吸參考線，搭配 9 宮格錨點與 <span class="code">Shift+點選</span> 多物件對齊列。</li>
+            </ul>
+          </li>
+          <li><strong>像素級條碼、多廠牌條碼機（預設 <span class="code">TSC TTP-345</span>）與四大列印通道（<span class="code">Ctrl+P</span>）</strong>：
+            <ul>
+              <li>支援 <strong>Code 128（Auto / A / B / C）</strong>、EAN-13/8、UPC-A、Code 39、ITF-14、QR Code、Data Matrix 與壓縮字寬比例（如 <span class="code">69.2%</span> 窄體效期），並即時換算條碼窄條 <span class="code">X (dots)</span> 之 <span class="code">mm / mil</span> 超寬警示；支援同紙張跨分類動態切換子範本混批連排與指定<strong>「起始第 N 格」</strong>續印省紙。</li>
+              <li>預設 <strong><span class="code">TSC TTP-345</span>（<span class="code">300 dpi · TSPL2</span>）</strong> 並相容 Zebra（<span class="code">ZPL II</span>）、Godex、Argox、Xprinter／Gprinter／HPRT（<span class="code">203 dpi</span>）、ESC/POS 與一般印表機；提供 <strong>① 🖨 驅動 / Wi-Fi / AirPrint / PDF 列印</strong>、<strong>② ⚡ WebUSB 直印</strong>、<strong>③ 📡 店內列印主機無線中繼</strong>、<strong>④ 🌐 Wi-Fi IP 直傳與指令檔下載</strong>，列印紀錄自動寫入<strong>重印主控台（Reprint Console）</strong>並回寫進貨單狀態。</li>
             </ul>
           </li>
         </ul>
@@ -769,7 +785,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -787,6 +803,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.25.2</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>全面翻新內建圖文操作說明書（<span class="code">/guide.html</span>）各章節與雙軌流程圖</strong>：於第 10 節繪製全新<strong>「日常最簡選商品印貨架小卡／大卡」＋「進階客製排版」雙軌 SVG 流程圖</strong>，並將近期所有新功能（POS 中央 <span class="code">qrbox</span> 防誤掃與多碼冷卻防連掃、產品彈性批次匯入與管理員資料清空、進貨掃未知條碼自動建檔、銷售明細補印、非管理員固定機台徽章、類 Word 表格框選合併與富文字、鎖定紙張、原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳、<span class="code">/sheets</span> 與 <span class="code">/docs</span> 手機瀏覽鎖鍵盤手勢）完整同步至第 2、5、6、7、9、10、11 主章節與關鍵字索引。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.25.1</span><span class="changelog-date">2026-12-25</span></div>
