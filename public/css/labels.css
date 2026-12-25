@@ -294,6 +294,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   position: relative;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 300px;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
 }
 
 /* 左側工具箱與資料來源窗格 (Region 2) */
@@ -304,6 +306,9 @@ input, select, textarea { font-family: inherit; user-select: text; }
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .bt-pane-sec {
   border-bottom: 1px solid #e2e8f0;
@@ -1883,6 +1888,47 @@ input, select, textarea { font-family: inherit; user-select: text; }
   font-size: 11.5px;
   font-weight: 800;
   color: #334155;
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  flex-shrink: 0;
+}
+.bt-left-pane > *,
+.bt-right-pane > * {
+  flex-shrink: 0;
+}
+.bt-left-pane,
+.bt-right-pane,
+.bt-tree-list {
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e2e8f0;
+}
+.bt-left-pane::-webkit-scrollbar,
+.bt-right-pane::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.bt-tree-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.bt-left-pane::-webkit-scrollbar-track,
+.bt-right-pane::-webkit-scrollbar-track,
+.bt-tree-list::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-radius: 99px;
+}
+.bt-left-pane::-webkit-scrollbar-thumb,
+.bt-right-pane::-webkit-scrollbar-thumb,
+.bt-tree-list::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 99px;
+  border: 1px solid #e2e8f0;
+}
+.bt-left-pane::-webkit-scrollbar-thumb:hover,
+.bt-right-pane::-webkit-scrollbar-thumb:hover,
+.bt-tree-list::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
 }
 .bt-icon-collapse-btn {
   display: inline-flex;
@@ -1976,17 +2022,21 @@ input, select, textarea { font-family: inherit; user-select: text; }
 /* 右側「屬性與樣式」折疊分組卡片與整齊雙欄操作網格 */
 .bt-right-pane {
   background: #f1f5f9;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-bottom: 18px;
 }
 .bt-insp-card {
   margin: 8px 8px 0;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
-  overflow: hidden;
+  overflow: visible;
+  flex-shrink: 0;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .bt-insp-card:last-child {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .bt-insp-card > summary {
   list-style: none;
@@ -2002,6 +2052,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  border-radius: 9px;
   border-bottom: 1px solid transparent;
   transition: background .15s;
 }
@@ -2013,6 +2064,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
   color: #0369a1;
 }
 .bt-insp-card[open] > summary {
+  border-radius: 9px 9px 0 0;
   border-bottom-color: #e2e8f0;
   background: #f8fafc;
 }
@@ -2116,7 +2168,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
 /* 左側「元件與欄位」工作區卡片化重整 */
 .bt-left-pane {
   background: #f1f5f9;
-  padding-bottom: 14px;
+  padding-bottom: 22px;
 }
 .bt-left-quick-card {
   margin: 8px 8px 0;
@@ -2254,11 +2306,10 @@ input, select, textarea { font-family: inherit; user-select: text; }
   margin-bottom: 6px;
   line-height: 1.35;
 }
-.bt-fields-list {
-  max-height: 245px;
-}
-.bt-layers-list {
-  max-height: 190px;
+.bt-left-pane .bt-fields-list,
+.bt-left-pane .bt-layers-list {
+  max-height: none;
+  overflow-y: visible;
 }
 .bt-field-pill {
   padding: 5px 7px !important;
