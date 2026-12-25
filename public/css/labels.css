@@ -2113,4 +2113,208 @@ input, select, textarea { font-family: inherit; user-select: text; }
   border-color: #059669;
 }
 
-
+/* 左側「元件與欄位」工作區卡片化重整 */
+.bt-left-pane {
+  background: #f1f5f9;
+  padding-bottom: 14px;
+}
+.bt-left-quick-card {
+  margin: 8px 8px 0;
+  padding: 9px;
+  background: linear-gradient(145deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1px solid #a7f3d0;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-left-shelf-cta {
+  width: 100%;
+  height: 31px;
+  background: #059669 !important;
+  border-color: #047857 !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  font-size: 12px;
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.18);
+}
+.bt-left-shelf-cta:hover {
+  background: #047857 !important;
+}
+.bt-left-quick-sub {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.bt-left-quick-sub .bt-btn {
+  width: 100%;
+  height: 27px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 4px;
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.bt-left-quick-sub .bt-btn:hover {
+  background: #f8fafc;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+.bt-left-pane .bt-toolbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.bt-left-pane .bt-tool-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+  transition: all .14s;
+}
+.bt-left-pane .bt-tool-card:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+  transform: translateY(-1px);
+}
+.bt-tool-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0f172a;
+  flex-shrink: 0;
+}
+.bt-left-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 10px;
+  font-weight: 800;
+}
+.bt-left-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 6px;
+}
+.bt-left-source-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+}
+.bt-left-source-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0369a1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 145px;
+}
+.bt-left-search {
+  width: 100%;
+  height: 27px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  padding: 0 8px;
+  margin-bottom: 5px;
+  background: #ffffff;
+}
+.bt-left-hint {
+  font-size: 10.5px;
+  color: #64748b;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+.bt-fields-list {
+  max-height: 245px;
+}
+.bt-layers-list {
+  max-height: 190px;
+}
+.bt-field-pill {
+  padding: 5px 7px !important;
+  border-radius: 7px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #f8fafc;
+  margin-bottom: 4px !important;
+  gap: 6px;
+}
+.bt-field-pill:hover {
+  background: #f0f9ff !important;
+  border-color: #7dd3fc !important;
+}
+.bt-field-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #0f172a;
+  font-size: 12px;
+}
+.bt-field-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0284c7;
+  flex-shrink: 0;
+}
+.bt-field-pill-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.bt-field-pill-sample {
+  color: #64748b;
+  font-size: 10.5px;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bt-field-add-btn {
+  height: 21px !important;
+  min-width: 22px;
+  padding: 0 5px !important;
+  font-size: 11px !important;
+  font-weight: 800;
+  border-radius: 5px !important;
+  color: #0369a1 !important;
+  border-color: #bae6fd !important;
+  background: #ffffff !important;
+}
+.bt-field-add-btn:hover {
+  background: #0284c7 !important;
+  color: #ffffff !important;
+  border-color: #0284c7 !important;
+}

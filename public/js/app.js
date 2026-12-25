@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.28.7';
+} from './config.js?v=1.29.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.28.7';
+} from './receipt.js?v=1.29.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.28.7';
+} from './firebase.js?v=1.29.0';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.28.7';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.28.7';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.28.7';
+} from './utils.js?v=1.29.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.29.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.29.0';
 
 let initialRoutePending = parseRoute();
 
@@ -1661,15 +1661,13 @@ function renderAdmin() {
       const items = group.map(x => {
         const prod = productById.get(x.productId);
         const q = Math.max(1, Number(x.qty || 1));
-        return {
-          name: x.productName || prod?.name || '',
-          barcode: prod?.barcode || '',
-          price: prod?.price ?? '',
-          validDate: extractValidDateFromNote(x.note),
-          category: prod?.category || '',
-          qty: q,
-          print: q
-        };
+        const baseItem = buildLabelPayloadItemFromProduct(
+          prod || { id: x.productId, name: x.productName || '', supplier: x.supplier || '' },
+          { isShelfCard: false, defaultCopies: q }
+        );
+        const batchExp = extractValidDateFromNote(x.note);
+        if (batchExp) baseItem.validDate = batchExp;
+        return baseItem;
       });
       openLabelStudioWithPayload({
         title: `進貨單套印 ${target.receiptNo || target.productName}`,
@@ -2160,12 +2158,65 @@ function updateAdjPreview() {
   $('adj-preview').textContent = `試算預覽：${before} → ${after}（差異 ${delta >= 0 ? '+' : ''}${delta}）`;
 }
 
+const PRODUCT_LABEL_EXT_KEY = 'fycd_product_label_meta_v1';
+const PRODUCTS_SYNC_CHANNEL = 'fycd_products_sync_v1';
+
+function loadErpProductLabelMetaMap() {
+  try {
+    const raw = localStorage.getItem(PRODUCT_LABEL_EXT_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getErpProductExtMeta(p, mapOpt) {
+  if (!p) return {};
+  const map = mapOpt || loadErpProductLabelMetaMap();
+  return (p.id && map[`id:${p.id}`])
+    || (p.barcode && map[`bc:${String(p.barcode).trim()}`])
+    || (p.name && map[`nm:${String(p.name).trim()}`])
+    || {};
+}
+
+function saveErpProductExtMeta(docId, barcode, name, extObj) {
+  try {
+    const map = loadErpProductLabelMetaMap();
+    const clean = {
+      weight: String(extObj.weight || '').trim(),
+      unit: String(extObj.unit || '').trim(),
+      veget: String(extObj.veget || '全素').trim() || '全素',
+      validDate: String(extObj.validDate || '').trim(),
+      note: String(extObj.note || '').trim(),
+      company: String(extObj.company || '').trim(),
+      print: Math.max(1, Number(extObj.print) || 1),
+      updatedAt: new Date().toISOString()
+    };
+    if (docId) map[`id:${docId}`] = clean;
+    if (barcode) map[`bc:${String(barcode).trim()}`] = clean;
+    if (name) map[`nm:${String(name).trim()}`] = clean;
+    localStorage.setItem(PRODUCT_LABEL_EXT_KEY, JSON.stringify(map));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+      bc.postMessage({ source: 'erp', ts: Date.now() });
+      bc.close();
+    }
+  } catch {}
+}
+
 let productModalFromPurchase = false;
 function openProductModal(id = null, opts = null) {
   productModalFromPurchase = Boolean(!id && opts?.fromPurchase);
   if (id) {
     const p = productById.get(id);
     if (!p) return;
+    const ext = getErpProductExtMeta(p);
+    let fallbackWeight = ext.weight || '';
+    if (!fallbackWeight && p.name) {
+      const m = String(p.name).match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+      if (m) fallbackWeight = m[1].trim();
+    }
     $('modal-title').textContent = '編輯商品';
     $('edit-id').value = p.id;
     $('edit-barcode').value = p.barcode;
@@ -2176,6 +2227,11 @@ function openProductModal(id = null, opts = null) {
     $('edit-price').value = p.price;
     $('edit-stock').value = p.stock;
     $('edit-lowstock').value = p.lowStock ?? 5;
+    if ($('edit-weight')) $('edit-weight').value = fallbackWeight;
+    if ($('edit-unit')) $('edit-unit').value = ext.unit || '';
+    if ($('edit-veget')) $('edit-veget').value = ext.veget || '全素';
+    if ($('edit-validdate')) $('edit-validdate').value = ext.validDate || '';
+    if ($('edit-labelnote')) $('edit-labelnote').value = ext.note || '';
   } else {
     $('modal-title').textContent = productModalFromPurchase ? '新增商品並帶入進貨' : '新增商品';
     $('product-form').reset();
@@ -2185,6 +2241,11 @@ function openProductModal(id = null, opts = null) {
     if (opts?.supplier) $('edit-supplier').value = opts.supplier;
     $('edit-stock').value = productModalFromPurchase ? 0 : ($('edit-stock').value || 0);
     $('edit-lowstock').value = 5;
+    if ($('edit-weight')) $('edit-weight').value = '';
+    if ($('edit-unit')) $('edit-unit').value = '包';
+    if ($('edit-veget')) $('edit-veget').value = '全素';
+    if ($('edit-validdate')) $('edit-validdate').value = '';
+    if ($('edit-labelnote')) $('edit-labelnote').value = '';
   }
   $('product-modal').classList.remove('hidden');
 }
@@ -3191,18 +3252,20 @@ if ($('import-builtin-seed-btn')) {
 }
 
 function buildLabelPayloadItemFromProduct(p, { isShelfCard = false, defaultCopies = 1 } = {}) {
+  const ext = getErpProductExtMeta(p);
   const rawName = String(p.name || '').trim();
   let cleanName = rawName;
-  let weight = String(p.weight || p.spec || '').trim();
-  if (!weight) {
-    const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
-    if (m) {
-      weight = m[1].trim();
-      cleanName = rawName.slice(0, m.index).trim() || rawName;
-    }
+  let weight = String(ext.weight || p.weight || p.spec || '').trim();
+  const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+  if (m) {
+    if (!weight) weight = m[1].trim();
+    cleanName = rawName.slice(0, m.index).trim() || rawName;
   }
   const sup = String(p.supplier || '').trim();
-  const company = (sup && sup !== '福利社' && sup !== '未指定') ? sup : '';
+  const company = ext.company
+    ? String(ext.company).trim()
+    : ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '');
+  const copies = Number(ext.print) > 0 && defaultCopies === 1 ? Number(ext.print) : defaultCopies;
   return {
     id: p.id,
     name: isShelfCard ? cleanName : rawName,
@@ -3210,13 +3273,15 @@ function buildLabelPayloadItemFromProduct(p, { isShelfCard = false, defaultCopie
     company,
     supplier: sup,
     barcode: p.barcode || '',
-    price: p.price,
+    price: p.price ?? '',
     weight,
-    unit: p.unit || '',
-    veget: p.veget || '全素',
+    unit: ext.unit || p.unit || '',
+    veget: ext.veget || p.veget || '全素',
+    validDate: ext.validDate || '',
+    note: ext.note || '',
     category: p.category || '',
-    qty: defaultCopies,
-    print: defaultCopies
+    qty: copies,
+    print: copies
   };
 }
 
@@ -3375,11 +3440,20 @@ $('product-form').onsubmit = async e => {
     updatedAt: new Date().toISOString(),
     updatedBy: currentUser.uid
   };
+  const extPayload = {
+    weight: $('edit-weight')?.value?.trim() || '',
+    unit: $('edit-unit')?.value?.trim() || '',
+    veget: $('edit-veget')?.value || '全素',
+    validDate: $('edit-validdate')?.value?.trim() || '',
+    note: $('edit-labelnote')?.value?.trim() || ''
+  };
   try {
+    let savedId = id;
     if (id) {
       await updateDoc(doc(db, 'products', id), payload);
     } else {
       const ref = await addDoc(collection(db, 'products'), payload);
+      savedId = ref.id;
       if (productModalFromPurchase) {
         productModalFromPurchase = false;
         const bp = $('batch-product');
@@ -3397,6 +3471,7 @@ $('product-form').onsubmit = async e => {
         setTimeout(() => $('batch-qty')?.focus(), 80);
       }
     }
+    saveErpProductExtMeta(savedId, payload.barcode, payload.name, extPayload);
     $('product-modal').classList.add('hidden');
   } catch (err) { showToast('error', '儲存失敗：' + (err.message || err)); }
 };
@@ -4160,7 +4235,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.28.7: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.29.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4274,7 +4349,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.28.7: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.29.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4336,7 +4411,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.28.7: 低庫存叫貨清單 ----------------
+// ---------------- v1.29.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4409,7 +4484,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.28.7: 批次實盤模式 ----------------
+// ---------------- v1.29.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4516,7 +4591,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.28.7: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.29.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

@@ -1,21 +1,37 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
-// 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.28.7';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.28.7';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.7';
-import { attachUniverTouchController } from '../office-touch.js?v=1.28.7';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.28.7';
+// 與進銷存商品主檔 (Firestore products) 及 /labels 條碼・貨價標籤工作台雙向即時連動。
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.29.0';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.29.0';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.29.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.29.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.29.0';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.29.0';
 
 initPWA();
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';
+const SHEETS_ROW_PIDS_KEY = 'fycd_sheets_row_pids_v1';
+const PRODUCT_LABEL_EXT_KEY = 'fycd_product_label_meta_v1';
+const PRODUCTS_SYNC_CHANNEL = 'fycd_products_sync_v1';
 
 const $ = id => document.getElementById(id);
 let univerInstance = null;
 let univerAPI = null;
+let cmdDisposable = null;
 let toastTimer = null;
 let reapplyKeyboardLockFn = null;
+
+// 雙向同步狀態
+let currentUser = null;
+let canSyncErpProducts = false;
+let erpProductsList = [];
+let erpProductsById = new Map();
+let rowProductIds = {}; // rowIndex (1-based string/number) -> Firestore productId
+let isApplyingRemoteSync = false;
+let pendingRemoteSync = false;
+let localEditSyncTimer = 0;
+let lastAppliedErpDigest = '';
 
 function toast(msg) {
   const el = $('sh-toast');
@@ -26,6 +42,73 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
+function setSyncBadge(text, tone = 'ok') {
+  const el = $('sh-erp-sync-badge');
+  if (!el) return;
+  el.textContent = text;
+  if (tone === 'busy') {
+    el.style.background = '#fef3c7';
+    el.style.color = '#92400e';
+    el.style.borderColor = '#fcd34d';
+  } else if (tone === 'warn') {
+    el.style.background = '#fff1f2';
+    el.style.color = '#be123c';
+    el.style.borderColor = '#fecdd3';
+  } else {
+    el.style.background = '#ecfdf5';
+    el.style.color = '#065f46';
+    el.style.borderColor = '#a7f3d0';
+  }
+}
+
+function loadProductLabelMetaMap() {
+  try {
+    const raw = localStorage.getItem(PRODUCT_LABEL_EXT_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getProductExtMeta(p, mapOpt) {
+  if (!p) return {};
+  const map = mapOpt || loadProductLabelMetaMap();
+  return (p.id && map[`id:${p.id}`])
+    || (p.barcode && map[`bc:${String(p.barcode).trim()}`])
+    || (p.name && map[`nm:${String(p.name).trim()}`])
+    || {};
+}
+
+function broadcastProductsSync() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+      bc.postMessage({ source: 'sheets', ts: Date.now() });
+      bc.close();
+    }
+  } catch {}
+}
+
+function loadSavedRowPids() {
+  try {
+    const raw = localStorage.getItem(SHEETS_ROW_PIDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRowPids(mapObj) {
+  rowProductIds = mapObj || {};
+  try {
+    localStorage.setItem(SHEETS_ROW_PIDS_KEY, JSON.stringify(rowProductIds));
+  } catch {}
+}
+
+rowProductIds = loadSavedRowPids();
+
 const SMARTCORE_FILES_KEY = 'fycd_smartcore_sheets_files_v1';
 let currentSmartFile = null; // { id, name, ext }
 
@@ -33,9 +116,9 @@ function updateCurFileBadge() {
   const b = $('sh-cur-file-badge');
   if (!b) return;
   if (currentSmartFile) {
-    b.textContent = `📄 ${currentSmartFile.name}.${currentSmartFile.ext}（智慧核）`;
+    b.textContent = `📄 ${currentSmartFile.name}.${currentSmartFile.ext}（智慧核檔案）`;
   } else {
-    b.textContent = '📄 未存檔工作簿';
+    b.textContent = '📄 進銷存即時連動工作簿';
   }
 }
 
@@ -49,27 +132,64 @@ function makeRowCells(arr, isHeader = false, bg = '#162847') {
   return row;
 }
 
+const BARCODE_HEADERS = ['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '備註', '印張數'];
+const SHELF_HEADERS = ['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '備註', '印張數'];
+const MASTER_HEADERS = ['供應商', '品名', '條碼', '分類', '成本', '售價', '庫存', '低庫存警戒', '啟用狀態', '重量', '單位', '素別', '效期', '備註', '印張數'];
+
+function rowToBarcodeValues(r) {
+  const sup = String(r.supplier || '').trim();
+  const comp = r.company !== undefined && String(r.company).trim() !== ''
+    ? String(r.company).trim()
+    : ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '');
+  return [
+    comp,
+    r.name || '',
+    r.barcode || '',
+    Number(r.price) || 0,
+    r.weight || '',
+    r.unit || '包',
+    r.veget || '全素',
+    r.validDate || '',
+    r.note || '',
+    Math.max(1, Number(r.print) || 1)
+  ];
+}
+
+function rowToShelfValues(r) {
+  return rowToBarcodeValues(r);
+}
+
+function rowToMasterValues(r) {
+  return [
+    r.supplier || r.company || '',
+    r.name || '',
+    r.barcode || '',
+    r.category || '未分類',
+    Number(r.cost) || 0,
+    Number(r.price) || 0,
+    Number(r.stock) || 0,
+    Number(r.lowStock ?? 5) || 0,
+    r.active === false ? '停用' : '啟用',
+    r.weight || '',
+    r.unit || '包',
+    r.veget || '全素',
+    r.validDate || '',
+    r.note || '',
+    Math.max(1, Number(r.print) || 1)
+  ];
+}
+
 function buildBarcodeSheet(rows) {
   const cellData = {
-    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '印張數'], true, '#162847')
+    0: makeRowCells(BARCODE_HEADERS, true, '#162847')
   };
   (rows || []).forEach((r, idx) => {
-    cellData[idx + 1] = makeRowCells([
-      r.company || r.supplier || '崇元',
-      r.name || '',
-      r.barcode || '',
-      Number(r.price) || 0,
-      r.weight || '',
-      r.unit || '包',
-      r.veget || '全素',
-      r.validDate || '',
-      Number(r.print) || 1
-    ]);
+    cellData[idx + 1] = makeRowCells(rowToBarcodeValues(r));
   });
   return {
     id: 'sheet_barcode',
     name: '🏷 條碼標籤',
-    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    rowCount: Math.max(120, (rows?.length || 0) + 40),
     columnCount: 16,
     cellData
   };
@@ -77,26 +197,15 @@ function buildBarcodeSheet(rows) {
 
 function buildShelfSheet(rows) {
   const cellData = {
-    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '備註', '印張數'], true, '#065f46')
+    0: makeRowCells(SHELF_HEADERS, true, '#065f46')
   };
   (rows || []).forEach((r, idx) => {
-    cellData[idx + 1] = makeRowCells([
-      r.company || r.supplier || '崇元',
-      r.name || '',
-      r.barcode || '',
-      Number(r.price) || 0,
-      r.weight || '',
-      r.unit || '包',
-      r.veget || '全素',
-      r.validDate || '',
-      r.note || '',
-      Number(r.print) || 1
-    ]);
+    cellData[idx + 1] = makeRowCells(rowToShelfValues(r));
   });
   return {
     id: 'sheet_shelf',
     name: '💲 貨價標籤',
-    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    rowCount: Math.max(120, (rows?.length || 0) + 40),
     columnCount: 16,
     cellData
   };
@@ -104,30 +213,15 @@ function buildShelfSheet(rows) {
 
 function buildMasterSheet(rows) {
   const cellData = {
-    0: makeRowCells(['供應商', '品名', '條碼', '分類', '成本', '售價', '庫存', '低庫存警戒', '啟用狀態', '重量', '單位', '素別', '效期', '印張數'], true, '#1e293b')
+    0: makeRowCells(MASTER_HEADERS, true, '#1e293b')
   };
   (rows || []).forEach((r, idx) => {
-    cellData[idx + 1] = makeRowCells([
-      r.supplier || r.company || '崇元',
-      r.name || '',
-      r.barcode || '',
-      r.category || '',
-      Number(r.cost) || 0,
-      Number(r.price) || 0,
-      Number(r.stock) || 0,
-      Number(r.lowStock) || 0,
-      r.active === false ? '停用' : '啟用',
-      r.weight || '',
-      r.unit || '包',
-      r.veget || '全素',
-      r.validDate || '',
-      Number(r.print) || 1
-    ]);
+    cellData[idx + 1] = makeRowCells(rowToMasterValues(r));
   });
   return {
     id: 'sheet_products',
     name: '📦 商品主檔',
-    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    rowCount: Math.max(120, (rows?.length || 0) + 40),
     columnCount: 20,
     cellData
   };
@@ -137,6 +231,55 @@ const DEFAULT_SAMPLE_ROWS = [
   { company: '崇元', supplier: '崇元', name: '範例素食商品', barcode: 'A091682503024', cost: 100, price: 150, stock: 24, lowStock: 5, active: true, weight: '300g', unit: '包', veget: '全素', validDate: '20261231', category: '一般類', note: '', print: 3 },
   { company: '崇元', supplier: '崇元', name: '雙棗夾核桃禮盒', barcode: 'A091682503099', cost: 180, price: 250, stock: 12, lowStock: 3, active: true, weight: '500g', unit: '盒', veget: '全素', validDate: '20270331', category: '禮盒類', note: '熱銷推薦', print: 2 }
 ];
+
+function convertErpProductsToRows(products) {
+  const metaMap = loadProductLabelMetaMap();
+  const nextPids = {};
+  const rows = (products || []).map((p, idx) => {
+    const ext = getProductExtMeta(p, metaMap);
+    const rawName = String(p.name || '').trim();
+    let weight = String(ext.weight || p.weight || p.spec || '').trim();
+    if (!weight && rawName) {
+      const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+      if (m) weight = m[1].trim();
+    }
+    const sup = String(p.supplier || '').trim();
+    const company = ext.company !== undefined && String(ext.company).trim() !== ''
+      ? String(ext.company).trim()
+      : ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '');
+    if (p.id) nextPids[idx + 1] = p.id;
+    return {
+      id: p.id || '',
+      company,
+      supplier: sup,
+      name: rawName,
+      barcode: p.barcode || '',
+      category: p.category || '未分類',
+      cost: Number(p.cost) || 0,
+      price: Number(p.price) || 0,
+      stock: Number(p.stock) || 0,
+      lowStock: Number(p.lowStock ?? 5) || 0,
+      active: p.active !== false,
+      weight,
+      unit: ext.unit || p.unit || '包',
+      veget: ext.veget || p.veget || '全素',
+      validDate: ext.validDate || '',
+      note: ext.note || '',
+      print: Math.max(1, Number(ext.print) || 1)
+    };
+  });
+  return { rows, nextPids };
+}
+
+function computeProductsDigest(products) {
+  const metaMap = loadProductLabelMetaMap();
+  return (products || [])
+    .map(p => {
+      const ext = getProductExtMeta(p, metaMap);
+      return `${p.id || ''}:${p.barcode || ''}:${p.name || ''}:${p.category || ''}:${p.supplier || ''}:${p.cost ?? 0}:${p.price ?? 0}:${p.stock ?? 0}:${p.lowStock ?? 5}:${p.active !== false ? 1 : 0}:${ext.weight || ''}:${ext.unit || ''}:${ext.veget || ''}:${ext.validDate || ''}:${ext.note || ''}:${ext.company || ''}:${ext.print || 1}`;
+    })
+    .join('\x1e');
+}
 
 function buildInitialWorkbookData(rows = DEFAULT_SAMPLE_ROWS) {
   return {
@@ -163,10 +306,20 @@ function ensureLinkedLabelTabs(wbData) {
     wbData.sheets.sheet_shelf = buildShelfSheet(DEFAULT_SAMPLE_ROWS);
     wbData.sheetOrder.push('sheet_shelf');
   }
+  if (!wbData.sheets.sheet_products && !Object.values(wbData.sheets).some(sh => String(sh?.name || '').includes('商品主檔'))) {
+    wbData.sheets.sheet_products = buildMasterSheet(DEFAULT_SAMPLE_ROWS);
+    wbData.sheetOrder.push('sheet_products');
+  }
   return wbData;
 }
 
 function disposeUniver() {
+  try {
+    if (cmdDisposable && typeof cmdDisposable.dispose === 'function') {
+      cmdDisposable.dispose();
+    }
+  } catch {}
+  cmdDisposable = null;
   try {
     if (univerInstance && typeof univerInstance.dispose === 'function') {
       univerInstance.dispose();
@@ -178,13 +331,32 @@ function disposeUniver() {
   univerAPI = null;
 }
 
-function initUniver(initialData) {
+function bindUniverEditSyncListener() {
+  if (!univerAPI || typeof univerAPI.onCommandExecuted !== 'function') return;
+  cmdDisposable = univerAPI.onCommandExecuted(cmd => {
+    if (isApplyingRemoteSync) return;
+    const id = String(cmd?.id || '');
+    if (
+      id.includes('set-range-values')
+      || id.includes('clear-selection')
+      || id.includes('paste')
+      || id.includes('cut')
+      || id.includes('remove-row')
+      || id.includes('insert-row')
+      || id.includes('delete-range')
+    ) {
+      scheduleLocalSheetToErpSync();
+    }
+  });
+}
+
+function initUniver(initialData, opts = {}) {
   const container = $('univer-container');
   if (!window.UniverPresets || !window.UniverPresetSheetsCore || !window.UniverCore || !window.UniverDesign) {
     if (container) {
       container.innerHTML = `
         <div class="sh-fallback">
-          <h3>⚠️ 目前無法載入 Univer Sheets CDN 資源</h3>
+          <h3>⚠️ 目前無法載入 Univer Sheets 資源</h3>
           <p>請確認網路連線正常，或先回到 <a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤工作台 → 📊 資料表</a> 使用免聯網輕量編輯表。</p>
         </div>`;
     }
@@ -218,26 +390,29 @@ function initUniver(initialData) {
 
     const wbData = ensureLinkedLabelTabs(initialData || buildInitialWorkbookData());
     univerAPI.createUniverSheet(wbData);
+    if (opts.activeSheetId) {
+      try {
+        const wb = univerAPI.getActiveWorkbook?.();
+        const targetSh = wb?.getSheetBySheetId?.(opts.activeSheetId);
+        if (targetSh && typeof wb.setActiveSheet === 'function') wb.setActiveSheet(targetSh);
+      } catch {}
+    }
+    bindUniverEditSyncListener();
     updateCurFileBadge();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
-    toast('試算表已就緒（含「🏷 條碼標籤」與「💲 貨價標籤」連結頁簽）！');
+    if (!opts.silentToast) {
+      toast('試算表已就緒（與進銷存商品庫・條碼標籤・貨價標籤雙向連動）！');
+    }
   } catch (err) {
     console.error('[sheets-app] init error:', err);
     container.innerHTML = `<div class="sh-fallback"><h3>初始化失敗</h3><p>${String(err?.message || err)}</p><p><a href="/labels">← 返回條碼標籤工作台</a></p></div>`;
   }
 }
 
-function getActiveSheetMatrix() {
-  if (!univerAPI) return [];
-  const wb = univerAPI.getActiveWorkbook();
-  if (!wb) return [];
-  const snap = wb.save();
-  const activeSheetId = wb.getActiveSheet?.()?.getSheetId?.() || snap.sheetOrder?.[0];
-  const sheet = snap.sheets?.[activeSheetId];
+function extractMatrixFromSheetSnapshot(sheet) {
   if (!sheet || !sheet.cellData) return [];
-
   const cellData = sheet.cellData;
   const rowKeys = Object.keys(cellData).map(Number).sort((a, b) => a - b);
   if (!rowKeys.length) return [];
@@ -256,27 +431,37 @@ function getActiveSheetMatrix() {
       const cell = rowObj[c];
       arr.push(cell && cell.v !== undefined && cell.v !== null ? String(cell.v) : '');
     }
-    if (arr.some(v => v.trim() !== '')) matrix.push(arr);
+    matrix.push(arr);
   }
   return matrix;
 }
 
+function getActiveSheetMatrix() {
+  if (!univerAPI) return [];
+  const wb = univerAPI.getActiveWorkbook();
+  if (!wb) return [];
+  const snap = wb.save();
+  const activeSheetId = wb.getActiveSheet?.()?.getSheetId?.() || snap.sheetOrder?.[0];
+  const rawMatrix = extractMatrixFromSheetSnapshot(snap.sheets?.[activeSheetId]);
+  return rawMatrix.filter(arr => arr.some(v => v.trim() !== ''));
+}
+
 const COL_ALIAS = {
-  '公司': 'company', '廠商': 'company', '供應商': 'company', 'company': 'company', 'supplier': 'company',
+  '公司': 'company', '廠商': 'supplier', '供應商': 'supplier', 'company': 'company', 'supplier': 'supplier',
   '品名': 'name', '商品名稱': 'name', 'product_name': 'name', 'porduct_name': 'name', 'name': 'name',
-  '條碼': 'barcode', 'barcode': 'barcode',
-  '售價': 'price', '訂價': 'price', '價格': 'price', 'price': 'price',
+  '條碼': 'barcode', 'code': 'barcode', 'barcode': 'barcode',
+  '售價': 'price', '訂價': 'price', '單價': 'price', '價格': 'price', 'price': 'price',
   '重量': 'weight', '規格': 'weight', 'weight': 'weight', 'spec': 'weight',
   '單位': 'unit', 'unit': 'unit',
-  '素別': 'veget', '素食': 'veget', 'veget': 'veget',
-  '效期': 'validDate', '有效日期': 'validDate', 'valid_date': 'validDate',
-  '備註': 'note', '第3行': 'note', 'note': 'note',
+  '素別': 'veget', '素食': 'veget', 'vegetarian_type': 'veget', 'veget': 'veget',
+  '效期': 'validDate', '有效日期': 'validDate', 'valid_date': 'validDate', 'validdate': 'validDate',
+  '備註': 'note', '第3行': 'note', 'extra_line': 'note', 'note': 'note',
   '分類': 'category', 'category': 'category',
   '成本': 'cost', 'cost': 'cost',
   '庫存': 'stock', 'stock': 'stock',
-  '低庫存': 'lowStock', '低庫存警戒': 'lowStock', 'lowStock': 'lowStock',
+  '低庫存': 'lowStock', '低庫存警戒': 'lowStock', 'lowstock': 'lowStock', 'lowStock': 'lowStock',
   '啟用': 'active', '啟用狀態': 'active', 'active': 'active',
-  '印張數': 'print', '張數': 'print', '份數': 'print', 'print': 'print', 'count': 'print', 'qty': 'print'
+  '印張數': 'print', '列印張數': 'print', '張數': 'print', '份數': 'print', '數量': 'print', 'print': 'print', 'count': 'print', 'qty': 'print'
 };
 
 $('sh-save-local').onclick = async () => {
@@ -387,58 +572,392 @@ $('sh-export-json').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 };
 
+function isUserActivelyTypingInCell() {
+  const ae = document.activeElement;
+  if (!ae) return false;
+  const container = $('univer-container');
+  if (!container || !container.contains(ae)) return false;
+  const tag = (ae.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || ae.isContentEditable === true;
+}
+
+function updateSheetRangeInPlace(fWb, sheetId, headers, rowArrays) {
+  try {
+    const fSh = fWb?.getSheetBySheetId?.(sheetId);
+    if (!fSh || typeof fSh.getRange !== 'function') return false;
+    const totalCols = headers.length;
+    const existingMax = Math.max(rowArrays.length + 1, Math.min(400, Object.keys(rowProductIds || {}).length + 10));
+    const matrix2D = [headers];
+    for (let i = 0; i < existingMax - 1; i++) {
+      if (i < rowArrays.length) {
+        matrix2D.push(rowArrays[i]);
+      } else {
+        matrix2D.push(Array(totalCols).fill(''));
+      }
+    }
+    const rng = fSh.getRange(0, 0, matrix2D.length, totalCols);
+    if (!rng || typeof rng.setValues !== 'function') return false;
+    rng.setValues(matrix2D);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function applyErpProductsToWorkbook(products, { forceReload = false, silent = true } = {}) {
+  if (!products || !products.length) return;
+  if (currentSmartFile && !forceReload) return;
+  const digest = computeProductsDigest(products);
+  if (!forceReload && digest === lastAppliedErpDigest) return;
+
+  if (!forceReload && isUserActivelyTypingInCell()) {
+    pendingRemoteSync = true;
+    return;
+  }
+  pendingRemoteSync = false;
+  lastAppliedErpDigest = digest;
+
+  const { rows, nextPids } = convertErpProductsToRows(products);
+  saveRowPids(nextPids);
+
+  if (!univerAPI) return;
+  isApplyingRemoteSync = true;
+  try {
+    const wb = univerAPI.getActiveWorkbook?.();
+    const activeSheetId = wb?.getActiveSheet?.()?.getSheetId?.() || 'sheet_barcode';
+    const snap = wb?.save?.();
+    const maxSheetCap = Math.min(
+      Number(snap?.sheets?.sheet_barcode?.rowCount) || 0,
+      Number(snap?.sheets?.sheet_shelf?.rowCount) || 0,
+      Number(snap?.sheets?.sheet_products?.rowCount) || 0
+    );
+    let patchedInPlace = false;
+    if (!forceReload && wb && maxSheetCap >= rows.length + 5) {
+      const ok1 = updateSheetRangeInPlace(wb, 'sheet_barcode', BARCODE_HEADERS, rows.map(rowToBarcodeValues));
+      const ok2 = updateSheetRangeInPlace(wb, 'sheet_shelf', SHELF_HEADERS, rows.map(rowToShelfValues));
+      const ok3 = updateSheetRangeInPlace(wb, 'sheet_products', MASTER_HEADERS, rows.map(rowToMasterValues));
+      patchedInPlace = ok1 && ok2 && ok3;
+    }
+    if (!patchedInPlace) {
+      const wbData = buildInitialWorkbookData(rows);
+      initUniver(wbData, { activeSheetId, silentToast: true });
+    }
+    const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
+    if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
+    setSyncBadge(`🟢 與進銷存雙向同步中（共 ${products.length} 項商品）`, 'ok');
+    if (!silent) {
+      toast(`已從進銷存同步 ${products.length} 項商品至「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽！`);
+    }
+  } finally {
+    setTimeout(() => { isApplyingRemoteSync = false; }, 120);
+  }
+}
+
+document.addEventListener('focusout', () => {
+  if (pendingRemoteSync && erpProductsList.length && !isUserActivelyTypingInCell()) {
+    setTimeout(() => {
+      if (pendingRemoteSync && !isUserActivelyTypingInCell()) {
+        applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
+      }
+    }, 180);
+  }
+});
+
+function parseSheetObjectRows(sheetSnap) {
+  const rawMatrix = extractMatrixFromSheetSnapshot(sheetSnap);
+  if (rawMatrix.length < 1) return [];
+  const headers = (rawMatrix[0] || []).map(h => COL_ALIAS[h.trim().toLowerCase()] || COL_ALIAS[h.trim()] || h.trim());
+  const parsed = [];
+  for (let r = 1; r < rawMatrix.length; r++) {
+    const arr = rawMatrix[r] || [];
+    if (!arr.some(v => String(v ?? '').trim() !== '')) continue;
+    const obj = { _rowIdx: r };
+    headers.forEach((k, c) => {
+      if (k) obj[k] = arr[c] ?? '';
+    });
+    parsed.push(obj);
+  }
+  return parsed;
+}
+
+function scheduleLocalSheetToErpSync() {
+  if (isApplyingRemoteSync) return;
+  clearTimeout(localEditSyncTimer);
+  setSyncBadge('⏳ 偵測到儲存格修改，準備同步…', 'busy');
+  localEditSyncTimer = setTimeout(() => {
+    syncActiveWorkbookToErp({ manual: false }).catch(err => {
+      console.warn('[sheets-app] auto-sync warning:', err);
+    });
+  }, 750);
+}
+
+async function syncActiveWorkbookToErp({ manual = false } = {}) {
+  if (!univerAPI) {
+    if (manual) toast('試算表尚未就緒');
+    return;
+  }
+  clearTimeout(localEditSyncTimer);
+  const wb = univerAPI.getActiveWorkbook?.();
+  const snap = wb?.save?.();
+  if (!snap || !snap.sheets) return;
+
+  const activeSheetId = wb.getActiveSheet?.()?.getSheetId?.() || snap.sheetOrder?.[0];
+  const isLinkedTab = activeSheetId === 'sheet_barcode' || activeSheetId === 'sheet_shelf' || activeSheetId === 'sheet_products';
+  if (!isLinkedTab && !manual) {
+    await safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(snap));
+    setSyncBadge('📄 自訂工作表已本機暫存（點「🔄 同步至進銷存」可寫入商品庫）', 'ok');
+    return;
+  }
+
+  const sourceSheet = snap.sheets[activeSheetId];
+  const editedRows = parseSheetObjectRows(sourceSheet);
+  const masterRowsByIdx = new Map();
+  parseSheetObjectRows(snap.sheets.sheet_products).forEach(mr => masterRowsByIdx.set(mr._rowIdx, mr));
+
+  if (!editedRows.length) {
+    if (manual) toast('目前工作表沒有有效商品列可同步');
+    return;
+  }
+
+  const metaMap = loadProductLabelMetaMap();
+  const byBarcode = new Map();
+  const byName = new Map();
+  erpProductsList.forEach(p => {
+    if (p.barcode) byBarcode.set(String(p.barcode).trim(), p);
+    if (p.name) byName.set(String(p.name).trim(), p);
+  });
+
+  const mergedRows = [];
+  const nextRowPids = {};
+  const firestoreWrites = []; // { id, isNew, payload }
+  const nowIso = new Date().toISOString();
+
+  editedRows.forEach((er, idx) => {
+    const rIdx = er._rowIdx;
+    const masterRow = masterRowsByIdx.get(rIdx) || {};
+    const mappedPid = rowProductIds[rIdx] || '';
+    const bcVal = String(er.barcode ?? masterRow.barcode ?? '').trim();
+    const nmVal = String(er.name ?? masterRow.name ?? '').trim();
+    if (!nmVal && !bcVal) return;
+
+    const existing = (mappedPid && erpProductsById.get(mappedPid))
+      || (bcVal && byBarcode.get(bcVal))
+      || (nmVal && byName.get(nmVal))
+      || null;
+    const existingExt = existing ? getProductExtMeta(existing, metaMap) : {};
+
+    const finalName = (nmVal || existing?.name || bcVal).slice(0, 200);
+    const finalBarcode = (bcVal !== '' ? bcVal : (existing?.barcode || '')).slice(0, 100);
+    const rawSup = er.supplier !== undefined ? String(er.supplier).trim()
+      : (er.company !== undefined ? String(er.company).trim() : String(masterRow.supplier ?? existing?.supplier ?? '').trim());
+    const finalSupplier = rawSup.slice(0, 150);
+    const finalCompany = er.company !== undefined
+      ? String(er.company).trim()
+      : ((finalSupplier && finalSupplier !== '福利社' && finalSupplier !== '未指定') ? finalSupplier : (existingExt.company || ''));
+    const finalCategory = String(er.category ?? masterRow.category ?? existing?.category ?? '未分類').trim().slice(0, 100) || '未分類';
+    const rawCost = er.cost ?? masterRow.cost ?? existing?.cost ?? 0;
+    const finalCost = Math.max(0, Math.min(100000000, Number(rawCost) || 0));
+    const rawPrice = er.price ?? masterRow.price ?? existing?.price ?? 0;
+    const finalPrice = Math.max(0, Math.min(100000000, Number(rawPrice) || 0));
+    const rawStock = er.stock ?? masterRow.stock ?? existing?.stock ?? 0;
+    const finalStock = Math.max(-1000000, Math.min(100000000, Number.isFinite(Number(rawStock)) ? Number(rawStock) : 0));
+    const rawLow = er.lowStock ?? masterRow.lowStock ?? existing?.lowStock ?? 5;
+    const finalLowStock = Math.max(0, Math.min(100000000, Number.isFinite(Number(rawLow)) ? Number(rawLow) : 5));
+    const rawActive = er.active ?? masterRow.active;
+    const finalActive = rawActive !== undefined && String(rawActive).trim() !== ''
+      ? !/^(停用|false|0|no|否)$/i.test(String(rawActive).trim())
+      : (existing ? existing.active !== false : true);
+
+    const finalWeight = String(er.weight ?? masterRow.weight ?? existingExt.weight ?? '').trim();
+    const finalUnit = String(er.unit ?? masterRow.unit ?? existingExt.unit ?? '包').trim() || '包';
+    const finalVeget = String(er.veget ?? masterRow.veget ?? existingExt.veget ?? '全素').trim() || '全素';
+    const finalValidDate = String(er.validDate ?? masterRow.validDate ?? existingExt.validDate ?? '').trim();
+    const finalNote = String(er.note ?? masterRow.note ?? existingExt.note ?? '').trim();
+    const finalPrint = Math.max(1, Number(er.print ?? masterRow.print ?? existingExt.print) || 1);
+
+    let docId = existing?.id || mappedPid || '';
+    const isNew = !existing;
+    if (!docId && currentUser && canSyncErpProducts) {
+      docId = doc(collection(db, 'products')).id;
+    }
+    if (docId) nextRowPids[idx + 1] = docId;
+
+    const extRecord = {
+      weight: finalWeight,
+      unit: finalUnit,
+      veget: finalVeget,
+      validDate: finalValidDate,
+      note: finalNote,
+      company: finalCompany,
+      print: finalPrint,
+      updatedAt: nowIso
+    };
+    if (docId) metaMap[`id:${docId}`] = extRecord;
+    if (finalBarcode) metaMap[`bc:${finalBarcode}`] = extRecord;
+    if (finalName) metaMap[`nm:${finalName}`] = extRecord;
+
+    const rowModel = {
+      id: docId,
+      company: finalCompany,
+      supplier: finalSupplier,
+      name: finalName,
+      barcode: finalBarcode,
+      category: finalCategory,
+      cost: finalCost,
+      price: finalPrice,
+      stock: finalStock,
+      lowStock: finalLowStock,
+      active: finalActive,
+      weight: finalWeight,
+      unit: finalUnit,
+      veget: finalVeget,
+      validDate: finalValidDate,
+      note: finalNote,
+      print: finalPrint
+    };
+    mergedRows.push(rowModel);
+
+    const changedInFirestore = isNew
+      || existing.name !== finalName
+      || (existing.barcode || '') !== finalBarcode
+      || (existing.category || '') !== finalCategory
+      || (existing.supplier || '') !== finalSupplier
+      || Number(existing.cost || 0) !== finalCost
+      || Number(existing.price || 0) !== finalPrice
+      || Number(existing.stock || 0) !== finalStock
+      || Number(existing.lowStock ?? 5) !== finalLowStock
+      || (existing.active !== false) !== finalActive;
+
+    if (changedInFirestore && docId && currentUser && canSyncErpProducts) {
+      firestoreWrites.push({
+        id: docId,
+        payload: {
+          barcode: finalBarcode,
+          name: finalName,
+          category: finalCategory,
+          supplier: finalSupplier,
+          cost: finalCost,
+          price: finalPrice,
+          stock: finalStock,
+          lowStock: finalLowStock,
+          active: finalActive,
+          updatedAt: nowIso,
+          updatedBy: currentUser.uid
+        }
+      });
+    }
+  });
+
+  // 1. 同步其餘兩個連動頁簽，確保「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽完全一致
+  saveRowPids(nextRowPids);
+  try {
+    localStorage.setItem(PRODUCT_LABEL_EXT_KEY, JSON.stringify(metaMap));
+  } catch {}
+
+  isApplyingRemoteSync = true;
+  try {
+    if (activeSheetId !== 'sheet_barcode') updateSheetRangeInPlace(wb, 'sheet_barcode', BARCODE_HEADERS, mergedRows.map(rowToBarcodeValues));
+    if (activeSheetId !== 'sheet_shelf') updateSheetRangeInPlace(wb, 'sheet_shelf', SHELF_HEADERS, mergedRows.map(rowToShelfValues));
+    if (activeSheetId !== 'sheet_products') updateSheetRangeInPlace(wb, 'sheet_products', MASTER_HEADERS, mergedRows.map(rowToMasterValues));
+    const latestSnap = wb.save?.();
+    if (latestSnap) await safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap));
+  } finally {
+    setTimeout(() => { isApplyingRemoteSync = false; }, 100);
+  }
+
+  // 2. 寫回 Firestore products 集合（與進銷存管理雙向即時一致）
+  if (firestoreWrites.length > 0 && currentUser && canSyncErpProducts && (!currentSmartFile || manual)) {
+    setSyncBadge(`⏳ 正在寫入進銷存商品主檔（${firestoreWrites.length} 項變更）…`, 'busy');
+    try {
+      for (let i = 0; i < firestoreWrites.length; i += 350) {
+        const b = writeBatch(db);
+        firestoreWrites.slice(i, i + 350).forEach(item => {
+          b.set(doc(db, 'products', item.id), item.payload);
+        });
+        await b.commit();
+      }
+      // 同步更新本機快取與摘要簽章，避免雲端快照回彈重繪
+      firestoreWrites.forEach(item => {
+        erpProductsById.set(item.id, { id: item.id, ...item.payload });
+      });
+      erpProductsList = Array.from(erpProductsById.values());
+      try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(erpProductsList)); } catch {}
+      lastAppliedErpDigest = computeProductsDigest(erpProductsList);
+      broadcastProductsSync();
+      const timeTxt = new Date().toTimeString().slice(0, 8);
+      setSyncBadge(`✓ 已同步至進銷存（${firestoreWrites.length} 項更新 · ${timeTxt}）`, 'ok');
+      if (manual) toast(`已成功同步 ${firestoreWrites.length} 項商品變更至進銷存商品主檔！`);
+    } catch (err) {
+      setSyncBadge(`⚠️ 同步進銷存失敗：${err?.message || err}`, 'warn');
+      if (manual) toast('寫入進銷存失敗：' + (err?.message || err));
+    }
+  } else {
+    broadcastProductsSync();
+    const timeTxt = new Date().toTimeString().slice(0, 8);
+    if (!currentUser) {
+      setSyncBadge(`💾 已同步標籤欄位（登入管理／倉管帳號即可寫回雲端進銷存 · ${timeTxt}）`, 'warn');
+      if (manual) toast('目前已更新本機與標籤欄位；請先登入管理員或倉管帳號以寫回雲端進銷存！');
+    } else if (!canSyncErpProducts) {
+      setSyncBadge(`🔒 唯讀權限：已同步標籤欄位（需倉管／管理員權限方可修改進銷存主檔）`, 'warn');
+      if (manual) toast('目前帳號無庫存管理權限，已同步本機標籤欄位但未改動雲端進銷存主檔');
+    } else {
+      setSyncBadge(`✓ 進銷存與試算表三頁簽已保持一致（${timeTxt}）`, 'ok');
+      if (manual) toast('試算表與進銷存商品庫目前已完全一致！');
+    }
+  }
+}
+
+if ($('sh-sync-erp')) {
+  $('sh-sync-erp').onclick = () => {
+    syncActiveWorkbookToErp({ manual: true });
+  };
+}
+
 $('sh-load-products').onclick = async () => {
   if (!univerAPI) return toast('試算表尚未就緒');
   try {
     const snap = await getDocs(collection(db, 'products'));
-    const products = snap.docs.map(d => d.data());
+    const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (!products.length) return toast('商品主檔目前沒有資料');
-    const rows = products.map(p => ({
-      company: p.supplier || '崇元',
-      supplier: p.supplier || '崇元',
-      name: p.name || '',
-      barcode: p.barcode || '',
-      cost: Number(p.cost) || 0,
-      price: Number(p.price) || 0,
-      stock: Number(p.stock) || 0,
-      lowStock: Number(p.lowStock) || 0,
-      active: p.active !== false,
-      weight: p.spec || p.weight || '',
-      unit: p.unit || '包',
-      veget: p.veget || '全素',
-      validDate: '',
-      category: p.category || '',
-      note: '',
-      print: 1
-    }));
-    const wbData = buildInitialWorkbookData(rows);
-    initUniver(wbData);
-    toast(`已將 ${products.length} 筆商品主檔同步至「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽！`);
+    erpProductsList = products;
+    erpProductsById = new Map(products.map(p => [p.id, p]));
+    currentSmartFile = null;
+    applyErpProductsToWorkbook(products, { forceReload: true, silent: false });
   } catch (err) {
     toast('匯入失敗（請確認已登入）：' + (err?.message || err));
   }
 };
 
-$('sh-send-labels').onclick = () => {
+$('sh-send-labels').onclick = async () => {
   const matrix = getActiveSheetMatrix();
   if (matrix.length < 2) return toast('工作表至少需要標題列與 1 筆資料');
-  const headers = matrix[0].map(h => COL_ALIAS[h.trim().toLowerCase()] || COL_ALIAS[h.trim()] || h.trim());
+  // 拋轉前先同步寫回進銷存與標籤擴充欄位，確保兩邊 100% 一致
+  try {
+    await syncActiveWorkbookToErp({ manual: false });
+  } catch {}
+  const freshMatrix = getActiveSheetMatrix();
+  const headers = freshMatrix[0].map(h => COL_ALIAS[h.trim().toLowerCase()] || COL_ALIAS[h.trim()] || h.trim());
   const items = [];
-  for (let i = 1; i < matrix.length; i++) {
-    const row = matrix[i];
+  for (let i = 1; i < freshMatrix.length; i++) {
+    const row = freshMatrix[i];
     const obj = {};
     headers.forEach((k, c) => {
       if (k) obj[k] = row[c] ?? '';
     });
     if (!obj.name && !obj.barcode) continue;
+    const sup = String(obj.supplier || obj.company || '').trim();
+    const comp = obj.company !== undefined
+      ? String(obj.company).trim()
+      : ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '');
     items.push({
-      company: obj.company || '崇元',
+      company: comp,
+      supplier: sup,
       name: obj.name || '',
       barcode: obj.barcode || '',
       price: obj.price ?? '',
       weight: obj.weight || '',
       unit: obj.unit || '',
-      veget: obj.veget || '',
+      veget: obj.veget || '全素',
       validDate: obj.validDate || '',
       note: obj.note || obj['備註'] || obj['第3行'] || '',
       category: obj.category || '',
@@ -494,15 +1013,94 @@ if ($('sh-upload-gsheets')) {
   };
 }
 
-onAuthStateChanged(auth, user => {
+let unsubProductsSnap = null;
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  if (unsubProductsSnap) {
+    try { unsubProductsSnap(); } catch {}
+    unsubProductsSnap = null;
+  }
   const lbl = $('sh-user-label');
-  if (!lbl) return;
-  lbl.textContent = user ? (user.displayName || user.email || '已登入') : '訪客模式（登入後可匯入商品主檔）';
+  if (!user) {
+    canSyncErpProducts = false;
+    if (lbl) lbl.textContent = '訪客模式（登入後與進銷存雙向雲端同步）';
+    setSyncBadge('⚠ 尚未登入（登入後自動與進銷存商品主檔雙向同步）', 'warn');
+    return;
+  }
+
+  const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
+  let profile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
+  try {
+    const uSnap = await getDoc(doc(db, 'users', user.uid));
+    if (uSnap.exists()) profile = uSnap.data();
+    if (isBoot) {
+      profile.role = 'admin';
+      profile.roles = Array.from(new Set(['admin', ...(Array.isArray(profile.roles) ? profile.roles : [])]));
+      profile.status = 'approved';
+      profile.active = true;
+    }
+  } catch {}
+
+  if (!isBoot && (profile.status !== 'approved' || profile.active !== true)) {
+    canSyncErpProducts = false;
+    if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
+    setSyncBadge('⚠ 帳號待管理員審核開通', 'warn');
+    return;
+  }
+
+  const acc = computeEffectiveAccess(profile);
+  canSyncErpProducts = Boolean(acc.canManageStock);
+  if (lbl) lbl.textContent = `${profile.displayName || user.displayName || user.email || '已登入'}${canSyncErpProducts ? '（雙向同步）' : '（檢視）'}`;
+
+  unsubProductsSnap = onSnapshot(collection(db, 'products'), snap => {
+    const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    erpProductsList = products;
+    erpProductsById = new Map(products.map(p => [p.id, p]));
+    try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products)); } catch {}
+    if (products.length > 0 && !currentSmartFile) {
+      applyErpProductsToWorkbook(products, { forceReload: false, silent: true });
+    }
+  }, err => {
+    console.warn('[sheets-app] products onSnapshot error:', err);
+  });
 });
 
-// 初始化 Univer（若有暫存優先載入）
+window.addEventListener('storage', e => {
+  if ((e.key === PRODUCT_LABEL_EXT_KEY || e.key === PRODUCTS_CACHE_KEY) && !isApplyingRemoteSync && !currentSmartFile) {
+    if (erpProductsList.length > 0) {
+      applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
+    }
+  }
+});
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+    bc.onmessage = msg => {
+      if (msg?.data?.source === 'sheets') return;
+      if (!isApplyingRemoteSync && !currentSmartFile && erpProductsList.length > 0) {
+        applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
+      }
+    };
+  }
+} catch {}
+
+// 初始化 Univer（優先載入進銷存商品暖快取，無快取時載入上次暫存或範例）
 (async () => {
   try {
+    const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (rawWarm) {
+      const warmProds = JSON.parse(rawWarm);
+      if (Array.isArray(warmProds) && warmProds.length) {
+        erpProductsList = warmProds;
+        erpProductsById = new Map(warmProds.map(p => [p.id, p]));
+        const { rows, nextPids } = convertErpProductsToRows(warmProds);
+        saveRowPids(nextPids);
+        lastAppliedErpDigest = computeProductsDigest(warmProds);
+        initUniver(buildInitialWorkbookData(rows));
+        setSyncBadge(`🟢 已載入進銷存商品主檔（共 ${warmProds.length} 項商品）`, 'ok');
+        return;
+      }
+    }
     const cached = await safeLocalLoad(SHEETS_CACHE_KEY);
     initUniver(cached ? JSON.parse(cached) : null);
   } catch {

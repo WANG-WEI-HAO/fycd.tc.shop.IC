@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.28.7" />
+  <link rel="stylesheet" href="/css/app.css?v=1.29.0" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.28.7</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.29.0</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -317,7 +317,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.28.7</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.29.0</span>
           </h2>
         </div>
 
@@ -913,6 +913,40 @@
             <input id="edit-lowstock" type="number" min="0" value="5" class="form-control form-control-sm tabular-nums" required />
           </div>
         </div>
+        <div class="p-2 mb-3 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
+          <div class="small font-weight-bold text-secondary mb-2">🔗 試算表與條碼／貨價標籤連動欄位（選填，兩邊同步更新）</div>
+          <div class="form-row">
+            <div class="form-group col-4 mb-2">
+              <label class="small text-muted mb-1">重量／規格</label>
+              <input id="edit-weight" type="text" class="form-control form-control-sm" placeholder="如 300g / 500ml" />
+            </div>
+            <div class="form-group col-4 mb-2">
+              <label class="small text-muted mb-1">單位</label>
+              <input id="edit-unit" type="text" class="form-control form-control-sm" placeholder="如 包 / 盒 / 瓶" />
+            </div>
+            <div class="form-group col-4 mb-2">
+              <label class="small text-muted mb-1">素別</label>
+              <select id="edit-veget" class="form-control form-control-sm">
+                <option value="全素">全素</option>
+                <option value="奶素">奶素</option>
+                <option value="蛋素">蛋素</option>
+                <option value="奶蛋素">奶蛋素</option>
+                <option value="植物五辛素">植物五辛素</option>
+                <option value="五辛素">五辛素</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-5 mb-0">
+              <label class="small text-muted mb-1">效期</label>
+              <input id="edit-validdate" type="text" class="form-control form-control-sm tabular-nums" placeholder="如 20261231" />
+            </div>
+            <div class="form-group col-7 mb-0">
+              <label class="small text-muted mb-1">備註（貨價卡第3行／產地）</label>
+              <input id="edit-labelnote" type="text" class="form-control form-control-sm" placeholder="如 產地：台灣" />
+            </div>
+          </div>
+        </div>
         <div class="d-flex justify-content-end" style="gap: 8px;">
           <button id="cancel-modal-btn" type="button" class="btn btn-outline-secondary btn-sm">取消</button>
           <button type="submit" class="btn btn-primary btn-sm">儲存商品</button>
@@ -1269,7 +1303,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.28.7"></script>
+  <script type="module" src="/js/app.js?v=1.29.0"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1416,6 +1450,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-  <script src="/js/numpad.js?v=1.28.7" defer></script>
+  <script src="/js/numpad.js?v=1.29.0" defer></script>
 </body>
 </html>

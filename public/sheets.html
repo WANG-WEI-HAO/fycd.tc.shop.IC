@@ -73,7 +73,7 @@
     <header class="sh-header">
       <div class="sh-brand">
         <span>📗 崇元福利社智慧核 · 試算表工作區</span>
-        <span class="sh-ver" data-app-version-label>v1.28.7</span>
+        <span class="sh-ver" data-app-version-label>v1.29.0</span>
       </div>
       <nav class="sh-nav">
         <span id="sh-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
@@ -98,7 +98,7 @@
             <button type="button" class="sh-dd-item" id="sh-save-as-file" role="menuitem">📑 另存新檔…</button>
             <div class="sh-dd-sep"></div>
             <button type="button" class="sh-dd-item" id="sh-import-file" role="menuitem">📥 從此電腦匯入 (.xlsx/.csv/.json)</button>
-            <button type="button" class="sh-dd-item" id="sh-load-products" role="menuitem">📦 匯入智慧核商品主檔至三頁簽</button>
+            <button type="button" class="sh-dd-item" id="sh-load-products" role="menuitem">📦 從進銷存重新載入商品至三頁簽</button>
             <button type="button" class="sh-dd-item" id="sh-reset-tabs" role="menuitem">🔄 重置預設頁簽（條碼＋貨價＋主檔）</button>
             <div class="sh-dd-sep"></div>
             <button type="button" class="sh-dd-item" id="sh-load-local" role="menuitem">🕒 載入本機暫存</button>
@@ -116,11 +116,12 @@
           </div>
         </div>
 
+        <button type="button" class="sh-btn sh-btn-primary" id="sh-sync-erp" title="將目前試算表修改立即寫回進銷存商品主檔（自動雙向同步已開啟，亦可手動點此同步）">🔄 同步至進銷存</button>
         <button type="button" class="sh-btn sh-btn-success" id="sh-send-labels" title="將目前「🏷 條碼標籤」或「💲 貨價標籤」頁簽資料直接拋轉到 /labels 套印">🏷 拋轉至條碼／貨價標籤</button>
-        <span id="sh-cur-file-badge" style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;padding:3px 9px;white-space:nowrap;">📄 未存檔工作簿</span>
+        <span id="sh-cur-file-badge" style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;padding:3px 9px;white-space:nowrap;">📄 進銷存即時連動工作簿</span>
       </div>
       <div class="sh-status" id="sh-status" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <span style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:99px;padding:2px 8px;font-weight:700;">🔗 已連結條碼標籤（底部頁簽：🏷 條碼標籤 · 💲 貨價標籤 · 📦 商品主檔）</span>
+        <span id="sh-erp-sync-badge" style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:99px;padding:2px 8px;font-weight:700;">🔗 與進銷存商品庫・條碼／貨價標籤雙向同步中</span>
       </div>
     </div>
 
@@ -210,6 +211,6 @@
 
   <div id="sh-toast" class="sh-toast"></div>
 
-  <script type="module" src="/js/sheets/sheets-app.js?v=1.28.7"></script>
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.29.0"></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.28.7" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.29.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.28.7</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.29.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -193,38 +193,68 @@
           </button>
         </div>
         <div class="bt-drawer-head">
-          <strong>🧰 元件工具箱與資料欄位</strong>
+          <strong>🧰 元件與欄位工作區</strong>
           <button type="button" class="bt-btn bt-btn-outline" id="btn-close-left-drawer">✕ 收合</button>
         </div>
-        <div class="bt-pane-sec">
-          <div class="bt-pane-title"><span>1. 建立元件工具箱</span></div>
-          <div class="bt-toolbox-grid">
-            <div class="bt-tool-card" data-add-obj="text">🔤 文字物件</div>
-            <div class="bt-tool-card" data-add-obj="barcode">║█║ 條碼物件</div>
-            <div class="bt-tool-card" data-add-obj="table">▦ 表格</div>
-            <div class="bt-tool-card" data-add-obj="rect">▭ 矩形外框</div>
-            <div class="bt-tool-card" data-add-obj="line">─ 線條</div>
-            <div class="bt-tool-card" data-add-obj="image">🖼 插入圖片</div>
+
+        <!-- 快捷商品套印卡 -->
+        <div class="bt-left-quick-card">
+          <button type="button" class="bt-btn bt-btn-primary bt-left-shelf-cta" id="btn-left-quick-shelf">🏷 選取商品印貨架卡（小卡／大卡）</button>
+          <div class="bt-left-quick-sub">
+            <button type="button" class="bt-btn bt-btn-outline" id="btn-load-sys-products" title="將進銷存全部商品載入畫布遞補預覽">📦 載入商品庫</button>
+            <a href="/sheets" class="bt-btn bt-btn-outline" style="text-decoration:none;" title="開啟與進銷存、標籤雙向同步的試算表">📗 連動試算表</a>
           </div>
-          <button type="button" class="bt-btn bt-btn-primary" id="btn-left-quick-shelf" style="width:100%;margin-top:6px;background:#059669;border-color:#047857;font-weight:700;">🏷 選取商品印貨架卡（小卡／大卡）</button>
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-load-sys-products" style="width:100%;margin-top:5px;">📦 載入全部商品庫至畫布</button>
         </div>
 
-        <div class="bt-pane-sec">
-          <div class="bt-pane-title">
-            <span>2. 資料來源欄位（拖曳或點 ＋）</span>
-            <span id="bt-db-source-badge" style="font-size:10.5px;color:#64748b;">未連線</span>
+        <!-- 卡片 1：新增版面元件 -->
+        <details class="bt-insp-card" open>
+          <summary>
+            <span class="bt-insp-card-head">🧰 新增版面元件</span>
+            <span class="bt-insp-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+          </summary>
+          <div class="bt-insp-card-body">
+            <div class="bt-toolbox-grid">
+              <div class="bt-tool-card" data-add-obj="text"><span class="bt-tool-ico">🔤</span><span>文字</span></div>
+              <div class="bt-tool-card" data-add-obj="barcode"><span class="bt-tool-ico">║█║</span><span>條碼</span></div>
+              <div class="bt-tool-card" data-add-obj="table"><span class="bt-tool-ico">▦</span><span>表格</span></div>
+              <div class="bt-tool-card" data-add-obj="rect"><span class="bt-tool-ico">▭</span><span>矩形框</span></div>
+              <div class="bt-tool-card" data-add-obj="line"><span class="bt-tool-ico">─</span><span>分隔線</span></div>
+              <div class="bt-tool-card" data-add-obj="image"><span class="bt-tool-ico">🖼</span><span>圖片</span></div>
+            </div>
           </div>
-          <ul id="bt-db-fields-tree" class="bt-tree-list"></ul>
-        </div>
+        </details>
 
-        <div class="bt-pane-sec" style="flex:1;">
-          <div class="bt-pane-title">
-            <span>3. 範本圖層與物件清單</span>
-            <button type="button" class="bt-btn" id="btn-del-obj" style="height:22px;font-size:11px;color:#dc2626;">刪除</button>
+        <!-- 卡片 2：資料來源欄位（與進銷存・試算表同步對應） -->
+        <details class="bt-insp-card" open>
+          <summary>
+            <span class="bt-insp-card-head">🔗 資料來源欄位 <span id="bt-fields-count-badge" class="bt-left-count-pill">10 欄</span></span>
+            <span class="bt-insp-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+          </summary>
+          <div class="bt-insp-card-body">
+            <div class="bt-left-source-row">
+              <span class="bt-left-source-lbl">目前來源</span>
+              <span id="bt-db-source-badge" class="bt-left-source-badge">未連線</span>
+            </div>
+            <input id="bt-field-search" type="search" class="bt-input-sm bt-left-search" placeholder="🔍 搜尋欄位（如 品名、售價、素別…）" />
+            <div class="bt-left-hint">拖曳欄位至畫布／表格儲存格，或點 <strong>＋</strong> 新增</div>
+            <ul id="bt-db-fields-tree" class="bt-tree-list bt-fields-list"></ul>
           </div>
-          <ul id="bt-objects-tree" class="bt-tree-list"></ul>
-        </div>
+        </details>
+
+        <!-- 卡片 3：範本圖層與物件清單 -->
+        <details class="bt-insp-card" open>
+          <summary>
+            <span class="bt-insp-card-head">🗂 圖層與物件 <span id="bt-layers-count-badge" class="bt-left-count-pill">0</span></span>
+            <span class="bt-insp-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+          </summary>
+          <div class="bt-insp-card-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="font-size:11px;color:#64748b;">點選切換編輯目標</span>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-del-obj" style="height:23px;padding:0 8px;font-size:11px;color:#dc2626;border-color:#fecaca;background:#fff5f5;">🗑 刪除選取</button>
+            </div>
+            <ul id="bt-objects-tree" class="bt-tree-list bt-layers-list"></ul>
+          </div>
+        </details>
       </aside>
 
       <!-- 【區域 3：中央 WYSIWYG 設計畫布 / 資料輸入表 / 1x3 列印預覽】 -->
@@ -1631,6 +1661,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.28.7"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.29.0"></script>
 </body>
 </html>

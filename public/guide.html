@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.28.7</span>
+        <span class="ver-pill">v1.29.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -757,9 +757,10 @@
               <li><strong>「🔒 鎖定紙張」與「🔒 鎖定字級」</strong>：預設鎖定紙張外框尺寸避免誤拖邊緣跑版（需手動拉紙張時再點「🔒 鎖定紙張」解鎖）；拖拉表格或文字四角斜向控制點時，亦可切換「鎖定字級」或「等比縮放字級」。</li>
             </ul>
           </li>
-          <li><strong>進階試算表（<span class="code">/sheets</span>）、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
+          <li><strong>進階試算表（<span class="code">/sheets</span>）與進銷存商品庫雙向即時同步、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
             <ul>
-              <li><strong>何時使用</strong>：唯有遇到系統未建檔商品、複雜公式、多工作表或特殊公告通知單排版時，才需開啟底部 <strong>「📊 自訂欄位資料表」</strong>（支援 Excel <span class="code">Ctrl+V</span> 整塊貼上）、頂部 <strong>「進階試算表（<span class="code">/sheets</span>）」</strong> 或 <strong>「進階文件（<span class="code">/docs</span>）」</strong>（100% 本機自託管 Univer 引擎，零外部 CDN 依賴，編輯後一鍵拋轉回 <span class="code">/labels</span> 套印）。</li>
+              <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 產品管理」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
+              <li><strong>左側「🧰 元件與欄位」折疊卡片工作區</strong>：<span class="code">/labels</span> 左側工作區全面重整為清爽卡片架構（頂部綠色 <strong>「🏷 選取商品印貨架卡」</strong> 快捷卡、<strong>「🧰 新增版面元件」</strong> 雙欄工具格、附即時搜尋框的 <strong>「🔗 資料來源欄位」</strong> 與 <strong>「🗂 圖層與物件」</strong> 折疊卡片）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
               <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含精確鎖定列高與長品名自動縮字）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
             </ul>
@@ -787,7 +788,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.7</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.29.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +806,16 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.29.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向即時同步、唯一化欄位對應、修復綠色貨架卡按鈕與滿頁排版防溢出、重整左側「元件與欄位」工作區</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>唯一化欄位名稱 ＋ 進銷存／試算表雙向即時連動</strong>：消除重複「品名／備註／印張數」別名欄位（統一保留單一標準欄位並向下相容 <span class="code">.btw</span> 舊鍵名）；進銷存「產品管理」編輯視窗新增連動規格欄位（重量／單位／素別／效期／備註），且 <span class="code">/sheets</span> 三大頁簽（<span class="code">🏷 條碼標籤 / 💲 貨價標籤 / 📦 商品主檔</span>）支援與進銷存雲端商品主檔<strong>雙向自動同步</strong>（在進銷存改或在試算表改皆即時一致，並可直接套印條碼與貨價標籤）。</li>
+            <li><strong>修復「⚡ 自動排滿整頁」超出紙張介面問題</strong>：消除表格儲存格大字級 CSS 行高撐爆列高的問題並加上嚴格邊界裁切（<span class="code">.bt-tbl-clip</span>）、無條件捨去安全格寬格高（<span class="code">f2</span> 5mm 安全邊距）、依資料集最長條碼實測縮放防超框，並動態扣除頂部提示橫幅高度計算 <span class="code">fit</span> 縮放，確保點選「⚡ 自動排滿整頁」後所有格位與整張紙皆 100% 落在紙張與畫面範圍內。</li>
+            <li><strong>修復「🏷 選商品印貨架卡」綠色按鈕點擊無反應</strong>：修正初始化階段變數宣告順序（TDZ），將畫面渲染與雲端監聽移至所有狀態與按鈕事件註冊完成之後，確保頂部與左側綠色貨架卡按鈕點擊立即開啟商品挑選視窗。</li>
+            <li><strong>卡片化重整左側「🧰 元件與欄位」工作區</strong>：對齊右側屬性面板的折疊卡片視覺，整合頂部「選取商品印貨架卡／載入商品庫／連動試算表」快捷卡、「新增版面元件」雙欄網格、含即時搜尋框的「資料來源欄位」與「圖層與物件」卡片。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.28.7</span><span class="changelog-date">2026-12-25</span></div>

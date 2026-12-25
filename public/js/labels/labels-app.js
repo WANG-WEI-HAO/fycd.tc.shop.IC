@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.7';
+} from '../config.js?v=1.29.0';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.7';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.7';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.7';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.7';
-import { parseBtwFile } from './btw-parser.js?v=1.28.7';
-import { parseDocxFile } from './docx-parser.js?v=1.28.7';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.7';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.7';
+} from '../firebase.js?v=1.29.0';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.29.0';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.29.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.29.0';
+import { parseBtwFile } from './btw-parser.js?v=1.29.0';
+import { parseDocxFile } from './docx-parser.js?v=1.29.0';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.29.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.29.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,33 +44,57 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.7';
+} from './tspl-webusb.js?v=1.29.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const LAST_TPL_CACHE_KEY = 'fycd_last_label_tpl_v1';
 const WIFI_URL_CACHE_KEY = 'fycd_wifi_printer_url_v1';
+const PRODUCT_LABEL_EXT_KEY = 'fycd_product_label_meta_v1';
+const PRODUCTS_SYNC_CHANNEL = 'fycd_products_sync_v1';
 
-// 欄位別名雙向相容表（相容原版 .btw 的 porduct_name 歷史拼字與系統主檔）
+// 欄位別名雙向相容表（相容原版 .btw 的 porduct_name 歷史拼字、試算表中文欄位與進銷存商品主檔）
 const FIELD_ALIASES = {
   porduct_name: ['porduct_name', 'product_name', 'name', '品名', '商品名稱'],
   product_name: ['product_name', 'porduct_name', 'name', '品名', '商品名稱'],
   name: ['name', 'product_name', 'porduct_name', '品名', '商品名稱'],
-  valid_date: ['valid_date', 'exp_date', 'expiry_date', '效期', '有效日期'],
-  price: ['price', '售價', '單價'],
+  '品名': ['product_name', 'porduct_name', 'name', '品名', '商品名稱'],
+  valid_date: ['valid_date', 'validDate', 'exp_date', 'expiry_date', '效期', '有效日期'],
+  validDate: ['validDate', 'valid_date', 'exp_date', 'expiry_date', '效期', '有效日期'],
+  '效期': ['valid_date', 'validDate', 'exp_date', 'expiry_date', '效期', '有效日期'],
+  price: ['price', '售價', '單價', '訂價', '價格'],
+  '售價': ['price', '售價', '單價', '訂價', '價格'],
   barcode: ['barcode', 'code', '條碼'],
-  veget: ['veget', 'vegetarian_type', '素別'],
-  vegetarian_type: ['vegetarian_type', 'veget', '素別'],
-  unit: ['unit', '單位', '規格'],
+  '條碼': ['barcode', 'code', '條碼'],
+  veget: ['veget', 'vegetarian_type', '素別', '素食'],
+  vegetarian_type: ['vegetarian_type', 'veget', '素別', '素食'],
+  '素別': ['veget', 'vegetarian_type', '素別', '素食'],
+  unit: ['unit', '單位'],
+  '單位': ['unit', '單位'],
   company: ['company', 'supplier', '公司', '廠商', '供應商'],
   supplier: ['supplier', 'company', '供應商', '廠商', '公司'],
+  '公司': ['company', 'supplier', '公司', '供應商', '廠商'],
+  '供應商': ['supplier', 'company', '供應商', '公司', '廠商'],
   weight: ['weight', 'spec', '重量', '規格'],
   spec: ['spec', 'weight', '規格', '重量'],
+  '重量': ['weight', 'spec', '重量', '規格'],
   note: ['note', 'extra_line', '備註', '第3行'],
   extra_line: ['extra_line', 'note', '備註', '第3行'],
-  print: ['print', 'count', 'copies', '列印張數', '張數'],
-  count: ['count', 'print', 'copies', '數量']
+  '備註': ['note', 'extra_line', '備註', '第3行'],
+  category: ['category', '分類'],
+  '分類': ['category', '分類'],
+  cost: ['cost', '成本'],
+  '成本': ['cost', '成本'],
+  stock: ['stock', '庫存'],
+  '庫存': ['stock', '庫存'],
+  lowStock: ['lowStock', 'lowstock', '低庫存警戒', '低庫存'],
+  '低庫存警戒': ['lowStock', 'lowstock', '低庫存警戒', '低庫存'],
+  active: ['active', '啟用狀態', '啟用'],
+  '啟用狀態': ['active', '啟用狀態', '啟用'],
+  print: ['print', 'count', 'copies', 'qty', '印張數', '列印張數', '張數', '份數'],
+  count: ['count', 'print', 'copies', 'qty', '數量', '印張數'],
+  '印張數': ['print', 'count', 'copies', 'qty', '印張數', '列印張數', '張數']
 };
 
 const FIELD_DISPLAY_ZH = {
@@ -96,13 +120,133 @@ const FIELD_DISPLAY_ZH = {
   extra_line: '備註',
   print: '印張數',
   copies: '印張數',
-  count: '數量',
-  qty: '數量',
+  count: '印張數',
+  qty: '印張數',
   cost: '成本',
   stock: '庫存',
   lowstock: '低庫存警戒',
   active: '啟用狀態'
 };
+
+// 將同義／歷史拼字欄位折疊為唯一標準鍵（避免「品名」「備註」「印張數」重複出現，同時維持與試算表頁簽欄位一致）
+const CANONICAL_FIELD_MAP = {
+  porduct_name: 'product_name',
+  product_name: 'product_name',
+  name: 'product_name',
+  '品名': 'product_name',
+  '商品名稱': 'product_name',
+  barcode: 'barcode',
+  code: 'barcode',
+  '條碼': 'barcode',
+  price: 'price',
+  '售價': 'price',
+  '單價': 'price',
+  '訂價': 'price',
+  '價格': 'price',
+  weight: 'weight',
+  spec: 'weight',
+  '重量': 'weight',
+  '規格': 'weight',
+  unit: 'unit',
+  '單位': 'unit',
+  veget: 'veget',
+  vegetarian_type: 'veget',
+  '素別': 'veget',
+  '素食': 'veget',
+  valid_date: 'valid_date',
+  validdate: 'valid_date',
+  exp_date: 'valid_date',
+  expiry_date: 'valid_date',
+  '效期': 'valid_date',
+  '有效日期': 'valid_date',
+  note: 'note',
+  extra_line: 'note',
+  '備註': 'note',
+  '第3行': 'note',
+  company: 'company',
+  '公司': 'company',
+  supplier: 'supplier',
+  '供應商': 'supplier',
+  '廠商': 'supplier',
+  category: 'category',
+  '分類': 'category',
+  cost: 'cost',
+  '成本': 'cost',
+  stock: 'stock',
+  '庫存': 'stock',
+  lowstock: 'lowStock',
+  low_stock: 'lowStock',
+  '低庫存': 'lowStock',
+  '低庫存警戒': 'lowStock',
+  active: 'active',
+  '啟用': 'active',
+  '啟用狀態': 'active',
+  print: 'print',
+  count: 'print',
+  copies: 'print',
+  qty: 'print',
+  '印張數': 'print',
+  '列印張數': 'print',
+  '張數': 'print',
+  '份數': 'print',
+  '數量': 'print'
+};
+
+const PREFERRED_FIELD_ORDER = [
+  'product_name', 'barcode', 'price', 'weight', 'unit', 'veget',
+  'valid_date', 'note', 'company', 'supplier', 'category',
+  'cost', 'stock', 'lowStock', 'active', 'print'
+];
+
+function canonicalizeFieldKey(col) {
+  const raw = String(col || '').trim();
+  if (!raw) return '';
+  return CANONICAL_FIELD_MAP[raw.toLowerCase()] || CANONICAL_FIELD_MAP[raw] || raw;
+}
+
+function dedupeCanonicalColumns(cols) {
+  const seenKeys = new Set();
+  const seenLabels = new Set();
+  const out = [];
+  for (const raw of (cols || [])) {
+    const canon = canonicalizeFieldKey(raw);
+    if (!canon || canon === 'id' || canon === 'productId' || canon === 'fullName') continue;
+    const lowerKey = canon.toLowerCase();
+    const labelKey = formatFieldLabel(canon).toLowerCase();
+    if (seenKeys.has(lowerKey) || seenLabels.has(labelKey)) continue;
+    seenKeys.add(lowerKey);
+    seenLabels.add(labelKey);
+    out.push(canon);
+  }
+  out.sort((a, b) => {
+    const ia = PREFERRED_FIELD_ORDER.indexOf(a);
+    const ib = PREFERRED_FIELD_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return 0;
+  });
+  return out;
+}
+
+function loadProductLabelMetaMap() {
+  try {
+    const raw = localStorage.getItem(PRODUCT_LABEL_EXT_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getProductExtMeta(p, metaMap) {
+  if (!p) return {};
+  const map = metaMap || loadProductLabelMetaMap();
+  return (p.id && map[`id:${p.id}`])
+    || (p.barcode && map[`bc:${String(p.barcode).trim()}`])
+    || (p.name && map[`nm:${String(p.name).trim()}`])
+    || {};
+}
 
 function formatFieldLabel(col, withKey = false) {
   const raw = String(col || '');
@@ -313,11 +457,11 @@ const COMPILED_CELL_TPL_TABLE = new Map();
 // 字串視覺字寬 (em) 快取表：Map<text, number>（上限 4096 筆 LRU）
 const VISUAL_EM_TABLE = new Map();
 
-// 目前連接之資料表紀錄（Excel / CSV / 商品庫 / 進貨拋轉）
+// 目前連接之資料表紀錄（Excel / CSV / 商品庫 / 試算表 / 進貨拋轉）
 let dbSourceLabel = '預設範例 (1 筆)';
-let dbColumns = ['porduct_name', 'barcode', 'price', 'valid_date', 'veget', 'unit', 'print'];
+let dbColumns = ['product_name', 'barcode', 'price', 'weight', 'unit', 'veget', 'valid_date', 'note', 'company', 'print'];
 let dbRecords = [
-  { porduct_name: '範例素食商品', barcode: 'A091682503024', price: '150', valid_date: '20261231', veget: '全素', unit: '包', print: 3 }
+  { company: '崇元', product_name: '範例素食商品', barcode: 'A091682503024', price: '150', weight: '300g', unit: '包', veget: '全素', valid_date: '20261231', note: '', print: 3 }
 ];
 let dbRecordsVersion = 1;
 let curRecIdx = 0;
@@ -325,6 +469,9 @@ let curSheetIdx = 0;
 let activeWorkbook = null; // SheetJS workbook
 let activeHandoffBatchIds = [];
 let activeHandoffReceiptNo = '';
+let lastBcWarnSig = '';
+let worstBcOverflowRecIdx = -1;
+let leftFieldSearchQuery = '';
 
 // 列印設定狀態與快取世代計數
 let startCell = 1; // 1..cols
@@ -393,10 +540,24 @@ function pxPerMm() {
 function computeFitZoom() {
   const scrollEl = $('bt-canvas-scroll');
   const isPhone = window.innerWidth <= 560;
-  const padX = isPhone ? 28 : 56;
-  const padY = isPhone ? 56 : 80;
-  const availW = Math.max(220, (scrollEl?.clientWidth || (window.innerWidth - 32)) - padX);
-  const availH = Math.max(160, (scrollEl?.clientHeight || (window.innerHeight * 0.55)) - padY);
+  let padX = isPhone ? 32 : 76;
+  let padY = isPhone ? 76 : 112;
+  if (scrollEl) {
+    const cs = window.getComputedStyle(scrollEl);
+    const pt = parseFloat(cs.paddingTop) || 16;
+    const pb = parseFloat(cs.paddingBottom) || 40;
+    const pl = parseFloat(cs.paddingLeft) || 24;
+    const pr = parseFloat(cs.paddingRight) || 24;
+    const tipEl = scrollEl.querySelector('.bt-canvas-tip');
+    const nudgeEl = $('bt-pack-nudge-bar');
+    const tipH = (tipEl && tipEl.offsetParent !== null) ? (tipEl.offsetHeight + 10) : 0;
+    const nudgeH = (nudgeEl && !nudgeEl.classList.contains('hidden') && nudgeEl.offsetParent !== null) ? (nudgeEl.offsetHeight + 10) : 0;
+    // 加上 stage-wrap padding (12px) + stock-backing margin/border (24px) + 視覺留白 (12px)
+    padX = pl + pr + 28;
+    padY = pt + pb + tipH + nudgeH + 48;
+  }
+  const availW = Math.max(180, (scrollEl?.clientWidth || (window.innerWidth - 32)) - padX);
+  const availH = Math.max(140, (scrollEl?.clientHeight || (window.innerHeight * 0.55)) - padY);
   const p = template.page || {};
   const cols = Math.max(1, Number(p.cols) || 1);
   const rows = Math.max(1, Number(p.rows) || 1);
@@ -410,8 +571,8 @@ function computeFitZoom() {
     : pageW;
   const zx = availW / (targetW * BASE_PX_PER_MM);
   const zy = availH / (Math.max(pageH, labelH) * BASE_PX_PER_MM);
-  const minFloor = (pageW >= 130 || pageH >= 130) ? 0.18 : 0.72;
-  return Math.max(minFloor, Math.min(4, Math.round(Math.min(zx, zy) * 100) / 100));
+  const minFloor = (pageW >= 130 || pageH >= 130) ? 0.16 : 0.72;
+  return Math.max(minFloor, Math.min(4, Math.floor(Math.min(zx, zy) * 100) / 100));
 }
 
 function openMobileDrawer(which) {
@@ -1267,18 +1428,18 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
     const noWrapHScale = (availHmm * 0.94) / Math.max(0.1, base.totalNoWrapH);
     const cleanNoWrapScale = Math.min(1, noWrapWScale, noWrapHScale);
     if (cleanNoWrapScale >= 0.68 || nonEmptyLines.length === 1) {
-      return Math.max(0.45, cleanNoWrapScale);
+      return Math.max(0.25, cleanNoWrapScale);
     }
 
     // 超長多行文字允許自動折行，但逐步縮小字級直到折行後總高度完全容納於儲存格內不溢位
-    for (let sc = 0.92; sc >= 0.45; sc -= 0.04) {
+    for (let sc = 0.92; sc >= 0.25; sc -= 0.04) {
       const st = evalLayout(sc);
-      if (st.totalWrappedH <= availHmm * 0.93) return sc;
+      if (st.totalWrappedH <= availHmm * 0.92) return sc;
     }
-    return 0.45;
+    return 0.25;
   };
 
-  let html = `<table style="width:100%;height:100%;margin:0;box-sizing:border-box;border-collapse:collapse;table-layout:fixed;font-family:&quot;Noto Sans TC&quot;,&quot;Microsoft JhengHei&quot;,sans-serif;font-size:${defaultFontSize};line-height:1.15;">`;
+  let html = `<table style="width:100%;height:100%;margin:0;box-sizing:border-box;border-collapse:collapse;table-layout:fixed;font-family:&quot;Noto Sans TC&quot;,&quot;Microsoft JhengHei&quot;,sans-serif;font-size:${defaultFontSize};line-height:1.14;">`;
   if (colWidths) {
     html += '<colgroup>' + colWidths.map(cw => {
       const pct = sumColW > 0 ? ((Number(cw) || 0) / sumColW) * 100 : (100 / cols);
@@ -1318,9 +1479,9 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
       const va = (isObj && cell.vAlign) ? cell.vAlign : 'middle';
       const padMm = isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.0;
       const availWmm = Math.max(3, cellWmm - padMm * 2 - getStrokeMm(obj, 0.35));
-      const availHmm = Math.max(2.5, cellHmm - padMm * 2 - getStrokeMm(obj, 0.35));
+      const availHmm = Math.max(2.0, cellHmm - padMm * 2 - getStrokeMm(obj, 0.35));
       const pad = isPrint ? `${padMm.toFixed(2)}mm` : `${Math.max(1, padMm * ppm).toFixed(1)}px`;
-      const maxInnerH = isPrint ? `${availHmm.toFixed(2)}mm` : `${Math.max(6, availHmm * ppm).toFixed(1)}px`;
+      const maxInnerH = isPrint ? `${availHmm.toFixed(2)}mm` : `${Math.max(5, availHmm * ppm).toFixed(1)}px`;
       const defaultBorder = tblNoStroke ? 'none' : `${strokeUnit} ${strokeStyle} ${strokeColor}`;
       const borders = isObj && cell.borders ? cell.borders : null;
       const bCss = borders
@@ -1348,24 +1509,24 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
           const rStyle = run.italic ? 'italic' : 'normal';
           const rDeco = run.underline ? 'underline' : 'none';
           const rColor = run.color || fg;
-          return `<span style="font-family:${rFont};font-size:${rSize};font-weight:${rWeight};font-style:${rStyle};text-decoration:${rDeco};color:${rColor};">${txt}</span>`;
+          return `<span style="font-family:${rFont};font-size:${rSize};line-height:1.14;font-weight:${rWeight};font-style:${rStyle};text-decoration:${rDeco};color:${rColor};">${txt}</span>`;
         }).join('');
       } else {
         const raw = isObj ? (cell.text || '') : String(cell || '');
         const resolvedText = (!isPrint && showFieldPlaceholders) ? raw : resolveTableCellText(raw, rec);
         const baseMm = (Number(obj.fontPt) || 8) * ptToMm;
         const fitScale = computeCellFitScale([{ text: resolvedText, sizeMm: baseMm }], availWmm, availHmm);
-        const scaledFont = fitScale < 0.995
-          ? `font-size:${isPrint ? `${(baseMm * fitScale).toFixed(3)}mm` : `${Math.max(4.5, baseMm * fitScale * ppm).toFixed(2)}px`};`
-          : '';
-        contentHtml = `<span style="${scaledFont}">${esc(resolvedText).replace(/\r?\n/g, '<br/>')}</span>`;
+        const spanSize = isPrint
+          ? `${(baseMm * fitScale).toFixed(3)}mm`
+          : `${Math.max(4.5, baseMm * fitScale * ppm).toFixed(2)}px`;
+        contentHtml = `<span style="font-size:${spanSize};line-height:1.14;">${esc(resolvedText).replace(/\r?\n/g, '<br/>')}</span>`;
       }
 
       const spanAttrs = `${colspan > 1 ? ` colspan="${colspan}"` : ''}${rowspan > 1 ? ` rowspan="${rowspan}"` : ''}`;
       const isActiveCell = !isPrint && isCellInSelectedRange(obj.id, r, c);
       const cellDataAttrs = isPrint ? '' : ` data-cell-r="${r}" data-cell-c="${c}"`;
       const activeCellCss = isActiveCell ? 'box-shadow:inset 0 0 0 2px #0284c7;outline:1px solid #0284c7;outline-offset:-1px;background-image:linear-gradient(rgba(2,132,199,0.16),rgba(2,132,199,0.16));' : '';
-      html += `<td${spanAttrs}${cellDataAttrs} style="${bCss}${activeCellCss}box-sizing:border-box;padding:${pad};background-color:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;cursor:${isPrint ? 'default' : 'cell'};"><div style="box-sizing:border-box;max-height:${maxInnerH};overflow:hidden;line-height:1.15;">${contentHtml}</div></td>`;
+      html += `<td${spanAttrs}${cellDataAttrs} style="${bCss}${activeCellCss}box-sizing:border-box;padding:${pad};background-color:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;cursor:${isPrint ? 'default' : 'cell'};"><div style="box-sizing:border-box;max-height:${maxInnerH};overflow:hidden;font-size:0;line-height:1;">${contentHtml}</div></td>`;
     }
     html += '</tr>';
   }
@@ -1441,7 +1602,8 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
     }
   } else if (obj.type === 'table') {
     const rec = record || dbRecords[curRecIdx] || {};
-    el.innerHTML = buildTableHtml(obj, rec, false, ppm);
+    el.style.boxSizing = 'border-box';
+    el.innerHTML = `<div class="bt-tbl-clip" style="width:100%;height:100%;overflow:hidden;box-sizing:border-box;">${buildTableHtml(obj, rec, false, ppm)}</div>`;
     if (interactive && typeof attachTableDragGrips === 'function') {
       attachTableDragGrips(el, obj, ppm);
     }
@@ -1519,14 +1681,7 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
 }
 
 function renderCanvas() {
-  if (zoomMode === 'fit') {
-    zoomFactor = computeFitZoom();
-  }
-  if ($('tb-zoom')) {
-    $('tb-zoom').value = zoomMode === 'fit' ? 'fit' : String(zoomMode);
-  }
   syncToolbarPaperSelect();
-  const ppm = pxPerMm();
   const p = template.page;
   const cols = Math.max(1, Number(p.cols) || 1);
   const pageRows = Math.max(1, Number(p.rows) || 1);
@@ -1536,9 +1691,6 @@ function renderCanvas() {
   const labelH = Number(p.labelHeight) || (pageRows > 1 ? ((pageH - (p.marginTop || 0) - (p.marginBottom || 0) - (pageRows - 1) * (p.gapVert || 0)) / pageRows) : pageH);
   const gapH = Number(p.gapHorz) || 0;
   const gapV = pageRows > 1 ? (Number(p.gapVert) || 0) : 0;
-  const marginL = Number(p.marginLeft) || 0;
-  const marginT = Number(p.marginTop) || 0;
-  const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : (p.shape === 'ellipse' ? 999 : 0);
   const orientLabel = pageW > pageH ? '橫印' : (pageH > pageW ? '直印' : '正方');
 
   const isLargeSheet = pageW >= 130 || pageH >= 130;
@@ -1575,7 +1727,7 @@ function renderCanvas() {
     curRecIdx = firstSheetHit.recordIndex;
   }
 
-  // 智慧偵測是否尚未排滿 A4 紙張或僅有單筆範例商品（主動顯示一鍵排滿與多商品遞補引導橫幅）
+  // 智慧偵測是否尚未排滿 A4 紙張或僅有單筆範例商品（在計算 fit 縮放前先決定橫幅顯隱，避免橫幅撐高擠出紙張介面）
   const nudgeBar = $('bt-pack-nudge-bar');
   if (nudgeBar) {
     let showNudge = false;
@@ -1587,8 +1739,8 @@ function renderCanvas() {
       const isSingleUnpacked = pageRows === 1 && cols === 1 && (bW < pageW * 0.84 || bH < pageH * 0.84);
       const singleTbl = objs.length === 1 && objs[0].type === 'table' ? objs[0] : null;
       const hasTableMismatch = Boolean(singleTbl && (Math.abs((Number(singleTbl.w) || 0) - labelW) > 2 || Math.abs((Number(singleTbl.h) || 0) - labelH) > 2));
-      const fitCols = Math.max(1, Math.floor((pageW - 6 + gapH + 0.35) / (bW + gapH)));
-      const fitRows = Math.max(1, Math.floor((pageH - 6 + gapV + 0.35) / (bH + gapV)));
+      const fitCols = Math.max(1, Math.floor((pageW - 10 + gapH + 0.05) / (bW + gapH)));
+      const fitRows = Math.max(1, Math.floor((pageH - 10 + gapV + 0.05) / (bH + gapV)));
       const canPackMore = fitCols > cols || fitRows > pageRows || (cols === 1 && bW >= 55 && bW <= pageW * 0.68);
       const needsMoreProducts = isMultiSlot && previewPack.totalStickers <= (p.duplicatePerRecord ? 2 : 1);
 
@@ -1606,6 +1758,15 @@ function renderCanvas() {
     }
   }
 
+  if (zoomMode === 'fit') {
+    zoomFactor = computeFitZoom();
+  }
+  if ($('tb-zoom')) {
+    $('tb-zoom').value = zoomMode === 'fit' ? 'fit' : String(zoomMode);
+  }
+  const ppm = pxPerMm();
+  const radiusPx = p.shape === 'round-rect' ? (Number(p.cornerRadius ?? 1.5) * ppm) : (p.shape === 'ellipse' ? 999 : 0);
+
   const backing = $('bt-stock-backing');
   backing.style.width = `${pageW * ppm}px`;
   backing.style.height = `${pageH * ppm}px`;
@@ -1616,7 +1777,7 @@ function renderCanvas() {
   const sheetRecordsDigest = expectedGhosts > 0
     ? previewSheet.slice(1, pageRows * cols).map(c => (c && c.record) ? Object.values(c.record).join('\x1f') : '~').join('\x1e')
     : '';
-  const ghostSig = `${pageRows}x${cols}|${ppm.toFixed(4)}|${effML.toFixed(2)}|${effMT.toFixed(2)}|${labelW}|${labelH}|${gapH}|${gapV}|${radiusPx.toFixed(2)}|${curSheetIdx}|${startCell}|${previewPack.cacheId}|${previewPack.rows.length}|${Number(template.dpi) || 300}|${JSON.stringify(objs)}|${sheetRecordsDigest}`;
+  const ghostSig = `${pageRows}x${cols}|${ppm.toFixed(4)}|${effML.toFixed(2)}|${effMT.toFixed(2)}|${labelW}|${labelH}|${gapH}|${gapV}|${radiusPx.toFixed(2)}|${curSheetIdx}|${startCell}|${previewPack.cacheId}|${previewPack.rows.length}|${Number(template.dpi) || 300}|${showFieldPlaceholders ? 1 : 0}|${JSON.stringify(objs)}|${sheetRecordsDigest}`;
 
   if (ghostSig !== lastGhostRenderSig || backing.querySelectorAll('.bt-ghost-label').length !== expectedGhosts) {
     lastGhostRenderSig = ghostSig;
@@ -1727,24 +1888,40 @@ let lastObjectsTreeSig = '';
 
 function renderLeftTrees(sampleRecordOpt) {
   $('bt-db-source-badge').textContent = dbSourceLabel;
+  const canonCols = dedupeCanonicalColumns(dbColumns);
+  if (canonCols.length && canonCols.join('\x01') !== dbColumns.join('\x01')) {
+    dbColumns = canonCols;
+  }
+  if ($('bt-fields-count-badge')) {
+    $('bt-fields-count-badge').textContent = `${dbColumns.length} 欄`;
+  }
   const sampleRec = sampleRecordOpt || dbRecords[curRecIdx] || {};
-  const sampleValues = dbColumns.map(col => normalizeCellValue(lookupRecordField(sampleRec, col) ?? ''));
-  const fieldsSig = `${dbColumns.join('\x01')}\x02${sampleValues.join('\x01')}`;
+  const q = leftFieldSearchQuery.trim().toLowerCase();
+  const visibleCols = q
+    ? dbColumns.filter(col => formatFieldLabel(col).toLowerCase().includes(q) || col.toLowerCase().includes(q))
+    : dbColumns;
+  const sampleValues = visibleCols.map(col => normalizeCellValue(lookupRecordField(sampleRec, col) ?? ''));
+  const fieldsSig = `${q}\x02${visibleCols.join('\x01')}\x02${sampleValues.join('\x01')}`;
 
   const fTree = $('bt-db-fields-tree');
   if (fTree && fieldsSig !== lastFieldsTreeSig) {
     lastFieldsTreeSig = fieldsSig;
-    fTree.innerHTML = dbColumns.map((col, idx) => {
-      const sample = sampleValues[idx];
-      const zhLabel = formatFieldLabel(col);
-      return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布或點選 + 建立欄位（對應：{{${col}}}）">
-        <span>📄 <strong>${zhLabel}</strong>${zhLabel !== col ? ` <span style="font-size:10px;color:#94a3b8;font-weight:400;">${col}</span>` : ''}</span>
-        <span style="display:inline-flex;align-items:center;gap:4px;">
-          <span style="color:#64748b;font-size:11px;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
-          <button type="button" class="bt-btn bt-btn-outline" data-tap-add-field="${col}" style="height:20px;padding:0 5px;font-size:11px;" title="新增此欄位至畫布">＋</button>
-        </span>
-      </li>`;
-    }).join('');
+    fTree.innerHTML = visibleCols.length
+      ? visibleCols.map((col, idx) => {
+          const sample = sampleValues[idx];
+          const zhLabel = formatFieldLabel(col);
+          return `<li class="bt-tree-item bt-field-pill" draggable="true" data-drag-field="${col}" title="拖曳至畫布或點選 ＋ 建立欄位（對應試算表「${zhLabel}」／{{${col}}}）">
+            <span class="bt-field-pill-main">
+              <span class="bt-field-pill-dot"></span>
+              <strong>${zhLabel}</strong>
+            </span>
+            <span class="bt-field-pill-right">
+              <span class="bt-field-pill-sample">${sample || '—'}</span>
+              <button type="button" class="bt-btn bt-btn-outline bt-field-add-btn" data-tap-add-field="${col}" title="新增「${zhLabel}」至畫布">＋</button>
+            </span>
+          </li>`;
+        }).join('')
+      : `<li style="padding:10px 6px;text-align:center;color:#94a3b8;font-size:11.5px;">找不到符合「${q}」的欄位</li>`;
 
     fTree.querySelectorAll('[data-drag-field]').forEach(li => {
       li.addEventListener('dragstart', e => {
@@ -1765,6 +1942,9 @@ function renderLeftTrees(sampleRecordOpt) {
 
   const oTree = $('bt-objects-tree');
   const objs = template.objects || [];
+  if ($('bt-layers-count-badge')) {
+    $('bt-layers-count-badge').textContent = `${objs.length}`;
+  }
   const objsSig = `${selectedObjId || ''}|${objs.map(o => `${o.id}:${o.type}:${o.name || ''}:${Number(o.x).toFixed(1)},${Number(o.y).toFixed(1)}`).join('\x01')}`;
   if (oTree && objsSig !== lastObjectsTreeSig) {
     lastObjectsTreeSig = objsSig;
@@ -2739,11 +2919,11 @@ document.querySelectorAll('#obj-prop-tree button').forEach(b => b.onclick = () =
 function setActiveRecords(label, rows, opts = {}) {
   dbSourceLabel = label;
   const cleanRows = rows.filter(r => Object.values(r).some(v => String(v ?? '').trim() !== ''));
-  dbRecords = cleanRows.length ? cleanRows : [{ porduct_name: '無資料列', barcode: '0000', price: '0', valid_date: '', print: 1 }];
+  dbRecords = cleanRows.length ? cleanRows : [{ product_name: '無資料列', barcode: '0000', price: '0', valid_date: '', print: 1 }];
   const colSet = new Set();
   dbRecords.slice(0, 50).forEach(r => Object.keys(r).forEach(k => colSet.add(k)));
-  ['porduct_name', 'barcode', 'price', 'valid_date', 'print'].forEach(k => colSet.add(k));
-  dbColumns = [...colSet];
+  ['product_name', 'barcode', 'price', 'weight', 'unit', 'veget', 'valid_date', 'note', 'company', 'print'].forEach(k => colSet.add(k));
+  dbColumns = dedupeCanonicalColumns([...colSet]);
   dbRecordsVersion += 1;
   curRecIdx = 0;
   curSheetIdx = 0;
@@ -3986,8 +4166,7 @@ async function handleBtwFileImport(file) {
     template = imported;
     selectedObjId = null;
     if (imported.dbConfig?.detectedFields?.length) {
-      const merged = new Set([...dbColumns, ...imported.dbConfig.detectedFields]);
-      dbColumns = [...merged];
+      dbColumns = dedupeCanonicalColumns([...dbColumns, ...imported.dbConfig.detectedFields]);
     }
     renderCanvas();
     const geoLabel = report.geometrySource === 'binary' ? '二進位座標還原' : '啟發式推斷';
@@ -4000,7 +4179,7 @@ async function handleBtwFileImport(file) {
   }
 }
 
-// ---------------- F8-01: 接收來自進銷存「產品總表 / 進貨入庫單」之一鍵拋轉套印 ----------------
+// ---------------- F8-01: 接收來自進銷存「產品總表 / 進貨入庫單 / 試算表」之一鍵拋轉套印 ----------------
 function consumeInboundHandoffIfPresent() {
   try {
     const raw = localStorage.getItem(HANDOFF_KEY);
@@ -4014,19 +4193,16 @@ function consumeInboundHandoffIfPresent() {
 
     const rows = payload.items.map(it => ({
       company: it.company ?? '',
-      supplier: it.supplier ?? '',
-      porduct_name: it.name || '',
-      product_name: it.name || '',
+      supplier: it.supplier ?? it.company ?? '',
+      product_name: it.name || it.product_name || '',
       barcode: it.barcode || '',
       price: normalizeCellValue(it.price ?? ''),
       weight: it.weight ?? it.spec ?? '',
-      valid_date: it.validDate || '',
       unit: it.unit || '',
       veget: it.veget ?? '全素',
+      valid_date: it.validDate || it.valid_date || '',
       note: it.note || '',
-      extra_line: it.note || '',
       category: it.category || '',
-      count: Number(it.qty) || 1,
       print: Number(it.print ?? it.qty) || 1
     }));
     setActiveRecords(payload.title || `進銷存拋轉 (${rows.length} 筆)`, rows, { skipRender: Boolean(payload.presetKey) });
@@ -5219,13 +5395,23 @@ $('tb-redo').onclick = () => {
 };
 
 // ---------------- 一鍵等比放大／縮放畫布元件（支援將小條碼標籤放大至 A5 / A4 直印或橫印參照單） ----------------
+function getWidestBarcodeSampleValue(obj) {
+  const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
+  let bestVal = resolveObjectValue(obj, curRecord, 0) || 'CY-0001';
+  const limit = Math.min(dbRecords.length, 80);
+  for (let i = 0; i < limit; i++) {
+    const v = String(resolveObjectValue(obj, dbRecords[i], 0) || '');
+    if (v.length > bestVal.length) bestVal = v;
+  }
+  return bestVal;
+}
+
 function scaleTemplateObjectsToFitLabel(targetW, targetH) {
   const objs = template.objects || [];
   if (!objs.length || targetW <= 0 || targetH <= 0) return false;
-  const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
   const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
 
-  // 先精確計算目前每個元件（含條碼實際渲染寬高）的整體外框
+  // 先精確計算目前每個元件（含資料集最長條碼實際渲染寬高）的整體外框
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   objs.forEach(obj => {
     const ox = Number(obj.x) || 0;
@@ -5234,7 +5420,7 @@ function scaleTemplateObjectsToFitLabel(targetW, targetH) {
     let oh = Math.max(1, Number(obj.h) || 4);
     if (obj.type === 'barcode') {
       const res = renderBarcodeSVG({
-        value: resolveObjectValue(obj, curRecord, 0) || 'CY-0001',
+        value: getWidestBarcodeSampleValue(obj),
         symbology: obj.symbology || 'Code 128',
         subset: obj.subset || 'Auto',
         xDots: obj.xDots || 2,
@@ -5255,24 +5441,24 @@ function scaleTemplateObjectsToFitLabel(targetW, targetH) {
 
   const spanW = Math.max(1, maxX - minX);
   const spanH = Math.max(1, maxY - minY);
-  const padX = Math.max(1.2, Math.round(targetW * 0.06 * 10) / 10);
-  const padY = Math.max(1.0, Math.round(targetH * 0.06 * 10) / 10);
+  const padX = Math.max(1.0, Math.round(targetW * 0.05 * 10) / 10);
+  const padY = Math.max(0.8, Math.round(targetH * 0.05 * 10) / 10);
   const availW = Math.max(4, targetW - padX * 2);
   const availH = Math.max(3, targetH - padY * 2);
   const scale = Math.min(availW / spanW, availH / spanH);
 
   const newSpanW = spanW * scale;
   const newSpanH = spanH * scale;
-  const startX = (targetW - newSpanW) / 2;
-  const startY = (targetH - newSpanH) / 2;
+  const startX = Math.max(0, (targetW - newSpanW) / 2);
+  const startY = Math.max(0, (targetH - newSpanH) / 2);
 
   objs.forEach(obj => {
     const relX = (Number(obj.x) || 0) - minX;
     const relY = (Number(obj.y) || 0) - minY;
     obj.x = Math.max(0, Math.round((startX + relX * scale) * 10) / 10);
     obj.y = Math.max(0, Math.round((startY + relY * scale) * 10) / 10);
-    obj.w = Math.max(2, Math.round((Number(obj.w) || 10) * scale * 10) / 10);
-    obj.h = Math.max(1, Math.round((Number(obj.h) || 4) * scale * 10) / 10);
+    obj.w = Math.min(targetW - obj.x, Math.max(2, Math.round((Number(obj.w) || 10) * scale * 10) / 10));
+    obj.h = Math.min(targetH - obj.y, Math.max(1, Math.round((Number(obj.h) || 4) * scale * 10) / 10));
 
     if (obj.type === 'text') {
       obj.fontPt = Math.min(300, Math.max(4, Math.round((Number(obj.fontPt) || 8) * scale * 2) / 2));
@@ -5287,20 +5473,21 @@ function scaleTemplateObjectsToFitLabel(targetW, targetH) {
         let nextDots = Math.max(1, Math.min(100, Math.round(rawDots)));
         obj.barHeightMm = Math.min(260, Math.max(1.5, Math.round((Number(obj.barHeightMm) || 6) * scale * 10) / 10));
         obj.humanPt = Math.min(120, Math.max(3, Math.round((Number(obj.humanPt) || 5) * scale * 2) / 2));
-        // 驗證整數點量化後條碼總寬度不超出標籤邊界
-        const testRes = renderBarcodeSVG({
-          value: resolveObjectValue(obj, curRecord, 0) || 'CY-0001',
-          symbology: obj.symbology || 'Code 128',
-          subset: obj.subset || 'Auto',
-          xDots: nextDots,
-          dpi,
-          barHeightMm: obj.barHeightMm,
-          humanPos: obj.humanPos || 'below',
-          humanAlign: obj.humanAlign || 'center',
-          humanPt: obj.humanPt
-        });
-        if (nextDots > 1 && (obj.x + testRes.widthMm) > (targetW - Math.min(2, padX * 0.5))) {
-          nextDots = Math.max(1, Math.floor(rawDots));
+        const sampleVal = getWidestBarcodeSampleValue(obj);
+        while (nextDots > 1) {
+          const testRes = renderBarcodeSVG({
+            value: sampleVal,
+            symbology: obj.symbology || 'Code 128',
+            subset: obj.subset || 'Auto',
+            xDots: nextDots,
+            dpi,
+            barHeightMm: obj.barHeightMm,
+            humanPos: obj.humanPos || 'below',
+            humanAlign: obj.humanAlign || 'center',
+            humanPt: obj.humanPt
+          });
+          if ((obj.x + testRes.widthMm) <= (targetW - 0.4)) break;
+          nextDots -= 1;
         }
         obj.xDots = nextDots;
       }
@@ -5312,7 +5499,6 @@ function scaleTemplateObjectsToFitLabel(targetW, targetH) {
 function computeTemplateObjectsBounds() {
   const objs = template?.objects || [];
   if (!objs.length) return null;
-  const curRecord = dbRecords[curRecIdx] || dbRecords[0] || {};
   const dpi = Number(template.dpi) || DEFAULT_PRINTER_DPI;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   objs.forEach(obj => {
@@ -5322,7 +5508,7 @@ function computeTemplateObjectsBounds() {
     let oh = Math.max(0.5, Number(obj.h) || 4);
     if (obj.type === 'barcode') {
       const res = renderBarcodeSVG({
-        value: resolveObjectValue(obj, curRecord, 0) || 'CY-0001',
+        value: getWidestBarcodeSampleValue(obj),
         symbology: obj.symbology || 'Code 128',
         subset: obj.subset || 'Auto',
         xDots: obj.xDots || 2,
@@ -5334,6 +5520,15 @@ function computeTemplateObjectsBounds() {
       });
       ow = res.widthMm;
       oh = res.heightMm;
+    } else if (obj.type === 'table') {
+      if (Array.isArray(obj.colWidthsMm) && obj.colWidthsMm.length === Math.max(1, Number(obj.cols) || 1)) {
+        const sumW = obj.colWidthsMm.reduce((a, b) => a + (Number(b) || 0), 0);
+        if (sumW > ow) ow = sumW;
+      }
+      if (Array.isArray(obj.rowHeightsMm) && obj.rowHeightsMm.length === Math.max(1, Number(obj.rows) || 1)) {
+        const sumH = obj.rowHeightsMm.reduce((a, b) => a + (Number(b) || 0), 0);
+        if (sumH > oh) oh = sumH;
+      }
     }
     if (ox < minX) minX = ox;
     if (oy < minY) minY = oy;
@@ -5350,16 +5545,16 @@ function computeTemplateObjectsBounds() {
   };
 }
 
-function normalizeTemplateObjectsOrigin() {
+function normalizeTemplateObjectsOrigin(forceNormalize = false) {
   const bbox = computeTemplateObjectsBounds();
   if (!bbox) return null;
   const p = template?.page || {};
   const isSingleStage = Math.max(1, Number(p.rows) || 1) === 1 && Math.max(1, Number(p.cols) || 1) === 1;
   const hasTable = (template?.objects || []).some(o => o.type === 'table');
-  if ((isSingleStage || hasTable) && (Math.abs(bbox.minX) > 0.05 || Math.abs(bbox.minY) > 0.05)) {
+  if ((forceNormalize || isSingleStage || hasTable) && (Math.abs(bbox.minX) > 0.02 || Math.abs(bbox.minY) > 0.02)) {
     (template.objects || []).forEach(obj => {
-      obj.x = Math.round(((Number(obj.x) || 0) - bbox.minX) * 100) / 100;
-      obj.y = Math.round(((Number(obj.y) || 0) - bbox.minY) * 100) / 100;
+      obj.x = Math.max(0, Math.round(((Number(obj.x) || 0) - bbox.minX) * 100) / 100);
+      obj.y = Math.max(0, Math.round(((Number(obj.y) || 0) - bbox.minY) * 100) / 100);
     });
     return computeTemplateObjectsBounds();
   }
@@ -5377,20 +5572,21 @@ function scaleCardObjectsToSize(targetW, targetH, opts = {}) {
   if (!bbox) return false;
   const sx = targetW / Math.max(1, bbox.w);
   const sy = targetH / Math.max(1, bbox.h);
-  if (Math.abs(sx - 1) < 0.008 && Math.abs(sy - 1) < 0.008 && Math.abs(bbox.minX) < 0.08 && Math.abs(bbox.minY) < 0.08) {
+  if (Math.abs(sx - 1) < 0.004 && Math.abs(sy - 1) < 0.004 && Math.abs(bbox.minX) < 0.03 && Math.abs(bbox.minY) < 0.03 && bbox.maxX <= targetW + 0.05 && bbox.maxY <= targetH + 0.05) {
     return true;
   }
   const sMin = Math.min(sx, sy);
   const fontScale = opts.scaleFonts === false
     ? 1
-    : (sMin < 1 ? Math.max(0.58, Math.pow(sMin, 0.85)) : Math.min(1.65, Math.pow(sMin, 0.72)));
+    : (sMin < 1 ? Math.max(0.55, Math.pow(sMin, 0.86)) : Math.min(1.65, Math.pow(sMin, 0.72)));
+  const f2 = v => Math.floor((Number(v) || 0) * 100) / 100;
   const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 
   objs.forEach(obj => {
     obj.x = r2(Math.max(0, ((Number(obj.x) || 0) - bbox.minX) * sx));
     obj.y = r2(Math.max(0, ((Number(obj.y) || 0) - bbox.minY) * sy));
-    obj.w = r2(Math.max(1.5, (Number(obj.w) || bbox.w) * sx));
-    obj.h = r2(Math.max(1.0, (Number(obj.h) || bbox.h) * sy));
+    obj.w = Math.min(f2(targetW - obj.x), r2(Math.max(1.5, (Number(obj.w) || bbox.w) * sx)));
+    obj.h = Math.min(f2(targetH - obj.y), r2(Math.max(1.0, (Number(obj.h) || bbox.h) * sy)));
 
     if (obj.type === 'table') {
       if (Array.isArray(obj.colWidthsMm) && obj.colWidthsMm.length) {
@@ -5406,19 +5602,19 @@ function scaleCardObjectsToSize(targetW, targetH, opts = {}) {
         obj.rowHeightsMm = scaledRows;
       }
       if (Math.abs(fontScale - 1) > 0.03) {
-        obj.fontPt = Math.round(Math.max(7, Math.min(110, (Number(obj.fontPt) || 16) * fontScale)) * 2) / 2;
+        obj.fontPt = Math.round(Math.max(6.5, Math.min(110, (Number(obj.fontPt) || 16) * fontScale)) * 2) / 2;
         if (Array.isArray(obj.cells)) {
           obj.cells.forEach(rowArr => {
             if (!Array.isArray(rowArr)) return;
             rowArr.forEach(cell => {
               if (!cell || typeof cell !== 'object') return;
               if (cell.paddingMm !== undefined) {
-                cell.paddingMm = r2(Math.max(0.8, Math.min(5, Number(cell.paddingMm) * Math.min(1.15, Math.max(0.7, sMin)))));
+                cell.paddingMm = r2(Math.max(0.6, Math.min(5, Number(cell.paddingMm) * Math.min(1.15, Math.max(0.65, sMin)))));
               }
               if (Array.isArray(cell.runs)) {
                 cell.runs.forEach(rn => {
                   if (rn && rn.sizePt) {
-                    rn.sizePt = Math.round(Math.max(7, Math.min(120, Number(rn.sizePt) * fontScale)) * 2) / 2;
+                    rn.sizePt = Math.round(Math.max(6.5, Math.min(120, Number(rn.sizePt) * fontScale)) * 2) / 2;
                   }
                 });
               }
@@ -5439,7 +5635,7 @@ function scaleCardObjectsToSize(targetW, targetH, opts = {}) {
 }
 
 /**
- * 一鍵依目前畫布上的表格／標籤大小自動排滿整張 A4（不論直印或橫印皆自動調整填滿不浪費紙張），
+ * 一鍵依目前畫布上的表格／標籤大小自動排滿整張 A4（不論直印或橫印皆自動調整填滿且嚴格守在紙張安全邊界內不溢出），
  * 並可自動將系統商品（或已載入清單）連續遞補進同頁所有格位。
  */
 function autoPackCanvasToFillSheet(opts = {}) {
@@ -5450,6 +5646,7 @@ function autoPackCanvasToFillSheet(opts = {}) {
     skipUndo = false,
     silent = false
   } = opts;
+  const f2 = v => Math.floor((Number(v) || 0) * 100) / 100;
   const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 
   if (!(template.objects || []).length) {
@@ -5462,6 +5659,8 @@ function autoPackCanvasToFillSheet(opts = {}) {
       else if (dbRecords.length <= 1) populateDemoMultiProductsForPacking();
     }
     renderCanvas();
+    const scrollEl = $('bt-canvas-scroll');
+    if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
     if (!silent) toast('ok', `⚡ 已自動套用滿版貨架卡（每頁 ${template.page.rows * template.page.cols} 張）並載入商品遞補！`);
     return;
   }
@@ -5472,133 +5671,7 @@ function autoPackCanvasToFillSheet(opts = {}) {
   const oldCols = Math.max(1, Number(p.cols) || 1);
   const wasSingleSlot = (oldRows === 1 && oldCols === 1);
 
-  const bbox = normalizeTemplateObjectsOrigin() || computeTemplateObjectsBounds();
-  let cardW = r2(bbox ? bbox.w : (Number(p.labelWidth) || 100));
-  let cardH = r2(bbox ? bbox.h : (Number(p.labelHeight) || 30));
-
-  let pageW = Number(p.pageWidth) || 297;
-  let pageH = Number(p.pageHeight) || 210;
-  if (pageW < 130 && pageH < 130) {
-    pageW = cardW > 102 ? 297 : 210;
-    pageH = cardW > 102 ? 210 : 297;
-  }
-  if (targetOrient === 'landscape' && pageW < pageH) {
-    [pageW, pageH] = [pageH, pageW];
-  } else if (targetOrient === 'portrait' && pageW > pageH) {
-    [pageW, pageH] = [pageH, pageW];
-  }
-
-  // 若為內建貨架小卡／大卡在直印與橫印之間切換且未要求強制均分拉滿，直接對齊最佳化直／橫滿版規格
-  const tName = String(template.name || '');
-  if (!stretchFullBleed && (template.objects || []).length === 1 && template.objects[0].type === 'table') {
-    if (tName.startsWith('貨架小卡')) {
-      const wantP = pageH > pageW;
-      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 27.8) < 1) {
-        applyShelfPreset('shelf_small_p', { silent: true, skipUndo: true });
-        if (!silent) toast('ok', '🔄 已切換為 A4 直印並自動排滿 20 張貨架小卡（10排×2欄）！');
-        return;
-      }
-      if (!wantP && Math.abs(cardW - 100) < 1 && Math.abs(cardH - 28.7) < 1) {
-        applyShelfPreset('shelf_small', { silent: true, skipUndo: true });
-        if (!silent) toast('ok', '🔄 已切換為 A4 橫印並自動排滿 14 張貨架小卡（7排×2欄）！');
-        return;
-      }
-    } else if (tName.startsWith('貨架大卡')) {
-      const wantP = pageH > pageW;
-      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 40.0) < 1.2) {
-        applyShelfPreset('shelf_large_p', { silent: true, skipUndo: true });
-        if (!silent) toast('ok', '🔄 已切換為 A4 直印並自動排滿 14 張貨架大卡（7排×2欄）！');
-        return;
-      }
-      if (!wantP && Math.abs(cardW - 100) < 1 && Math.abs(cardH - 41) < 1) {
-        applyShelfPreset('shelf_large', { silent: true, skipUndo: true });
-        if (!silent) toast('ok', '🔄 已切換為 A4 橫印並自動排滿 10 張貨架大卡（5排×2欄）！');
-        return;
-      }
-    }
-  }
-
-  const hasTableOrRect = (template.objects || []).some(o => o.type === 'table' || o.type === 'rect');
-  const gap = (!wasSingleSlot && p.gapHorz !== undefined) ? (Number(p.gapHorz) || 0) : (hasTableOrRect ? 0 : 2);
-  // 預留 5mm 安全邊距，避免一般雷射／噴墨印表機非滿版列印時將最後一排擠到第二頁
-  const minMargin = 5.0;
-  const usableW = pageW - minMargin * 2;
-  const usableH = pageH - minMargin * 2;
-
-  if (cardW > usableW) cardW = r2(usableW);
-  if (cardH > usableH) cardH = r2(usableH);
-
-  let cols = Math.max(1, Math.floor((usableW + gap + 0.01) / (cardW + gap)));
-  // 防浪費寬度：若單欄但卡片寬度 <= 紙寬 68%（如 130mm 卡片轉到 210mm A4 直印），自動縮為雙欄並排 (100mm×2)
-  if (cols === 1 && cardW >= 55 && cardW <= pageW * 0.68) {
-    cardW = r2((pageW - 10 - gap) / 2);
-    cols = 2;
-  } else if (cols * cardW + (cols - 1) * gap < pageW * 0.76) {
-    // 若只差一點點就能多塞 1 欄（例如 100mm 卡在 297mm 橫印差 4mm 就能排 3 欄），微縮 <= 8% 即可多排 1 欄不留大片白邊
-    const nextCols = cols + 1;
-    const fitNextW = r2((pageW - 10 - (nextCols - 1) * gap) / nextCols);
-    if (fitNextW >= cardW * 0.91 && fitNextW >= 45) {
-      cardW = fitNextW;
-      cols = nextCols;
-    }
-  }
-
-  let rows = Math.max(1, Math.floor((usableH + gap + 0.01) / (cardH + gap)));
-  if (rows === 1 && cardH >= 20 && cardH <= pageH * 0.68) {
-    cardH = r2((pageH - 10 - gap) / 2);
-    rows = 2;
-  } else if (rows * cardH + (rows - 1) * gap < pageH * 0.80) {
-    const nextRows = rows + 1;
-    const fitNextH = r2((pageH - 10 - (nextRows - 1) * gap) / nextRows);
-    if (fitNextH >= cardH * 0.91 && fitNextH >= 14) {
-      cardH = fitNextH;
-      rows = nextRows;
-    }
-  }
-
-  if (stretchFullBleed) {
-    cardW = r2((pageW - 10 - (cols - 1) * gap) / cols);
-    cardH = r2((pageH - 10 - (rows - 1) * gap) / rows);
-  }
-
-  scaleCardObjectsToSize(cardW, cardH, { scaleFonts: !stretchFullBleed });
-
-  const usedW = cols * cardW + (cols - 1) * gap;
-  const usedH = rows * cardH + (rows - 1) * gap;
-  const ml = r2(Math.max(0, (pageW - usedW) / 2));
-  const mt = r2(Math.max(0, (pageH - usedH) / 2));
-
-  p.mediaType = 'continuous';
-  p.pageWidth = pageW;
-  p.pageHeight = pageH;
-  p.heightMm = pageH;
-  p.orientation = pageW >= pageH ? 'landscape' : 'portrait';
-  p.cols = cols;
-  p.rows = rows;
-  p.labelWidth = cardW;
-  p.labelHeight = cardH;
-  p.gapHorz = gap;
-  p.gapVert = gap;
-  p.marginLeft = ml;
-  p.marginRight = ml;
-  p.marginTop = mt;
-  p.marginBottom = mt;
-  p.alignSheetCenter = true;
-
-  // 若使用者原本是在 1×1 A4 單頁畫一個表格（如自訂表格要讓不同商品遞補），預設不重複印雙份，讓每格依序遞補不同商品
-  if (wasSingleSlot) {
-    p.duplicatePerRecord = false;
-    if ($('pr-duplicate-per-rec')) $('pr-duplicate-per-rec').checked = false;
-  }
-
-  const wifiPreset = PRINTER_PRESETS.find(pr => pr.id === 'wifi_driver');
-  if (wifiPreset) {
-    template.printerName = wifiPreset.name;
-    template.dpi = wifiPreset.dpi;
-    template.printerLang = wifiPreset.lang;
-  }
-  if ($('pr-continuous-pack')) $('pr-continuous-pack').checked = true;
-
+  // 先載入多商品遞補資料，確保條碼寬度與文字欄位依實際商品集精準計算不超框
   if (bringInAllProducts) {
     startCell = 1;
     if (dbRecords.length <= 1 || dbSourceLabel.startsWith('預設範例')) {
@@ -5620,10 +5693,160 @@ function autoPackCanvasToFillSheet(opts = {}) {
     }
   }
 
+  const bbox = normalizeTemplateObjectsOrigin(true) || computeTemplateObjectsBounds();
+  const hasTable = (template.objects || []).some(o => o.type === 'table');
+  let cardW = r2(hasTable && bbox ? bbox.w : (wasSingleSlot && bbox ? bbox.w : (Number(p.labelWidth) || (bbox ? bbox.w : 100))));
+  let cardH = r2(hasTable && bbox ? bbox.h : (wasSingleSlot && bbox ? bbox.h : (Number(p.labelHeight) || (bbox ? bbox.h : 30))));
+
+  let pageW = Number(p.pageWidth) || 297;
+  let pageH = Number(p.pageHeight) || 210;
+  if (pageW < 130 && pageH < 130) {
+    pageW = cardW > 102 ? 297 : 210;
+    pageH = cardW > 102 ? 210 : 297;
+  }
+  if (targetOrient === 'landscape' && pageW < pageH) {
+    [pageW, pageH] = [pageH, pageW];
+  } else if (targetOrient === 'portrait' && pageW > pageH) {
+    [pageW, pageH] = [pageH, pageW];
+  }
+
+  // 若為內建貨架小卡／大卡在直印與橫印之間切換且未要求強制均分拉滿，直接對齊最佳化直／橫滿版規格
+  const tName = String(template.name || '');
+  if (!stretchFullBleed && (template.objects || []).length === 1 && template.objects[0].type === 'table' && Number(template.objects[0].rows) === 1) {
+    if (tName.startsWith('貨架小卡')) {
+      const wantP = pageH > pageW;
+      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 27.8) < 1) {
+        applyShelfPreset('shelf_small_p', { silent: true, skipUndo: true });
+        const scrollEl = $('bt-canvas-scroll');
+        if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
+        if (!silent) toast('ok', '🔄 已切換為 A4 直印並自動排滿 20 張貨架小卡（10排×2欄）！');
+        return;
+      }
+      if (!wantP && Math.abs(cardW - 100) < 1 && Math.abs(cardH - 28.7) < 1) {
+        applyShelfPreset('shelf_small', { silent: true, skipUndo: true });
+        const scrollEl = $('bt-canvas-scroll');
+        if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
+        if (!silent) toast('ok', '🔄 已切換為 A4 橫印並自動排滿 14 張貨架小卡（7排×2欄）！');
+        return;
+      }
+    } else if (tName.startsWith('貨架大卡')) {
+      const wantP = pageH > pageW;
+      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 40.0) < 1.2) {
+        applyShelfPreset('shelf_large_p', { silent: true, skipUndo: true });
+        const scrollEl = $('bt-canvas-scroll');
+        if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
+        if (!silent) toast('ok', '🔄 已切換為 A4 直印並自動排滿 14 張貨架大卡（7排×2欄）！');
+        return;
+      }
+      if (!wantP && Math.abs(cardW - 100) < 1 && Math.abs(cardH - 41) < 1) {
+        applyShelfPreset('shelf_large', { silent: true, skipUndo: true });
+        const scrollEl = $('bt-canvas-scroll');
+        if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
+        if (!silent) toast('ok', '🔄 已切換為 A4 橫印並自動排滿 10 張貨架大卡（5排×2欄）！');
+        return;
+      }
+    }
+  }
+
+  const hasTableOrRect = (template.objects || []).some(o => o.type === 'table' || o.type === 'rect');
+  const gap = (!wasSingleSlot && p.gapHorz !== undefined) ? Math.max(0, Number(p.gapHorz) || 0) : (hasTableOrRect ? 0 : 2);
+  // 預留 5mm 安全邊距並使用無條件捨去 (f2)，保證 cols*cardW 與 rows*cardH 100% 不超出紙張邊界
+  const minMargin = 5.0;
+  const usableW = f2(pageW - minMargin * 2);
+  const usableH = f2(pageH - minMargin * 2);
+
+  if (cardW > usableW) cardW = usableW;
+  if (cardH > usableH) cardH = usableH;
+
+  let cols = Math.max(1, Math.floor((usableW + gap + 0.005) / (cardW + gap)));
+  if (cols === 1 && cardW >= 55 && cardW <= pageW * 0.68) {
+    cardW = f2((usableW - gap) / 2);
+    cols = 2;
+  } else if (cols * cardW + (cols - 1) * gap < pageW * 0.76) {
+    const nextCols = cols + 1;
+    const fitNextW = f2((usableW - (nextCols - 1) * gap) / nextCols);
+    if (fitNextW >= cardW * 0.91 && fitNextW >= 45) {
+      cardW = fitNextW;
+      cols = nextCols;
+    }
+  }
+
+  let rows = Math.max(1, Math.floor((usableH + gap + 0.005) / (cardH + gap)));
+  if (rows === 1 && cardH >= 20 && cardH <= pageH * 0.68) {
+    cardH = f2((usableH - gap) / 2);
+    rows = 2;
+  } else if (rows * cardH + (rows - 1) * gap < pageH * 0.80) {
+    const nextRows = rows + 1;
+    const fitNextH = f2((usableH - (nextRows - 1) * gap) / nextRows);
+    if (fitNextH >= cardH * 0.91 && fitNextH >= 14) {
+      cardH = fitNextH;
+      rows = nextRows;
+    }
+  }
+
+  if (stretchFullBleed) {
+    cardW = f2((usableW - (cols - 1) * gap) / cols);
+    cardH = f2((usableH - (rows - 1) * gap) / rows);
+  }
+
+  // 最終雙重夾緊防護，確保總拼版寬高絕不超過 usableW × usableH
+  if (cols * cardW + (cols - 1) * gap > usableW) {
+    cardW = f2((usableW - (cols - 1) * gap) / cols);
+  }
+  if (rows * cardH + (rows - 1) * gap > usableH) {
+    cardH = f2((usableH - (rows - 1) * gap) / rows);
+  }
+
+  scaleCardObjectsToSize(cardW, cardH, { scaleFonts: !stretchFullBleed });
+
+  const usedW = cols * cardW + (cols - 1) * gap;
+  const usedH = rows * cardH + (rows - 1) * gap;
+  const ml = r2(Math.max(minMargin, (pageW - usedW) / 2));
+  const mt = r2(Math.max(minMargin, (pageH - usedH) / 2));
+
+  p.mediaType = 'continuous';
+  p.pageWidth = pageW;
+  p.pageHeight = pageH;
+  p.heightMm = pageH;
+  p.orientation = pageW >= pageH ? 'landscape' : 'portrait';
+  p.cols = cols;
+  p.rows = rows;
+  p.labelWidth = cardW;
+  p.labelHeight = cardH;
+  p.gapHorz = gap;
+  p.gapVert = gap;
+  p.marginLeft = ml;
+  p.marginRight = ml;
+  p.marginTop = mt;
+  p.marginBottom = mt;
+  p.offsetX = 0;
+  p.offsetY = 0;
+  p.alignSheetCenter = true;
+
+  if (wasSingleSlot) {
+    p.duplicatePerRecord = false;
+    if ($('pr-duplicate-per-rec')) $('pr-duplicate-per-rec').checked = false;
+  }
+
+  const wifiPreset = PRINTER_PRESETS.find(pr => pr.id === 'wifi_driver');
+  if (wifiPreset) {
+    template.printerName = wifiPreset.name;
+    template.dpi = wifiPreset.dpi;
+    template.printerLang = wifiPreset.lang;
+  }
+  if ($('pr-continuous-pack')) $('pr-continuous-pack').checked = true;
+
   curSheetIdx = 0;
   bumpPackVersion();
   zoomMode = 'fit';
-  if (!opts.skipRender) renderCanvas();
+  if (!opts.skipRender) {
+    renderCanvas();
+    const scrollEl = $('bt-canvas-scroll');
+    if (scrollEl) {
+      scrollEl.scrollTop = 0;
+      scrollEl.scrollLeft = 0;
+    }
+  }
   if (!silent) {
     const orientTxt = pageW >= pageH ? '橫印' : '直印';
     toast('ok', `⚡ 已自動排滿 ${orientTxt}（${rows}排×${cols}欄＝每頁 ${rows * cols} 張，單格 ${cardW}×${cardH} mm）並讓商品依序遞補！`);
@@ -5639,29 +5862,30 @@ function applyRightPaneGridRowsCols() {
   const rows = Math.max(1, Math.min(30, parseInt($('prop-grid-rows')?.value, 10) || Number(p.rows) || 1));
   const cols = Math.max(1, Math.min(10, parseInt($('prop-grid-cols')?.value, 10) || Number(p.cols) || 1));
   pushUndo();
-  normalizeTemplateObjectsOrigin();
+  normalizeTemplateObjectsOrigin(true);
+  const f2 = v => Math.floor((Number(v) || 0) * 100) / 100;
   const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
   const hasTableOrRect = (template.objects || []).some(o => o.type === 'table' || o.type === 'rect');
   const gap = (Number(p.rows) > 1 || Number(p.cols) > 1) ? (Number(p.gapHorz) || 0) : (hasTableOrRect ? 0 : 2);
   const bbox = computeTemplateObjectsBounds();
   let lw = (Number(p.rows) === 1 && Number(p.cols) === 1 && bbox && (bbox.w < pageW * 0.85 || bbox.h < pageH * 0.85))
     ? r2(bbox.w)
-    : (Number(p.labelWidth) || r2((pageW - 10) / cols));
+    : (Number(p.labelWidth) || f2((pageW - 10) / cols));
   let lh = (Number(p.rows) === 1 && Number(p.cols) === 1 && bbox && (bbox.w < pageW * 0.85 || bbox.h < pageH * 0.85))
     ? r2(bbox.h)
-    : (Number(p.labelHeight) || r2((pageH - 10) / rows));
+    : (Number(p.labelHeight) || f2((pageH - 10) / rows));
 
-  if (cols * lw + (cols - 1) * gap > pageW - 4) {
-    lw = r2((pageW - 8 - (cols - 1) * gap) / cols);
+  if (cols * lw + (cols - 1) * gap > pageW - 10) {
+    lw = f2((pageW - 10 - (cols - 1) * gap) / cols);
   }
-  if (rows * lh + (rows - 1) * gap > pageH - 4) {
-    lh = r2((pageH - 8 - (rows - 1) * gap) / rows);
+  if (rows * lh + (rows - 1) * gap > pageH - 10) {
+    lh = f2((pageH - 10 - (rows - 1) * gap) / rows);
   }
   scaleCardObjectsToSize(lw, lh);
   const usedW = cols * lw + (cols - 1) * gap;
   const usedH = rows * lh + (rows - 1) * gap;
-  const ml = r2(Math.max(0, (pageW - usedW) / 2));
-  const mt = r2(Math.max(0, (pageH - usedH) / 2));
+  const ml = r2(Math.max(5, (pageW - usedW) / 2));
+  const mt = r2(Math.max(5, (pageH - usedH) / 2));
   p.rows = rows;
   p.cols = cols;
   p.labelWidth = lw;
@@ -5672,6 +5896,8 @@ function applyRightPaneGridRowsCols() {
   p.marginRight = ml;
   p.marginTop = mt;
   p.marginBottom = mt;
+  p.offsetX = 0;
+  p.offsetY = 0;
   p.alignSheetCenter = true;
   if ($('pr-continuous-pack')) $('pr-continuous-pack').checked = true;
   if (rows * cols > 1 && (dbRecords.length <= 1 || dbSourceLabel.startsWith('預設範例'))) {
@@ -5680,6 +5906,8 @@ function applyRightPaneGridRowsCols() {
   }
   zoomMode = 'fit';
   renderCanvas();
+  const scrollEl = $('bt-canvas-scroll');
+  if (scrollEl) { scrollEl.scrollTop = 0; scrollEl.scrollLeft = 0; }
   toast('ok', `📐 已調整為 ${rows}排 × ${cols}欄（每頁 ${rows * cols} 張，單格 ${lw}×${lh} mm）`);
 }
 
@@ -6243,32 +6471,47 @@ $('db-join-sheet-select').onchange = rebuildFromWorkbook;
 $('db-filter-print-gt0').onchange = rebuildFromWorkbook;
 $('db-filter-status-empty').onchange = rebuildFromWorkbook;
 
-function extractProductShelfFields(p) {
+function extractProductShelfFields(p, metaMapOpt) {
+  const ext = getProductExtMeta(p, metaMapOpt);
+  const rawName = String(p?.name || '').trim();
+  const extWeight = String(ext.weight ?? p?.weight ?? p?.spec ?? '').trim();
+  const extUnit = String(ext.unit ?? p?.unit ?? '').trim();
+  const extVeget = String(ext.veget ?? p?.veget ?? '全素').trim() || '全素';
+  const extValidDate = String(ext.validDate ?? p?.validDate ?? p?.valid_date ?? '').trim();
+  const extNote = String(ext.note ?? p?.note ?? '').trim();
+  const extPrint = Math.max(1, Number(ext.print ?? p?.print) || 1);
+  const sup = String(p?.supplier || ext.supplier || '').trim();
   const cacheKey = p && p.id
-    ? `${p.id}\x00${p.name || ''}\x00${p.weight || p.spec || ''}\x00${p.unit || ''}\x00${p.veget ?? ''}\x00${p.supplier || ''}`
+    ? `${p.id}\x00${rawName}\x00${extWeight}\x00${extUnit}\x00${extVeget}\x00${extValidDate}\x00${extNote}\x00${extPrint}\x00${sup}`
     : '';
   if (cacheKey) {
     const cached = SYS_PRODUCT_SHELF_TABLE.get(cacheKey);
     if (cached) return cached;
   }
-  const rawName = String(p?.name || '').trim();
   let cleanName = rawName;
-  let weight = String(p?.weight || p?.spec || '').trim();
+  let weight = extWeight;
   if (!weight) {
     const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
     if (m) {
       weight = m[1].trim();
       cleanName = rawName.slice(0, m.index).trim() || rawName;
     }
+  } else {
+    const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+    if (m) cleanName = rawName.slice(0, m.index).trim() || rawName;
   }
-  const sup = String(p?.supplier || '').trim();
-  const company = (sup && sup !== '福利社' && sup !== '未指定') ? sup : '';
+  const company = ext.company !== undefined && String(ext.company).trim() !== ''
+    ? String(ext.company).trim()
+    : ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '');
   const result = {
     rawName,
     cleanName,
     weight,
-    unit: String(p?.unit || '').trim(),
-    veget: String(p?.veget ?? '全素').trim(),
+    unit: extUnit,
+    veget: extVeget,
+    validDate: extValidDate,
+    note: extNote,
+    print: extPrint,
     supplier: sup,
     company
   };
@@ -6282,33 +6525,50 @@ function extractProductShelfFields(p) {
 function loadSystemProductsAsRecords(opts = {}) {
   const silent = Boolean(opts && opts.silent === true);
   const skipRender = Boolean(opts && opts.skipRender === true);
+  const preserveSelection = Boolean(opts && opts.preserveSelection === true);
   if (!sysProducts.length) {
     if (!silent) toast('err', '目前雲端商品庫尚無資料（請確認已登入）');
     return false;
   }
+  const prevRecIdx = curRecIdx;
+  const prevSheetIdx = curSheetIdx;
   const hasTable = (template?.objects || []).some(o => o.type === 'table');
+  const metaMap = loadProductLabelMetaMap();
   const rows = sysProducts.map(p => {
-    const f = extractProductShelfFields(p);
+    const f = extractProductShelfFields(p, metaMap);
     const useName = hasTable ? f.cleanName : f.rawName;
     return {
       company: f.company,
       supplier: f.supplier,
-      porduct_name: useName,
       product_name: useName,
       barcode: p.barcode || '',
       price: normalizeCellValue(p.price ?? ''),
       weight: f.weight,
       unit: f.unit,
       veget: f.veget,
-      valid_date: '',
+      valid_date: f.validDate,
+      note: f.note,
       category: p.category || '',
-      count: 1,
-      print: 1
+      cost: normalizeCellValue(p.cost ?? 0),
+      stock: normalizeCellValue(p.stock ?? 0),
+      lowStock: normalizeCellValue(p.lowStock ?? 5),
+      active: p.active === false ? '停用' : '啟用',
+      print: f.print
     };
   });
-  startCell = 1;
-  recordCopiesOverride.clear();
-  setActiveRecords(`智慧核產品總表 (${rows.length} 筆)`, rows, { skipRender });
+  if (!preserveSelection) {
+    startCell = 1;
+    recordCopiesOverride.clear();
+  }
+  setActiveRecords(`智慧核產品總表 (${rows.length} 筆)`, rows, { skipRender: true });
+  if (preserveSelection) {
+    curRecIdx = Math.max(0, Math.min(dbRecords.length - 1, prevRecIdx));
+    curSheetIdx = Math.max(0, prevSheetIdx);
+  }
+  if (!skipRender) {
+    renderCanvas();
+    if (activeView === 'preview') renderBackingPreviewView();
+  }
   if (!silent) toast('ok', `已連線智慧核產品總表，共 ${rows.length} 項商品`);
   return true;
 }
@@ -6329,7 +6589,6 @@ function populateDemoMultiProductsForPacking(opts = {}) {
   ].map(it => ({
     company: '',
     supplier: '崇元嚴選',
-    porduct_name: it.product_name,
     product_name: it.product_name,
     barcode: it.barcode,
     price: it.price,
@@ -6337,8 +6596,8 @@ function populateDemoMultiProductsForPacking(opts = {}) {
     unit: it.unit,
     veget: it.veget,
     valid_date: '',
+    note: '',
     category: '一般類',
-    count: 1,
     print: 1
   }));
   startCell = 1;
@@ -6589,37 +6848,6 @@ function upgradeLegacyShelfDraftIfNeeded() {
 let pendingUrlProductId = new URLSearchParams(window.location.search).get('productId') || '';
 let cloudTemplatesLoaded = false;
 
-try {
-  const cached = localStorage.getItem(LAST_TPL_CACHE_KEY);
-  if (cached) {
-    const parsed = JSON.parse(cached);
-    if (parsed && parsed.page && Array.isArray(parsed.objects)) {
-      template = parsed;
-      upgradeLegacyShelfDraftIfNeeded();
-    }
-  }
-} catch {}
-
-// 共用首頁 /pos 商品暖快取索引（PRODUCTS_CACHE_KEY）：免等 Auth + Firestore 網路往返即可毫秒級開啟商品挑選與多格遞補預覽
-try {
-  const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
-  if (rawWarm) {
-    const parsedProds = JSON.parse(rawWarm);
-    if (Array.isArray(parsedProds) && parsedProds.length) {
-      sysProducts = parsedProds;
-      sysProductsVersion += 1;
-      const isInitMultiA4 = ((Number(template?.page?.pageWidth) || 0) >= 130 || (Number(template?.page?.pageHeight) || 0) >= 130)
-        && ((Math.max(1, Number(template?.page?.rows) || 1) * Math.max(1, Number(template?.page?.cols) || 1)) > 1);
-      if (isInitMultiA4 && !pendingUrlProductId && !localStorage.getItem(HANDOFF_KEY) && dbSourceLabel.startsWith('預設範例')) {
-        loadSystemProductsAsRecords({ silent: true, skipRender: true });
-      }
-    }
-  }
-} catch {}
-
-renderCanvas();
-initPWA();
-
 function tryConsumeUrlProductHandoff() {
   if (!pendingUrlProductId || !sysProducts.length || !cloudTemplatesLoaded) return;
   const p = sysProducts.find(x => x.id === pendingUrlProductId);
@@ -6630,93 +6858,23 @@ function tryConsumeUrlProductHandoff() {
   if (matched) {
     template = clone(matched);
   }
+  const f = extractProductShelfFields(p);
   setActiveRecords(`單品套印：${p.name}`, [{
-    porduct_name: p.name,
+    company: f.company,
+    supplier: f.supplier,
     product_name: p.name,
     barcode: p.barcode || '',
     price: normalizeCellValue(p.price),
-    valid_date: '',
+    weight: f.weight,
+    unit: f.unit,
+    veget: f.veget,
+    valid_date: f.validDate,
+    note: f.note,
     category: p.category || '',
     print: 3
   }]);
   openPrintDialog();
 }
-
-onAuthStateChanged(auth, async user => {
-  currentUser = user;
-  if (!user) {
-    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">尚未登入（點此回首頁登入以同步雲端範本與商品）</a>`;
-    return;
-  }
-  const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
-  try {
-    const uSnap = await getDoc(doc(db, 'users', user.uid));
-    currentUserProfile = uSnap.exists()
-      ? uSnap.data()
-      : { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
-    if (isBoot) {
-      currentUserProfile.role = 'admin';
-      currentUserProfile.roles = Array.from(new Set(['admin', ...(Array.isArray(currentUserProfile.roles) ? currentUserProfile.roles : [])]));
-      currentUserProfile.status = 'approved';
-      currentUserProfile.active = true;
-    }
-  } catch {
-    currentUserProfile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
-  }
-
-  // 未核准或已停用帳號防護：不觸發受保護集合監聽，並引導回首頁查看審核狀態
-  if (!isBoot && (currentUserProfile.status !== 'approved' || currentUserProfile.active !== true)) {
-    $('menu-save-cloud')?.classList.add('hidden');
-    $('tb-save-cloud')?.classList.add('hidden');
-    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">帳號待管理員開通（點此回首頁查看狀態）</a>`;
-    return;
-  }
-
-  const labelAcc = computeEffectiveAccess(currentUserProfile);
-  $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${formatProfileRolesText(currentUserProfile)})`;
-  $('menu-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
-  $('tb-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
-
-  onSnapshot(collection(db, 'products'), snap => {
-    sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    sysProductsVersion += 1;
-    try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(sysProducts)); } catch {}
-    tryConsumeUrlProductHandoff();
-    const isMultiSlotA4 = ((Number(template?.page?.pageWidth) || 0) >= 130 || (Number(template?.page?.pageHeight) || 0) >= 130)
-      && ((Math.max(1, Number(template?.page?.rows) || 1) * Math.max(1, Number(template?.page?.cols) || 1)) > 1);
-    if (sysProducts.length > 0 && !pendingUrlProductId && (dbSourceLabel.startsWith('預設多品遞補預覽') || (isMultiSlotA4 && dbSourceLabel.startsWith('預設範例')))) {
-      loadSystemProductsAsRecords({ silent: true });
-    }
-    if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
-  }, () => {});
-
-  if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
-    onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
-      sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    }, () => {});
-  }
-
-  onSnapshot(collection(db, 'label_templates'), snap => {
-    cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-    cloudTemplatesLoaded = true;
-    // 若本機還是預設空白範本且雲端已有儲存的範本，自動載入最近一筆雲端範本
-    if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
-      template = clone(cloudTemplates[0]);
-      renderCanvas();
-    }
-    tryConsumeUrlProductHandoff();
-    consumeInboundHandoffIfPresent();
-  }, () => {
-    cloudTemplatesLoaded = true;
-    tryConsumeUrlProductHandoff();
-    consumeInboundHandoffIfPresent();
-  });
-
-  onSnapshot(query(collection(db, 'label_print_jobs'), orderBy('createdAt', 'desc')), snap => {
-    printJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  }, () => {});
-});
 
 // ================= v1.18 ~ v1.20 新增功能綁定 =================
 // 1. 工具列斜體 (I) 與底線 (U)
@@ -7664,7 +7822,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.7 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.29.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8211,7 +8369,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.7 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.29.0 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -9243,9 +9401,6 @@ if ($('qs-btn-docx')) {
 }
 
 // BarTender 體驗升級：佔位符/資料模式切換、最長品名/條碼壓力測試、條碼超寬即時警示
-let lastBcWarnSig = '';
-let worstBcOverflowRecIdx = -1;
-
 function jumpToRecordStressTest(idx, label) {
   if (!dbRecords.length || idx < 0 || idx >= dbRecords.length) {
     return toast('info', '目前沒有可供測試的多筆資料');
@@ -9358,4 +9513,144 @@ $('bt-bc-overflow-warn')?.addEventListener('click', () => {
   }
 });
 
+$('bt-field-search')?.addEventListener('input', e => {
+  leftFieldSearchQuery = e.target.value || '';
+  renderLeftTrees();
+});
 
+// 跨分頁即時接收進銷存／試算表對商品主檔或標籤擴充欄位的變更
+function handleExternalProductsSync() {
+  SYS_PRODUCT_SHELF_TABLE.clear();
+  try {
+    const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
+    if (rawWarm) {
+      const parsed = JSON.parse(rawWarm);
+      if (Array.isArray(parsed) && parsed.length) {
+        sysProducts = parsed;
+        sysProductsVersion += 1;
+      }
+    }
+  } catch {}
+  if (sysProducts.length > 0 && dbSourceLabel.startsWith('智慧核產品總表')) {
+    loadSystemProductsAsRecords({ silent: true, preserveSelection: true });
+  }
+  if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
+}
+
+window.addEventListener('storage', e => {
+  if (e.key === PRODUCT_LABEL_EXT_KEY || e.key === PRODUCTS_CACHE_KEY) {
+    handleExternalProductsSync();
+  }
+});
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+    bc.onmessage = () => handleExternalProductsSync();
+  }
+} catch {}
+
+// ================= 啟動初始化（確保所有全域狀態與按鈕事件皆已註冊完畢後再啟動渲染與雲端同步） =================
+try {
+  const cached = localStorage.getItem(LAST_TPL_CACHE_KEY);
+  if (cached) {
+    const parsed = JSON.parse(cached);
+    if (parsed && parsed.page && Array.isArray(parsed.objects)) {
+      template = parsed;
+      upgradeLegacyShelfDraftIfNeeded();
+    }
+  }
+} catch {}
+
+try {
+  const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
+  if (rawWarm) {
+    const parsedProds = JSON.parse(rawWarm);
+    if (Array.isArray(parsedProds) && parsedProds.length) {
+      sysProducts = parsedProds;
+      sysProductsVersion += 1;
+      const isInitMultiA4 = ((Number(template?.page?.pageWidth) || 0) >= 130 || (Number(template?.page?.pageHeight) || 0) >= 130)
+        && ((Math.max(1, Number(template?.page?.rows) || 1) * Math.max(1, Number(template?.page?.cols) || 1)) > 1);
+      if (isInitMultiA4 && !pendingUrlProductId && !localStorage.getItem(HANDOFF_KEY) && dbSourceLabel.startsWith('預設範例')) {
+        loadSystemProductsAsRecords({ silent: true, skipRender: true });
+      }
+    }
+  }
+} catch {}
+
+consumeInboundHandoffIfPresent();
+renderCanvas();
+initPWA();
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  if (!user) {
+    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">尚未登入（點此回首頁登入以同步雲端範本與商品）</a>`;
+    return;
+  }
+  const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
+  try {
+    const uSnap = await getDoc(doc(db, 'users', user.uid));
+    currentUserProfile = uSnap.exists()
+      ? uSnap.data()
+      : { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
+    if (isBoot) {
+      currentUserProfile.role = 'admin';
+      currentUserProfile.roles = Array.from(new Set(['admin', ...(Array.isArray(currentUserProfile.roles) ? currentUserProfile.roles : [])]));
+      currentUserProfile.status = 'approved';
+      currentUserProfile.active = true;
+    }
+  } catch {
+    currentUserProfile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
+  }
+
+  if (!isBoot && (currentUserProfile.status !== 'approved' || currentUserProfile.active !== true)) {
+    $('menu-save-cloud')?.classList.add('hidden');
+    $('tb-save-cloud')?.classList.add('hidden');
+    $('bt-user-label').innerHTML = `<a href="/pos" style="color:#fcd34d;">帳號待管理員開通（點此回首頁查看狀態）</a>`;
+    return;
+  }
+
+  const labelAcc = computeEffectiveAccess(currentUserProfile);
+  $('bt-user-label').textContent = `${currentUserProfile.displayName || user.displayName || user.email?.split('@')[0]} (${formatProfileRolesText(currentUserProfile)})`;
+  $('menu-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
+  $('tb-save-cloud')?.classList.toggle('hidden', !labelAcc.canDesignLabels);
+
+  onSnapshot(collection(db, 'products'), snap => {
+    sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    sysProductsVersion += 1;
+    try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(sysProducts)); } catch {}
+    tryConsumeUrlProductHandoff();
+    const isMultiSlotA4 = ((Number(template?.page?.pageWidth) || 0) >= 130 || (Number(template?.page?.pageHeight) || 0) >= 130)
+      && ((Math.max(1, Number(template?.page?.rows) || 1) * Math.max(1, Number(template?.page?.cols) || 1)) > 1);
+    if (sysProducts.length > 0 && !pendingUrlProductId && (dbSourceLabel.startsWith('智慧核產品總表') || dbSourceLabel.startsWith('預設多品遞補預覽') || (isMultiSlotA4 && dbSourceLabel.startsWith('預設範例')))) {
+      loadSystemProductsAsRecords({ silent: true, preserveSelection: dbSourceLabel.startsWith('智慧核產品總表') });
+    }
+    if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
+  }, () => {});
+
+  if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
+    onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
+      sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    }, () => {});
+  }
+
+  onSnapshot(collection(db, 'label_templates'), snap => {
+    cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    cloudTemplatesLoaded = true;
+    if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
+      template = clone(cloudTemplates[0]);
+      renderCanvas();
+    }
+    tryConsumeUrlProductHandoff();
+    consumeInboundHandoffIfPresent();
+  }, () => {
+    cloudTemplatesLoaded = true;
+    tryConsumeUrlProductHandoff();
+    consumeInboundHandoffIfPresent();
+  });
+
+  onSnapshot(query(collection(db, 'label_print_jobs'), orderBy('createdAt', 'desc')), snap => {
+    printJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }, () => {});
+});
