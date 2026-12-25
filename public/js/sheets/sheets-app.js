@@ -1,7 +1,8 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs } from '../firebase.js?v=1.23.2';
-import { getTaipeiDateISO } from '../utils.js?v=1.23.2';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.0';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.0';
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';
@@ -282,6 +283,41 @@ $('sh-send-labels').onclick = () => {
   }));
   window.location.href = '/labels';
 };
+
+if ($('sh-export-xlsx')) {
+  $('sh-export-xlsx').onclick = async () => {
+    const matrix = getActiveSheetMatrix();
+    if (!matrix.length) return toast('目前工作表沒有資料');
+    try {
+      await downloadMatrixAsXlsx(`崇元試算表_${getTaipeiDateISO()}.xlsx`, matrix, '工作表1');
+      toast('已匯出原生 Excel (.xlsx) 檔案！');
+    } catch (err) {
+      toast('匯出 .xlsx 失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('sh-upload-gsheets')) {
+  $('sh-upload-gsheets').onclick = async () => {
+    const matrix = getActiveSheetMatrix();
+    if (!matrix.length) return toast('目前工作表沒有資料');
+    try {
+      const blob = await buildXlsxBlob(matrix, '工作表1');
+      toast('正在開啟 Google 授權並上傳至 Google Sheets…');
+      const res = await uploadToGoogleDriveAndOpen({
+        blob,
+        name: `崇元試算表_${getTaipeiDateISO()}.xlsx`,
+        targetMimeType: 'application/vnd.google-apps.spreadsheet',
+        GoogleAuthProvider,
+        signInWithPopup,
+        auth
+      });
+      toast(`已建立 Google Sheets：「${res.name}」`);
+    } catch (err) {
+      toast(err?.message || String(err));
+    }
+  };
+}
 
 onAuthStateChanged(auth, user => {
   const lbl = $('sh-user-label');

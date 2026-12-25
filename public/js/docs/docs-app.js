@@ -1,6 +1,9 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { getTaipeiDateISO } from '../utils.js?v=1.23.2';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.0';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.0';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.0';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.0';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
@@ -126,6 +129,42 @@ $('doc-export-json').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 };
+
+if ($('doc-export-docx')) {
+  $('doc-export-docx').onclick = () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    const doc = univerAPI.getActiveDocument?.();
+    const snap = doc?.getSnapshot?.() || doc?.save?.();
+    if (!snap) return toast('目前無法匯出');
+    const blob = buildDocumentDocxBlob(snap);
+    triggerBlobDownload(blob, `崇元文件_${getTaipeiDateISO()}.docx`);
+    toast('已匯出原生 .docx 檔案！');
+  };
+}
+
+if ($('doc-upload-gdocs')) {
+  $('doc-upload-gdocs').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    const doc = univerAPI.getActiveDocument?.();
+    const snap = doc?.getSnapshot?.() || doc?.save?.();
+    if (!snap) return toast('目前無法匯出');
+    try {
+      const blob = buildDocumentDocxBlob(snap);
+      toast('正在開啟 Google 授權並上傳至 Google Docs…');
+      const res = await uploadToGoogleDriveAndOpen({
+        blob,
+        name: `崇元文件_${getTaipeiDateISO()}.docx`,
+        targetMimeType: 'application/vnd.google-apps.document',
+        GoogleAuthProvider,
+        signInWithPopup,
+        auth
+      });
+      toast(`已建立 Google Docs：「${res.name}」`);
+    } catch (err) {
+      toast(err?.message || String(err));
+    }
+  };
+}
 
 $('doc-print').onclick = () => window.print();
 

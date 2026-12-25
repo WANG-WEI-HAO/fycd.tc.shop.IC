@@ -38,6 +38,8 @@ const esmFiles = [
   'public/js/labels/barcode-engine.js',
   'public/js/labels/btw-parser.js',
   'public/js/labels/docx-parser.js',
+  'public/js/labels/docx-export.js',
+  'public/js/office-export.js',
   'public/js/labels/tspl-webusb.js',
   'public/js/labels/labels-app.js',
   'public/js/sheets/sheets-app.js',

@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.23.2';
+} from '../config.js?v=1.24.0';
 import {
   auth,
   db,
@@ -16,13 +16,17 @@ import {
   deleteDoc,
   onSnapshot,
   query,
-  orderBy
-} from '../firebase.js?v=1.23.2';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.23.2';
-import { initPWA } from '../pwa.js?v=1.23.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.23.2';
-import { parseBtwFile } from './btw-parser.js?v=1.23.2';
-import { parseDocxFile } from './docx-parser.js?v=1.23.2';
+  orderBy,
+  GoogleAuthProvider,
+  signInWithPopup
+} from '../firebase.js?v=1.24.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.0';
+import { initPWA } from '../pwa.js?v=1.24.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.0';
+import { parseBtwFile } from './btw-parser.js?v=1.24.0';
+import { parseDocxFile } from './docx-parser.js?v=1.24.0';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -39,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.23.2';
+} from './tspl-webusb.js?v=1.24.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -4629,7 +4633,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.23.2 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5145,7 +5149,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.23.2 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.0 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -5356,6 +5360,86 @@ if ($('grid-print-selected')) {
     openPrintDialog();
   };
 }
+
+// 原生 .xlsx / .docx 匯出與 Google Drive (Docs / Sheets) 直傳
+function getGridMatrix() {
+  const header = GRID_COLS.map(c => c.label);
+  const rows = dbRecords.map(r => GRID_COLS.map(c =>
+    c.key === 'porduct_name'
+      ? (r.porduct_name ?? r.product_name ?? '')
+      : (c.key === 'company' ? (r.company ?? r.supplier ?? '') : (r[c.key] ?? ''))
+  ));
+  return [header, ...rows];
+}
+
+if ($('grid-export-xlsx')) {
+  $('grid-export-xlsx').onclick = async () => {
+    try {
+      await downloadMatrixAsXlsx(`崇元標籤資料表_${getTaipeiDateISO()}.xlsx`, getGridMatrix(), '標籤資料');
+      toast('ok', '已匯出原生 Excel (.xlsx) 檔案！');
+    } catch (err) {
+      toast('err', '匯出 .xlsx 失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('grid-upload-gsheets')) {
+  $('grid-upload-gsheets').onclick = async () => {
+    try {
+      const blob = await buildXlsxBlob(getGridMatrix(), '標籤資料');
+      toast('ok', '正在開啟 Google 授權並上傳至 Google Sheets…');
+      const res = await uploadToGoogleDriveAndOpen({
+        blob,
+        name: `崇元標籤資料表_${getTaipeiDateISO()}.xlsx`,
+        targetMimeType: 'application/vnd.google-apps.spreadsheet',
+        GoogleAuthProvider,
+        signInWithPopup,
+        auth
+      });
+      toast('ok', `已建立 Google Sheets：「${res.name}」`);
+    } catch (err) {
+      toast('err', err?.message || String(err));
+    }
+  };
+}
+
+function getSelectedRecordsForExport() {
+  const list = dbRecords.filter((_, i) => recordSelectedSet.has(i));
+  return list.length ? list : (dbRecords.length ? dbRecords : [{}]);
+}
+
+if ($('btn-tbl-export-docx')) {
+  $('btn-tbl-export-docx').onclick = () => {
+    try {
+      const blob = buildLabelTableDocxBlob(template, getSelectedRecordsForExport());
+      triggerBlobDownload(blob, `${(template.name || '貨架價卡').replace(/[\\/:*?"<>|]/g, '_')}_${getTaipeiDateISO()}.docx`);
+      toast('ok', '已匯出原生 .docx 文件！可直接用文書軟體或 Google Docs 開啟');
+    } catch (err) {
+      toast('err', '匯出 .docx 失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('btn-tbl-upload-gdocs')) {
+  $('btn-tbl-upload-gdocs').onclick = async () => {
+    try {
+      const blob = buildLabelTableDocxBlob(template, getSelectedRecordsForExport());
+      toast('ok', '正在開啟 Google 授權並上傳至 Google Docs…');
+      const res = await uploadToGoogleDriveAndOpen({
+        blob,
+        name: `${(template.name || '貨架價卡').replace(/[\\/:*?"<>|]/g, '_')}_${getTaipeiDateISO()}.docx`,
+        targetMimeType: 'application/vnd.google-apps.document',
+        GoogleAuthProvider,
+        signInWithPopup,
+        auth
+      });
+      toast('ok', `已建立 Google Docs：「${res.name}」`);
+    } catch (err) {
+      toast('err', err?.message || String(err));
+    }
+  };
+}
+
 
 
 

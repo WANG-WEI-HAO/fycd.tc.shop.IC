@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.23.2" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.24.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.23.2</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.24.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -243,6 +243,8 @@
                 <button type="button" class="bt-btn bt-btn-outline" id="grid-save-list" title="儲存至本機常用清單">💾 存清單</button>
                 <button type="button" class="bt-btn bt-btn-outline" id="grid-load-list" title="載入已存常用清單">📂 讀清單</button>
                 <button type="button" class="bt-btn bt-btn-outline" id="grid-export-csv">⬇ CSV</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-export-xlsx" style="border-color:#15803d;color:#166534;">⬇ .xlsx</button>
+                <button type="button" class="bt-btn bt-btn-outline" id="grid-upload-gsheets" style="border-color:#0f9d58;color:#0f9d58;font-weight:700;">☁ Google Sheets</button>
                 <button type="button" class="bt-btn bt-btn-outline" id="grid-clear-all" style="color:#b91c1c;">清空</button>
                 <a href="/sheets" class="bt-btn bt-btn-outline" style="border-color:#059669;color:#065f46;background:#ecfdf5;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;" title="需要公式/多工作表？開啟完整 Univer 試算表">📗 完整試算表</a>
                 <button type="button" class="bt-btn bt-btn-primary" id="grid-print-selected">🖨 直接套印已勾選</button>
@@ -558,6 +560,8 @@
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-down" style="font-size:11px;padding:2px 6px;" title="與下方儲存格合併">⬓ 合併下格</button>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-split-cell" style="font-size:11px;padding:2px 6px;" title="分割目前選取或第一個合併格">⊞ 分割格</button>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-edit-rich" style="font-size:11px;padding:2px 6px;border-color:#0284c7;color:#0369a1;" title="編輯局部字級混排（Runs）與個別四邊框線">✎ 富文字 / 框線</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-export-docx" style="font-size:11px;padding:2px 6px;border-color:#1d4ed8;color:#1e40af;" title="匯出為原生 .docx 檔（保留欄寬、列高、框線與混排字級）">⬇ .docx</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-upload-gdocs" style="font-size:11px;padding:2px 6px;border-color:#2563eb;color:#1d4ed8;font-weight:700;" title="直接上傳至 Google 雲端硬碟並轉為 Google Docs">☁ Google Docs</button>
             </div>
             <div style="font-size:11px;color:#64748b;margin-bottom:4px;">支援 Word 與動態欄位：<code>{{company}}</code> <code>{{product_name}}</code> <code>{{weight}}</code> <code>{{unit}}</code> <code>{{veget}}</code> <code>{{price}}</code> 或 <code>«品名»</code> <code>«訂價»</code></div>
             <div id="insp-tbl-cells" style="display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;"></div>
@@ -1236,6 +1240,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.23.2"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.24.0"></script>
 </body>
 </html>

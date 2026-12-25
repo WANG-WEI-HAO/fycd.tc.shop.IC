@@ -1,0 +1,263 @@
+// 崇元福利社智慧核 — 零外部相依原生 Word (.docx) 產生引擎
+// 使用純 JS CRC32 + STORE-method ZIP 封裝 OpenXML (word/document.xml)，
+// 可直接用 Microsoft Word、LibreOffice Writer 與 Google Docs 原生開啟與編輯。
+
+const MM_TO_TWIP = 1440 / 25.4;
+const mmToTwip = mm => Math.max(0, Math.round((Number(mm) || 0) * MM_TO_TWIP));
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function u16(n) { return [n & 0xFF, (n >>> 8) & 0xFF]; }
+function u32(n) { return [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]; }
+
+function buildZipBlob(entries, mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+
+  for (const { name, content } of entries) {
+    const nameBytes = enc.encode(name);
+    const data = typeof content === 'string' ? enc.encode(content) : content;
+    const crc = crc32(data);
+    const size = data.length;
+
+    const localHeader = new Uint8Array([
+      ...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0),
+      ...u16(0), ...u16(0), ...u32(crc), ...u32(size), ...u32(size),
+      ...u16(nameBytes.length), ...u16(0),
+      ...nameBytes
+    ]);
+    localParts.push(localHeader, data);
+
+    const cdHeader = new Uint8Array([
+      ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0),
+      ...u16(0), ...u16(0), ...u32(crc), ...u32(size), ...u32(size),
+      ...u16(nameBytes.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(0), ...u32(offset),
+      ...nameBytes
+    ]);
+    cdParts.push(cdHeader);
+    offset += localHeader.length + data.length;
+  }
+
+  const cdSize = cdParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array([
+    ...u32(0x06054b50), ...u16(0), ...u16(0),
+    ...u16(entries.length), ...u16(entries.length),
+    ...u32(cdSize), ...u32(offset), ...u16(0)
+  ]);
+
+  return new Blob([...localParts, ...cdParts, eocd], { type: mimeType });
+}
+
+function escXml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function resolveDocxToken(raw, rec) {
+  const r = rec || {};
+  const map = k => {
+    const key = k.trim();
+    if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商') return r.company ?? r.supplier ?? '崇元';
+    if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱') return r.porduct_name ?? r.product_name ?? '示範商品';
+    if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格') return r.weight ?? r.spec ?? '';
+    if (key === 'unit' || key === '單位') return r.unit ?? '';
+    if (key === 'veget' || key === '素食' || key === '素別') return r.veget ?? '';
+    if (key === 'price' || key === '售價' || key === '訂價' || key === '價格') return r.price ?? '';
+    if (key === 'barcode' || key === '條碼') return r.barcode ?? '';
+    if (key === 'category' || key === '分類') return r.category ?? '';
+    if (key === 'valid_date' || key === '效期') return r.valid_date ?? '';
+    return r[key] ?? '';
+  };
+  return String(raw ?? '')
+    .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => map(k))
+    .replace(/«\s*([^»]+?)\s*»/g, (_, k) => map(k));
+}
+
+function wrapDocxPackage(bodyXml, pageWmm = 210, pageHmm = 297, mTop = 9, mBottom = 9, mLeft = 10, mRight = 10) {
+  const orient = pageWmm > pageHmm ? ' w:orient="landscape"' : '';
+  const sectPr = `<w:sectPr><w:pgSz w:w="${mmToTwip(pageWmm)}" w:h="${mmToTwip(pageHmm)}"${orient}/><w:pgMar w:top="${mmToTwip(mTop)}" w:right="${mmToTwip(mRight)}" w:bottom="${mmToTwip(mBottom)}" w:left="${mmToTwip(mLeft)}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`;
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>${bodyXml}${sectPr}</w:body>
+</w:document>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  return buildZipBlob([
+    { name: '[Content_Types].xml', content: contentTypesXml },
+    { name: '_rels/.rels', content: relsXml },
+    { name: 'word/document.xml', content: documentXml }
+  ]);
+}
+
+function borderTagXml(tag, spec, defaultMm = 0.35, defaultColor = '#000000') {
+  if (spec && (spec.style === 'none' || !Number(spec.widthMm))) {
+    return `<w:${tag} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`;
+  }
+  const mm = spec?.widthMm ?? defaultMm;
+  const pt = mm / (25.4 / 72);
+  const sz = Math.max(2, Math.round(pt * 8));
+  const val = spec?.style === 'dashed' ? 'dashed' : (spec?.style === 'dotted' ? 'dotted' : 'single');
+  const col = String(spec?.color || defaultColor).replace('#', '') || '000000';
+  return `<w:${tag} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${escXml(col)}"/>`;
+}
+
+function renderRunXml(text, opts = {}) {
+  const font = escXml(opts.font || 'Microsoft JhengHei');
+  const szHalfPt = Math.max(8, Math.round((Number(opts.sizePt) || 12) * 2));
+  const bold = (Number(opts.weight) >= 700 || opts.bold) ? '<w:b/><w:bCs/>' : '';
+  const italic = opts.italic ? '<w:i/><w:iCs/>' : '';
+  const under = opts.underline ? '<w:u w:val="single"/>' : '';
+  const color = escXml(String(opts.color || '#000000').replace('#', '') || '000000');
+  const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}"/><w:sz w:val="${szHalfPt}"/><w:szCs w:val="${szHalfPt}"/>${bold}${italic}${under}<w:color w:val="${color}"/></w:rPr>`;
+  const lines = String(text ?? '').split(/\r?\n/);
+  return lines.map((line, i) => `${i > 0 ? '<w:r><w:br/></w:r>' : ''}<w:r>${rPr}<w:t xml:space="preserve">${escXml(line)}</w:t></w:r>`).join('');
+}
+
+function renderCellXml(cell, widthTwip, rec, tableObj) {
+  const isObj = cell && typeof cell === 'object';
+  const hAlignRaw = (isObj && (cell.hAlign || cell.align)) || 'left';
+  const jc = hAlignRaw === 'right' ? 'right' : (hAlignRaw === 'center' ? 'center' : 'left');
+  const vAlignRaw = (isObj && cell.vAlign) || 'middle';
+  const vAlign = vAlignRaw === 'middle' ? 'center' : (vAlignRaw === 'bottom' ? 'bottom' : 'top');
+  const padTwip = mmToTwip(isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.8);
+  const bg = (isObj && cell.bgColor) ? String(cell.bgColor).replace('#', '') : 'FFFFFF';
+  const b = isObj && cell.borders ? cell.borders : {};
+  const dMm = Number(tableObj?.strokeMm) || 0.35;
+  const dCol = tableObj?.strokeColor || '#000000';
+  const gridSpan = isObj && Number(cell.colspan) > 1 ? `<w:gridSpan w:val="${Math.round(cell.colspan)}"/>` : '';
+
+  const tcPr = `<w:tcPr><w:tcW w:w="${widthTwip}" w:type="dxa"/>${gridSpan}<w:tcBorders>${borderTagXml('top', b.t, dMm, dCol)}${borderTagXml('left', b.l, dMm, dCol)}${borderTagXml('bottom', b.b, dMm, dCol)}${borderTagXml('right', b.r, dMm, dCol)}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="${escXml(bg)}"/><w:tcMar><w:top w:w="${padTwip}" w:type="dxa"/><w:bottom w:w="${padTwip}" w:type="dxa"/><w:left w:w="${padTwip}" w:type="dxa"/><w:right w:w="${padTwip}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${vAlign}"/></w:tcPr>`;
+
+  let runsXml = '';
+  if (isObj && Array.isArray(cell.runs) && cell.runs.length) {
+    runsXml = cell.runs.map(rn => renderRunXml(resolveDocxToken(rn.text || '', rec), rn)).join('');
+  } else {
+    const raw = isObj ? (cell.text || '') : String(cell || '');
+    runsXml = renderRunXml(resolveDocxToken(raw, rec), { sizePt: Number(tableObj?.fontPt) || 12, font: 'Microsoft JhengHei', weight: isObj && cell.bold ? 700 : 400 });
+  }
+  return `<w:tc>${tcPr}<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0" w:line="260" w:lineRule="auto"/></w:pPr>${runsXml}</w:p></w:tc>`;
+}
+
+/**
+ * 將 /labels 目前範本與選取紀錄匯出為原生 .docx 檔案（支援 115/114 貨架價卡雙卡同品與富文字混排）
+ */
+export function buildLabelTableDocxBlob(template, records = []) {
+  const p = template?.page || {};
+  const pageW = Number(p.pageWidth) || 297;
+  const pageH = Number(p.pageHeight) || 210;
+  const mT = Number(p.marginTop) || 9;
+  const mB = Number(p.marginBottom) || 9;
+  const mL = Number(p.marginLeft) || 10;
+  const mR = Number(p.marginRight) || 10;
+  const colsOnPage = Math.max(1, Number(p.cols) || 1);
+  const dup = Boolean(p.duplicatePerRecord);
+
+  const tblObj = (template?.objects || []).find(o => o.type === 'table');
+  const safeRecords = records.length ? records : [{}];
+
+  if (!tblObj) {
+    // 非表格範本：匯出每筆商品名稱 / 售價 / 條碼簡表
+    const headerCells = ['品名', '條碼', '售價', '效期'].map(h =>
+      renderCellXml({ text: h, bold: true, bgColor: '#162847', hAlign: 'center', runs: [{ text: h, weight: 700, sizePt: 11, color: '#FFFFFF' }] }, mmToTwip(42), {}, { strokeMm: 0.25 })
+    ).join('');
+    const rowsXml = safeRecords.map(rec =>
+      '<w:tr>' + [
+        renderCellXml(rec.porduct_name || rec.product_name || '', mmToTwip(68), rec, { strokeMm: 0.25, fontPt: 11 }),
+        renderCellXml(rec.barcode || '', mmToTwip(46), rec, { strokeMm: 0.25, fontPt: 11 }),
+        renderCellXml(String(rec.price ?? ''), mmToTwip(26), rec, { strokeMm: 0.25, fontPt: 11 }),
+        renderCellXml(rec.valid_date || '', mmToTwip(32), rec, { strokeMm: 0.25, fontPt: 11 })
+      ].join('') + '</w:tr>'
+    ).join('');
+    const tblXml = `<w:tbl><w:tblPr><w:tblW w:w="${mmToTwip(172)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tr>${headerCells}</w:tr>${rowsXml}</w:tbl>`;
+    return wrapDocxPackage(tblXml, pageW, pageH, mT, mB, mL, mR);
+  }
+
+  const cardCols = Math.max(1, Number(tblObj.cols) || 2);
+  const cardColWidthsMm = Array.isArray(tblObj.colWidthsMm) && tblObj.colWidthsMm.length === cardCols
+    ? tblObj.colWidthsMm.map(Number)
+    : Array(cardCols).fill((Number(tblObj.w) || Number(p.labelWidth) || 130) / cardCols);
+  const cardRowH = Number((tblObj.rowHeightsMm && tblObj.rowHeightsMm[0]) || tblObj.h || p.labelHeight || 27.8);
+
+  // 若為雙欄並排（如 115 / 114 貨架價卡），把單列擴展為 2 張卡並排（4 欄）
+  const slotList = [];
+  safeRecords.forEach(rec => {
+    slotList.push(rec);
+    if (dup) slotList.push(rec);
+  });
+
+  const gridColsMm = [];
+  for (let s = 0; s < colsOnPage; s++) gridColsMm.push(...cardColWidthsMm);
+  const totalW = gridColsMm.reduce((a, b) => a + b, 0);
+  const gridXml = `<w:tblGrid>${gridColsMm.map(w => `<w:gridCol w:w="${mmToTwip(w)}"/>`).join('')}</w:tblGrid>`;
+
+  const rowsXml = [];
+  for (let i = 0; i < slotList.length; i += colsOnPage) {
+    let rowCells = '';
+    for (let s = 0; s < colsOnPage; s++) {
+      const rec = slotList[i + s];
+      const cellArr = tblObj.cells?.[0] || [];
+      for (let c = 0; c < cardCols; c++) {
+        rowCells += renderCellXml(rec ? (cellArr[c] ?? '') : '', mmToTwip(cardColWidthsMm[c]), rec || {}, tblObj);
+      }
+    }
+    rowsXml.push(`<w:tr><w:trPr><w:trHeight w:val="${mmToTwip(cardRowH)}" w:hRule="atLeast"/></w:trPr>${rowCells}</w:tr>`);
+  }
+
+  const tblXml = `<w:tbl><w:tblPr><w:tblW w:w="${mmToTwip(totalW)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>${gridXml}${rowsXml.join('')}</w:tbl>`;
+  return wrapDocxPackage(tblXml, pageW, pageH, mT, mB, mL, mR);
+}
+
+/**
+ * 將 Univer Docs 文件快照匯出為原生 .docx 檔案
+ */
+export function buildDocumentDocxBlob(snapshot) {
+  const dataStream = snapshot?.body?.dataStream || '';
+  const paragraphs = String(dataStream).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const bodyXml = paragraphs.map(line =>
+    `<w:p><w:pPr><w:spacing w:after="120" w:line="280" w:lineRule="auto"/></w:pPr>${renderRunXml(line, { sizePt: 12, font: 'Microsoft JhengHei' })}</w:p>`
+  ).join('');
+  return wrapDocxPackage(bodyXml, 210, 297, 20, 20, 22, 22);
+}
+
+export function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
