@@ -942,7 +942,7 @@ function getActiveTableTargetCells(obj) {
   return [{ r: 0, c: 0 }];
 }
 
-function ensureCellObj(obj, r, c) {
+function ensureInlineCellObj(obj, r, c) {
   obj.cells = Array.isArray(obj.cells) ? obj.cells : [];
   if (!Array.isArray(obj.cells[r])) obj.cells[r] = [];
   let raw = obj.cells[r][c];
@@ -4602,7 +4602,7 @@ function updateActiveCellsStyle(fn) {
   if (!o || o.type !== 'table') return;
   const targets = getActiveTableTargetCells(o);
   targets.forEach(({ r, c }) => {
-    const cell = ensureCellObj(o, r, c);
+    const cell = ensureInlineCellObj(o, r, c);
     fn(cell, o);
   });
   syncCellInlineRichUI(o);
@@ -4614,7 +4614,7 @@ if ($('insp-cell-text')) $('insp-cell-text').oninput = e => {
   const val = e.target.value;
   const targets = getActiveTableTargetCells(o);
   targets.forEach(({ r, c }) => {
-    const cell = ensureCellObj(o, r, c);
+    const cell = ensureInlineCellObj(o, r, c);
     if (cell.runs.length <= 1) {
       cell.runs[0] = { ...cell.runs[0], text: val };
     } else {
