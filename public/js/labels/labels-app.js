@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.0';
+} from '../config.js?v=1.28.1';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.0';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.0';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.0';
-import { parseBtwFile } from './btw-parser.js?v=1.28.0';
-import { parseDocxFile } from './docx-parser.js?v=1.28.0';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.0';
+} from '../firebase.js?v=1.28.1';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.1';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.1';
+import { parseBtwFile } from './btw-parser.js?v=1.28.1';
+import { parseDocxFile } from './docx-parser.js?v=1.28.1';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.1';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.0';
+} from './tspl-webusb.js?v=1.28.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -4239,8 +4239,10 @@ window.addEventListener('resize', () => {
     if (!mainEl) return;
     $('btn-expand-left')?.classList.toggle('hidden', !mainEl.classList.contains('is-left-collapsed'));
     $('btn-expand-right')?.classList.toggle('hidden', !mainEl.classList.contains('is-right-collapsed'));
-    if (zoomMode === 'fit') renderCanvas();
-    else { renderRulers(); syncGuidesPosition(); }
+    requestAnimationFrame(() => {
+      if (zoomMode === 'fit') renderCanvas();
+      else { renderRulers(); syncGuidesPosition(); }
+    });
   };
   $('btn-desktop-collapse-left')?.addEventListener('click', () => {
     mainEl?.classList.add('is-left-collapsed');
@@ -7450,7 +7452,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.28.1 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7997,7 +7999,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.0 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.28.1 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

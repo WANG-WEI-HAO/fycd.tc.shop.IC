@@ -291,6 +291,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
   min-height: 0;
   min-width: 0;
   width: 100%;
+  position: relative;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 300px;
 }
@@ -1898,6 +1899,15 @@ input, select, textarea { font-family: inherit; user-select: text; }
   background: #e0f2fe;
   border-color: #0284c7;
   color: #0369a1;
+}
+.bt-main.is-left-collapsed {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.bt-main.is-right-collapsed {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+.bt-main.is-left-collapsed.is-right-collapsed {
+  grid-template-columns: minmax(0, 1fr);
 }
 .bt-main.is-left-collapsed .bt-left-pane {
   display: none !important;
