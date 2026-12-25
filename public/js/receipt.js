@@ -1,5 +1,5 @@
 // 共用銷售明細／收據渲染、複製明細與列印模組（支援一般結帳明細與後台「補印」標註）
-import { fmtTime } from './utils.js?v=1.26.5';
+import { fmtTime } from './utils.js?v=1.27.0';
 
 const $ = id => document.getElementById(id);
 

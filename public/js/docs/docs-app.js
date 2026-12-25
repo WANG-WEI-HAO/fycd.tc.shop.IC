@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.26.5';
-import { getTaipeiDateISO } from '../utils.js?v=1.26.5';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.26.5';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.26.5';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.5';
-import { attachUniverTouchController } from '../office-touch.js?v=1.26.5';
-import { initPWA } from '../pwa.js?v=1.26.5';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.0';
+import { getTaipeiDateISO, uiConfirm } from '../utils.js?v=1.27.0';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.27.0';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.27.0';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.27.0';
+import { initPWA } from '../pwa.js?v=1.27.0';
 
 initPWA();
 
@@ -262,55 +262,162 @@ if ($('doc-upload-gdocs')) {
   };
 }
 
-if ($('doc-insert-table')) {
-  $('doc-insert-table').onclick = async () => {
-    if (!univerAPI) return toast('文件編輯器尚未就緒');
-    const raw = window.prompt('請輸入要插入的表格大小（格式：列數x欄數，例如 3x3）', '3x3');
-    if (!raw) return;
-    const m = raw.trim().match(/^(\d+)\s*[xX×*,，]\s*(\d+)$/);
-    if (!m) return toast('格式不正確，請輸入例如 3x3 或 4x2');
-    const rowCount = Math.max(1, Math.min(20, Number(m[1]) || 3));
-    const colCount = Math.max(1, Math.min(12, Number(m[2]) || 3));
-    try {
-      // 若尚未點選文件內文，先將游標定位至開頭或第 1 行結尾，避免 create-table 因 getActiveTextRange() === null 而失敗
-      const doc = univerAPI.getActiveDocument?.();
-      try {
-        const snap = doc?.getSnapshot?.() || doc?.save?.();
-        const stream = snap?.body?.dataStream || '';
-        const safeOffset = Math.max(0, Math.min(stream.length > 2 ? stream.length - 2 : 0, stream.indexOf('\r') > 0 ? stream.indexOf('\r') : 0));
-        if (typeof doc?.setSelection === 'function') {
-          doc.setSelection(safeOffset, safeOffset);
-        }
-        const ok = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount, colCount });
-        if (ok === false) {
-          // 補點一下主畫布中央附近再重試一次
-          const canvas = document.querySelector('#univer-doc-container canvas');
-          if (canvas) {
-            const r = canvas.getBoundingClientRect();
-            const opts = { clientX: r.left + r.width * 0.4, clientY: r.top + Math.min(140, r.height * 0.3), bubbles: true, cancelable: true, button: 0, buttons: 1 };
-            canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
-            canvas.dispatchEvent(new MouseEvent('mousedown', opts));
-            canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
-            canvas.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
-            canvas.dispatchEvent(new MouseEvent('click', { ...opts, buttons: 0 }));
-          }
-          await new Promise(res => setTimeout(res, 60));
-          const retryOk = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount, colCount });
-          if (retryOk === false) {
-            return toast('請先切換為「✎ 編輯模式」並點一下文件內文後，再按「插入表格」');
-          }
-        }
-      } catch (innerErr) {
-        console.warn('[docs-app] table cursor/exec retry:', innerErr);
-        return toast('請先點一下文件內文游標位置後，再插入表格');
-      }
-      toast(`已插入 ${rowCount}×${colCount} 表格！`);
-    } catch (err) {
-      console.error('[docs-app] insert table error:', err);
-      toast('插入表格失敗：' + (err?.message || err));
+async function ensureDocCursorFocus() {
+  const shield = $('doc-touch-shield');
+  if (shield && !shield.classList.contains('hidden')) {
+    shield.classList.add('hidden');
+    const modeBtn = $('doc-mobile-mode-btn');
+    if (modeBtn) {
+      modeBtn.classList.add('is-edit');
+      modeBtn.textContent = '✎ 編輯模式';
     }
-  };
+  }
+  const canvas = document.querySelector('#univer-doc-container canvas');
+  if (!canvas) return;
+  const r = canvas.getBoundingClientRect();
+  const pts = [
+    [r.left + r.width * 0.35, r.top + Math.min(140, r.height * 0.25)],
+    [r.left + r.width * 0.5, r.top + Math.min(200, r.height * 0.35)],
+    [r.left + r.width * 0.25, r.top + Math.min(100, r.height * 0.2)]
+  ];
+  for (const [cx, cy] of pts) {
+    const opts = { clientX: cx, clientY: cy, bubbles: true, cancelable: true, button: 0, buttons: 1 };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
+    canvas.dispatchEvent(new MouseEvent('mousedown', opts));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
+    canvas.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
+    canvas.dispatchEvent(new MouseEvent('click', { ...opts, buttons: 0 }));
+  }
+  await new Promise(res => setTimeout(res, 70));
 }
+
+async function insertUniverTable(rowCount, colCount) {
+  if (!univerAPI) return toast('文件編輯器尚未就緒');
+  const rows = Math.max(1, Math.min(20, Number(rowCount) || 3));
+  const cols = Math.max(1, Math.min(12, Number(colCount) || 3));
+  try {
+    let ok = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount: rows, colCount: cols });
+    if (ok === false) {
+      await ensureDocCursorFocus();
+      ok = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount: rows, colCount: cols });
+    }
+    if (ok === false) {
+      return toast('請先點一下文件內文游標位置後，再按「插入表格」');
+    }
+    toast(`已插入 ${rows}×${cols} 表格！`);
+  } catch (err) {
+    console.error('[docs-app] insert table error:', err);
+    toast('插入表格失敗：' + (err?.message || err));
+  }
+}
+
+function openDocTableModal() {
+  const modal = $('doc-table-modal');
+  const grid = $('doc-tbl-grid');
+  const label = $('doc-tbl-grid-label');
+  const rowsIn = $('doc-tbl-rows');
+  const colsIn = $('doc-tbl-cols');
+  if (!modal || !grid) return;
+
+  const MAX_R = 6, MAX_C = 8;
+  const paintGrid = (hr, hc) => {
+    grid.querySelectorAll('[data-gr]').forEach(cell => {
+      const r = Number(cell.dataset.gr);
+      const c = Number(cell.dataset.gc);
+      const on = r <= hr && c <= hc;
+      cell.style.background = on ? '#e0e7ff' : '#f8fafc';
+      cell.style.borderColor = on ? '#4f46e5' : '#cbd5e1';
+    });
+    if (label) label.textContent = `${hr} × ${hc} 表格`;
+  };
+
+  if (!grid.children.length) {
+    for (let r = 1; r <= MAX_R; r++) {
+      for (let c = 1; c <= MAX_C; c++) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.dataset.gr = String(r);
+        cell.dataset.gc = String(c);
+        cell.style.cssText = 'height:22px;border:1px solid #cbd5e1;border-radius:3px;background:#f8fafc;cursor:pointer;padding:0;';
+        cell.onmouseenter = () => {
+          if (rowsIn) rowsIn.value = String(r);
+          if (colsIn) colsIn.value = String(c);
+          paintGrid(r, c);
+        };
+        cell.onclick = () => {
+          modal.style.display = 'none';
+          insertUniverTable(r, c);
+        };
+        grid.appendChild(cell);
+      }
+    }
+  }
+  const curR = Math.max(1, Math.min(20, Number(rowsIn?.value) || 3));
+  const curC = Math.max(1, Math.min(12, Number(colsIn?.value) || 3));
+  paintGrid(Math.min(MAX_R, curR), Math.min(MAX_C, curC));
+  modal.style.display = 'flex';
+}
+
+(() => {
+  const modal = $('doc-table-modal');
+  if (!modal) return;
+  const close = () => { modal.style.display = 'none'; };
+  $('doc-tbl-modal-x')?.addEventListener('click', close);
+  $('doc-tbl-modal-cancel')?.addEventListener('click', close);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  $('doc-tbl-modal-ok')?.addEventListener('click', () => {
+    const r = Number($('doc-tbl-rows')?.value) || 3;
+    const c = Number($('doc-tbl-cols')?.value) || 3;
+    close();
+    insertUniverTable(r, c);
+  });
+  modal.querySelectorAll('[data-tbl-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [r, c] = btn.dataset.tblPreset.split('x').map(Number);
+      if ($('doc-tbl-rows')) $('doc-tbl-rows').value = String(r);
+      if ($('doc-tbl-cols')) $('doc-tbl-cols').value = String(c);
+      close();
+      insertUniverTable(r, c);
+    });
+  });
+})();
+
+if ($('doc-insert-table')) {
+  $('doc-insert-table').onclick = openDocTableModal;
+}
+
+document.querySelectorAll('[data-doc-tbl]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const act = btn.dataset.docTbl;
+    if (act === 'insert') { openDocTableModal(); return; }
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    const cmdMap = {
+      'row-above': 'doc.command.table-insert-row-above',
+      'row-below': 'doc.command.table-insert-row-bellow',
+      'col-left': 'doc.command.table-insert-column-left',
+      'col-right': 'doc.command.table-insert-column-right',
+      'del-row': 'doc.table.delete-rows',
+      'del-col': 'doc.table.delete-columns',
+      'del-table': 'doc.table.delete-table'
+    };
+    const cmd = cmdMap[act];
+    if (!cmd) return;
+    if (act === 'del-table') {
+      const ok = await uiConfirm('確定要刪除整個表格嗎？', { danger: true, okText: '刪除表格' });
+      if (!ok) return;
+    }
+    try {
+      const res = await univerAPI.executeCommand?.(cmd);
+      if (res === false) {
+        toast('請先將游標點進表格內的任一儲存格，再執行表格操作');
+      } else {
+        toast('已執行表格操作');
+      }
+    } catch (err) {
+      toast('表格操作失敗：' + (err?.message || err));
+    }
+  });
+});
 
 $('doc-print').onclick = () => window.print();
 
@@ -334,7 +441,8 @@ reapplyKeyboardLockFn = attachUniverTouchController({
 (() => {
   const pairs = [
     { btn: $('doc-dd-import-btn'), menu: $('doc-dd-import-menu') },
-    { btn: $('doc-dd-export-btn'), menu: $('doc-dd-export-menu') }
+    { btn: $('doc-dd-export-btn'), menu: $('doc-dd-export-menu') },
+    { btn: $('doc-dd-table-btn'), menu: $('doc-dd-table-menu') }
   ].filter(p => p.btn && p.menu);
 
   function closeAll() {

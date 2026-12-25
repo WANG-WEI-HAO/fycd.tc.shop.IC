@@ -1,5 +1,5 @@
 // 共用工具函式：DOM、格式化、會計計算、CSV、圖片壓縮、音效與通知
-import { db, doc } from './firebase.js?v=1.26.5';
+import { db, doc } from './firebase.js?v=1.27.0';
 
 export const $ = id => document.getElementById(id);
 
@@ -156,4 +156,131 @@ export function extractFirstJson(text) {
   const end = cleaned.lastIndexOf('}');
   if (start === -1 || end === -1) throw new Error('AI 回傳格式無法解析');
   return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+// 全系統共用自定義彈跳視窗（全面取代瀏覽器原生 alert / confirm / prompt）
+function ensureUiDialogHost() {
+  let host = document.getElementById('fycd-ui-dialog-backdrop');
+  if (host) return host;
+  host = document.createElement('div');
+  host.id = 'fycd-ui-dialog-backdrop';
+  host.style.cssText = 'position:fixed;inset:0;z-index:99990;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.56);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;';
+  host.innerHTML = `
+    <div id="fycd-ui-dialog-box" role="dialog" aria-modal="true" style="width:100%;max-width:420px;background:#ffffff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,0.32);overflow:hidden;color:#0f172a;">
+      <div id="fycd-ui-dialog-head" style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#162847;color:#ffffff;font-size:14px;font-weight:800;">
+        <span id="fycd-ui-dialog-title">系統提示</span>
+        <button type="button" id="fycd-ui-dialog-x" aria-label="關閉" style="background:transparent;border:none;color:#cbd5e1;font-size:16px;cursor:pointer;padding:0 4px;">✕</button>
+      </div>
+      <div style="padding:14px 16px;">
+        <div id="fycd-ui-dialog-msg" style="font-size:13.5px;line-height:1.6;color:#1e293b;white-space:pre-wrap;word-break:break-word;"></div>
+        <div id="fycd-ui-dialog-input-wrap" style="margin-top:10px;display:none;">
+          <input id="fycd-ui-dialog-input" type="text" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13.5px;color:#0f172a;outline:none;" />
+          <textarea id="fycd-ui-dialog-textarea" rows="5" style="display:none;width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;color:#0f172a;outline:none;resize:vertical;font-family:inherit;"></textarea>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+        <button type="button" id="fycd-ui-dialog-cancel" style="border:1px solid #cbd5e1;background:#ffffff;color:#334155;border-radius:8px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;">取消</button>
+        <button type="button" id="fycd-ui-dialog-ok" style="border:1px solid #0284c7;background:#0284c7;color:#ffffff;border-radius:8px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;">確定</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(host);
+  return host;
+}
+
+function openUiDialog({ mode = 'alert', title = '', message = '', defaultValue = '', placeholder = '', okText = '確定', cancelText = '取消', danger = false, multiline = false }) {
+  return new Promise(resolve => {
+    const host = ensureUiDialogHost();
+    const titleEl = document.getElementById('fycd-ui-dialog-title');
+    const msgEl = document.getElementById('fycd-ui-dialog-msg');
+    const wrapEl = document.getElementById('fycd-ui-dialog-input-wrap');
+    const inputEl = document.getElementById('fycd-ui-dialog-input');
+    const taEl = document.getElementById('fycd-ui-dialog-textarea');
+    const okBtn = document.getElementById('fycd-ui-dialog-ok');
+    const cancelBtn = document.getElementById('fycd-ui-dialog-cancel');
+    const xBtn = document.getElementById('fycd-ui-dialog-x');
+
+    titleEl.textContent = title || (mode === 'confirm' ? '請確認操作' : (mode === 'prompt' ? '請輸入內容' : '系統提示'));
+    msgEl.textContent = String(message ?? '');
+    okBtn.textContent = okText;
+    okBtn.style.background = danger ? '#dc2626' : '#0284c7';
+    okBtn.style.borderColor = danger ? '#dc2626' : '#0284c7';
+    cancelBtn.textContent = cancelText;
+    cancelBtn.style.display = mode === 'alert' ? 'none' : 'inline-block';
+
+    const isPrompt = mode === 'prompt';
+    wrapEl.style.display = isPrompt ? 'block' : 'none';
+    if (isPrompt) {
+      if (multiline) {
+        inputEl.style.display = 'none';
+        taEl.style.display = 'block';
+        taEl.value = String(defaultValue ?? '');
+        taEl.placeholder = placeholder || '';
+      } else {
+        taEl.style.display = 'none';
+        inputEl.style.display = 'block';
+        inputEl.value = String(defaultValue ?? '');
+        inputEl.placeholder = placeholder || '';
+      }
+    }
+
+    host.style.display = 'flex';
+    const activeField = isPrompt ? (multiline ? taEl : inputEl) : okBtn;
+    setTimeout(() => {
+      activeField.focus();
+      if (isPrompt && typeof activeField.select === 'function') activeField.select();
+    }, 20);
+
+    const cleanup = val => {
+      host.style.display = 'none';
+      document.removeEventListener('keydown', onKey, true);
+      host.onclick = null;
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      xBtn.onclick = null;
+      resolve(val);
+    };
+
+    const submit = () => {
+      if (mode === 'prompt') cleanup(multiline ? taEl.value : inputEl.value);
+      else cleanup(true);
+    };
+    const cancel = () => {
+      if (mode === 'prompt') cleanup(null);
+      else if (mode === 'confirm') cleanup(false);
+      else cleanup(true);
+    };
+
+    const onKey = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      } else if (e.key === 'Enter' && !(isPrompt && multiline)) {
+        e.preventDefault();
+        e.stopPropagation();
+        submit();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    host.onclick = e => { if (e.target === host) cancel(); };
+    okBtn.onclick = submit;
+    cancelBtn.onclick = cancel;
+    xBtn.onclick = cancel;
+  });
+}
+
+export function uiAlert(message, opts = {}) {
+  return openUiDialog({ mode: 'alert', message, ...opts });
+}
+export function uiConfirm(message, opts = {}) {
+  return openUiDialog({ mode: 'confirm', message, ...opts });
+}
+export function uiPrompt(message, defaultValue = '', opts = {}) {
+  return openUiDialog({ mode: 'prompt', message, defaultValue, ...opts });
+}
+if (typeof window !== 'undefined') {
+  window.uiAlert = uiAlert;
+  window.uiConfirm = uiConfirm;
+  window.uiPrompt = uiPrompt;
 }

@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.26.5';
+} from './config.js?v=1.27.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.26.5';
+} from './receipt.js?v=1.27.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.26.5';
+} from './firebase.js?v=1.27.0';
 import {
   $,
   fmtTime,
@@ -66,9 +66,13 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.26.5';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.26.5';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.26.5';
+,
+  uiAlert,
+  uiConfirm,
+  uiPrompt
+} from './utils.js?v=1.27.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.27.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.27.0';
 
 let initialRoutePending = parseRoute();
 
@@ -1139,7 +1143,7 @@ async function voidSale(saleId) {
     return showToast('error', '此單據已沖銷過，不可重複沖銷');
   }
   const noLabel = orig.receiptNo || orig.id.slice(0, 8);
-  const reason = prompt(`確定要作廢／退貨沖銷單據「${noLabel}」（NT$ ${Number(orig.total).toLocaleString('zh-TW')}）嗎？\n請輸入沖銷原因：`, '退貨 / 結帳更正');
+  const reason = await uiPrompt(`確定要作廢／退貨沖銷單據「${noLabel}」（NT$ ${Number(orig.total).toLocaleString('zh-TW')}）嗎？\n請輸入沖銷原因：`, '退貨 / 結帳更正');
   if (reason === null) return;
   const now = new Date().toISOString();
   const operatorName = getOperatorName();
@@ -1209,7 +1213,7 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   if (!orig || orig.isVoid) return;
   const item = (orig.items || [])[itemIdx];
   if (!item) return;
-  const raw = prompt(`部分退貨「${item.name}」（原購 ${maxQty} 件）\n請輸入退貨數量（1～${maxQty}）：`, '1');
+  const raw = await uiPrompt(`部分退貨「${item.name}」（原購 ${maxQty} 件）\n請輸入退貨數量（1～${maxQty}）：`, '1');
   if (raw === null) return;
   const rQty = Math.floor(Number(raw));
   if (!Number.isFinite(rQty) || rQty < 1 || rQty > maxQty) {
@@ -1590,7 +1594,7 @@ function renderAdmin() {
   });
   $('cms-tbody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProductModal(b.dataset.edit));
   $('cms-tbody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('確定刪除此商品嗎？')) return;
+    if (!await uiConfirm('確定刪除此商品嗎？', { danger: true, okText: '刪除' })) return;
     await deleteDoc(doc(db, 'products', b.dataset.del));
   });
 
@@ -1703,7 +1707,7 @@ function renderAdmin() {
     $('sup-name').focus();
   });
   $('suppliers-tbody').querySelectorAll('[data-delsup]').forEach(b => b.onclick = async () => {
-    if (!confirm('確定刪除此供應商？')) return;
+    if (!await uiConfirm('確定刪除此供應商？', { danger: true, okText: '刪除' })) return;
     await deleteDoc(doc(db, 'suppliers', b.dataset.delsup));
     showToast('success', '已刪除供應商');
   });
@@ -1857,7 +1861,7 @@ function renderAdmin() {
   }).join('') : `<div class="staff-empty-state">尚未設定機台與崗位，請點右上方「匯入預設機台」或「+ 新增機台 / 崗位」。</div>`;
   $('terminals-tbody').querySelectorAll('[data-editterm]').forEach(b => b.onclick = () => openTerminalModal(b.dataset.editterm));
   $('terminals-tbody').querySelectorAll('[data-delterm]').forEach(b => b.onclick = async () => {
-    if (!confirm('確定刪除此機台 / 人員設定嗎？')) return;
+    if (!await uiConfirm('確定刪除此機台 / 人員設定嗎？', { danger: true, okText: '刪除' })) return;
     await deleteDoc(doc(db, 'terminals', b.dataset.delterm));
   });
 
@@ -1997,7 +2001,7 @@ function renderAdmin() {
     });
     preBox.querySelectorAll('[data-predel]').forEach(btn => {
       btn.onclick = async () => {
-        if (!confirm(`確定要取消「${btn.dataset.predel}」的預先指派嗎？`)) return;
+        if (!await uiConfirm(`確定要取消「${btn.dataset.predel}」的預先指派嗎？`, { danger: true })) return;
         try {
           await deleteDoc(doc(db, 'preassigned_users', btn.dataset.predel));
           showToast('info', '已取消預先指派');
@@ -2131,7 +2135,7 @@ function renderAdmin() {
   });
   $('users-tbody').querySelectorAll('[data-ureject]').forEach(btn => {
     btn.onclick = async () => {
-      if (!confirm('確定要停用／拒絕此帳號嗎？')) return;
+      if (!await uiConfirm('確定要停用／拒絕此帳號嗎？', { danger: true })) return;
       try {
         await updateDoc(doc(db, 'users', btn.dataset.ureject), {
           status: 'rejected',
@@ -2371,7 +2375,7 @@ async function handleDecodedBarcode(decodedText) {
     bindBarcodeTargetId = null;
     await closeCameraScanner();
     const dup = products.find(x => x.id !== targetId && String(x.barcode || '').trim() === code);
-    if (dup && !confirm(`條碼「${code}」已綁定於「${dup.name}」，確定仍要重複綁定嗎？`)) return;
+    if (dup && !await uiConfirm(`條碼「${code}」已綁定於「${dup.name}」，確定仍要重複綁定嗎？`)) return;
     try {
       await updateDoc(doc(db, 'products', targetId), {
         barcode: code, updatedAt: new Date().toISOString(), updatedBy: currentUser.uid
@@ -2803,7 +2807,7 @@ function renderHeldOrders() {
 
 async function holdCurrentOrder() {
   if (!cart.length || !currentUser) return;
-  const note = prompt('請輸入保留單備註（例如顧客姓名、桌號，可留空）：', '');
+  const note = await uiPrompt('請輸入保留單備註（例如顧客姓名、桌號，可留空）：', '');
   if (note === null) return;
   const items = cart.map(ci => {
     const p = productById.get(ci.id);
@@ -2839,7 +2843,7 @@ async function holdCurrentOrder() {
 
 async function recallHeldOrder(holdId) {
   if (!currentUser) return;
-  if (cart.length && !confirm('目前購物車內已有商品，叫回保留單會「取代」目前購物車，確定嗎？')) return;
+  if (cart.length && !await uiConfirm('目前購物車內已有商品，叫回保留單會「取代」目前購物車，確定嗎？')) return;
   try {
     const data = await runTransaction(db, async tx => {
       const ref = doc(db, 'held_orders', holdId);
@@ -2865,7 +2869,7 @@ async function recallHeldOrder(holdId) {
 }
 
 async function deleteHeldOrder(holdId) {
-  if (!confirm('確定要刪除此保留訂單嗎？')) return;
+  if (!await uiConfirm('確定要刪除此保留訂單嗎？', { danger: true, okText: '刪除' })) return;
   try {
     await deleteDoc(doc(db, 'held_orders', holdId));
     showToast('info', '已刪除保留訂單');
@@ -3180,7 +3184,7 @@ if ($('confirm-import-btn')) {
 
 if ($('import-builtin-seed-btn')) {
   $('import-builtin-seed-btn').onclick = async () => {
-    if (!confirm('確定要匯入內建原始示範資料庫（389 項商品與 42 家供應商）嗎？')) return;
+    if (!await uiConfirm('確定要匯入內建原始示範資料庫（389 項商品與 42 家供應商）嗎？')) return;
     await importOriginalCatalog(false);
     $('import-data-modal')?.classList.add('hidden');
   };
@@ -3252,7 +3256,7 @@ if ($('cms-batch-del-btn')) {
     if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可批次刪除商品');
     const ids = Array.from(selectedProductIds);
     if (!ids.length) return;
-    if (!confirm(`確定要永久刪除已勾選的 ${ids.length} 項商品嗎？此動作無法復原。`)) return;
+    if (!await uiConfirm(`確定要永久刪除已勾選的 ${ids.length} 項商品嗎？此動作無法復原。`, { danger: true, okText: '永久刪除' })) return;
     const btn = $('cms-batch-del-btn');
     btn.disabled = true;
     try {
@@ -3620,8 +3624,8 @@ $('adjust-form').onsubmit = async e => {
   const estBefore = Number(p.stock || 0);
   const estAfter = (type === '盤點調整' || type === '期初入帳') ? val : estBefore - Math.abs(val);
   const estDelta = estAfter - estBefore;
-  if (estAfter < 0 && !confirm(`調整後庫存將為負數（${estAfter}），確定要執行嗎？`)) return;
-  if (Math.abs(estDelta) >= 50 && !confirm(`本次異動量較大（${estBefore} → ${estAfter}），確定要執行嗎？`)) return;
+  if (estAfter < 0 && !await uiConfirm(`調整後庫存將為負數（${estAfter}），確定要執行嗎？`, { danger: true })) return;
+  if (Math.abs(estDelta) >= 50 && !await uiConfirm(`本次異動量較大（${estBefore} → ${estAfter}），確定要執行嗎？`)) return;
   const reason = $('adj-reason').value.trim();
   const now = new Date().toISOString();
   const operatorName = getOperatorName();
@@ -3670,7 +3674,7 @@ if ($('receipt-copy-btn')) $('receipt-copy-btn').onclick = async () => {
     await navigator.clipboard.writeText(lines);
     showToast('success', lastReceiptOptions.isReprint ? '已複製銷售明細（補印），可直接貼到 LINE' : '已複製銷售明細，可直接貼到 LINE');
   } catch {
-    prompt('請手動複製明細：', lines);
+    await uiPrompt('請手動複製明細：', lines, { multiline: true, title: '複製明細' });
   }
 };
 if ($('receipt-print-btn')) $('receipt-print-btn').onclick = () => {
@@ -4156,7 +4160,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.26.5: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.27.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4270,7 +4274,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.26.5: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.27.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4278,7 +4282,7 @@ async function voidBatch(batchId) {
   if (batches.some(b => b.isVoid && b.voidOf === batchId)) {
     return showToast('error', '此進貨單已作廢沖銷過');
   }
-  const reason = prompt(`確定要作廢進貨單「${orig.productName} (+${orig.qty})」並扣回庫存？\n請輸入作廢原因：`, '進貨數量誤填');
+  const reason = await uiPrompt(`確定要作廢進貨單「${orig.productName} (+${orig.qty})」並扣回庫存？\n請輸入作廢原因：`, '進貨數量誤填');
   if (reason === null) return;
   try {
     const now = new Date().toISOString();
@@ -4332,7 +4336,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.26.5: 低庫存叫貨清單 ----------------
+// ---------------- v1.27.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4394,7 +4398,7 @@ if ($('restock-copy-btn')) $('restock-copy-btn').onclick = async () => {
     await navigator.clipboard.writeText(text);
     showToast('success', '已複製叫貨單，可直接貼到 LINE 給供應商');
   } catch {
-    prompt('請手動複製叫貨清單：', text);
+    await uiPrompt('請手動複製叫貨清單：', text, { multiline: true, title: '複製叫貨清單' });
   }
 };
 if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
@@ -4405,7 +4409,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.26.5: 批次實盤模式 ----------------
+// ---------------- v1.27.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4463,7 +4467,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
     return p && Number.isFinite(Number(v)) && Number(v) !== Number(p.stock || 0);
   });
   if (!targets.length) return;
-  if (!confirm(`確定一次套用 ${targets.length} 項商品的實盤調整？`)) return;
+  if (!await uiConfirm(`確定一次套用 ${targets.length} 項商品的實盤調整？`)) return;
   const btn = $('bst-commit-btn');
   btn.disabled = true;
   try {
@@ -4512,7 +4516,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.26.5: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.27.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

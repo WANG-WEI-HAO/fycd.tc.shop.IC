@@ -360,12 +360,43 @@ export function buildLabelTableDocxBlob(template, records = []) {
  * 將 Univer Docs 文件快照匯出為原生 .docx 檔案
  */
 export function buildDocumentDocxBlob(snapshot) {
-  const dataStream = snapshot?.body?.dataStream || '';
-  const paragraphs = String(dataStream).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  const bodyXml = paragraphs.map(line =>
-    `<w:p><w:pPr><w:spacing w:after="120" w:line="280" w:lineRule="auto"/></w:pPr>${renderRunXml(line, { sizePt: 12, font: 'Microsoft JhengHei' })}</w:p>`
-  ).join('');
-  return wrapDocxPackage(bodyXml, 210, 297, 20, 20, 22, 22);
+  const raw = String(snapshot?.body?.dataStream || '');
+  // Univer Docs 以 \x1A(tableStart) \x1B(rowStart) \x1C(cellStart) \x1D(cellEnd/tableEnd) 標記表格
+  let bodyXml = '';
+  let i = 0;
+  const emitPara = txt => {
+    const clean = txt.replace(/[\x00-\x1F]/g, '');
+    bodyXml += `<w:p><w:pPr><w:spacing w:after="120" w:line="280" w:lineRule="auto"/></w:pPr>${renderRunXml(clean, { sizePt: 12, font: 'Microsoft JhengHei' })}</w:p>`;
+  };
+  while (i < raw.length) {
+    const tblStart = raw.indexOf('\x1A', i);
+    const before = tblStart === -1 ? raw.slice(i) : raw.slice(i, tblStart);
+    before.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').forEach((line, idx, arr) => {
+      if (idx === arr.length - 1 && line === '' && tblStart !== -1) return;
+      emitPara(line);
+    });
+    if (tblStart === -1) break;
+    const tblEnd = raw.indexOf('\x1D', tblStart);
+    const tblChunk = tblEnd === -1 ? raw.slice(tblStart) : raw.slice(tblStart, tblEnd + 1);
+    const rowChunks = tblChunk.split('\x1B').slice(1);
+    if (rowChunks.length) {
+      const maxCols = Math.max(1, ...rowChunks.map(rc => rc.split('\x1C').slice(1).length));
+      const colTwip = Math.floor(mmToTwip(166) / maxCols);
+      const grid = `<w:tblGrid>${Array.from({ length: maxCols }, () => `<w:gridCol w:w="${colTwip}"/>`).join('')}</w:tblGrid>`;
+      const tblPr = `<w:tblPr><w:tblW w:w="${mmToTwip(166)}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="6" w:space="0" w:color="334155"/><w:left w:val="single" w:sz="6" w:space="0" w:color="334155"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="334155"/><w:right w:val="single" w:sz="6" w:space="0" w:color="334155"/><w:insideH w:val="single" w:sz="6" w:space="0" w:color="334155"/><w:insideV w:val="single" w:sz="6" w:space="0" w:color="334155"/></w:tblBorders></w:tblPr>`;
+      const rowsXml = rowChunks.map(rc => {
+        const cells = rc.split('\x1C').slice(1);
+        const cellsXml = cells.map(c => {
+          const text = c.replace(/[\x00-\x1F]/g, '').trim();
+          return `<w:tc><w:tcPr><w:tcW w:w="${colTwip}" w:type="dxa"/></w:tcPr><w:p>${renderRunXml(text, { sizePt: 11, font: 'Microsoft JhengHei' })}</w:p></w:tc>`;
+        }).join('');
+        return `<w:tr>${cellsXml}</w:tr>`;
+      }).join('');
+      bodyXml += `<w:tbl>${tblPr}${grid}${rowsXml}</w:tbl>`;
+    }
+    i = tblEnd === -1 ? raw.length : tblEnd + 1;
+  }
+  return wrapDocxPackage(bodyXml || '<w:p/>', 210, 297, 20, 20, 22, 22);
 }
 
 export function triggerBlobDownload(blob, filename) {

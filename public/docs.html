@@ -71,7 +71,7 @@
     <header class="doc-header">
       <div class="doc-brand">
         <span>📘 崇元福利社智慧核 · 文件工作區</span>
-        <span class="doc-ver" data-app-version-label>v1.26.5</span>
+        <span class="doc-ver" data-app-version-label>v1.27.0</span>
       </div>
       <nav class="doc-nav">
         <a href="/pos" class="doc-pill">POS 收銀</a>
@@ -108,6 +108,21 @@
         </div>
 
         <button type="button" class="doc-btn" id="doc-insert-table" style="border-color:#7c3aed;color:#6d28d9;font-weight:700;" title="在文件目前游標位置插入表格">▦ 插入表格</button>
+        <div class="doc-dd">
+          <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-table-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#7c3aed;color:#6d28d9;font-weight:700;">⊞ 表格編輯 ▾</button>
+          <div class="doc-dd-menu" id="doc-dd-table-menu" role="menu">
+            <button type="button" class="doc-dd-item is-accent" data-doc-tbl="insert" role="menuitem">▦ 插入新表格…</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" data-doc-tbl="row-above" role="menuitem">⬆ 上方插入一列</button>
+            <button type="button" class="doc-dd-item" data-doc-tbl="row-below" role="menuitem">⬇ 下方插入一列</button>
+            <button type="button" class="doc-dd-item" data-doc-tbl="col-left" role="menuitem">⬅ 左側插入一欄</button>
+            <button type="button" class="doc-dd-item" data-doc-tbl="col-right" role="menuitem">➡ 右側插入一欄</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" data-doc-tbl="del-row" role="menuitem">➖ 刪除目前列</button>
+            <button type="button" class="doc-dd-item" data-doc-tbl="del-col" role="menuitem">➖ 刪除目前欄</button>
+            <button type="button" class="doc-dd-item" data-doc-tbl="del-table" style="color:#dc2626;" role="menuitem">🗑 刪除整個表格</button>
+          </div>
+        </div>
         <button type="button" class="doc-btn doc-btn-primary" id="doc-print">🖨 列印 / PDF</button>
       </div>
       <div class="doc-status">適合撰寫公告、會議紀錄、通知單與一般文件；貨架價卡與小標籤建議前往「<a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤</a>」。</div>
@@ -120,8 +135,42 @@
       <div id="doc-touch-shield" class="doc-touch-shield hidden" title="目前為瀏覽模式：點上方「瀏覽模式」即可開啟編輯與鍵盤"></div>
     </div>
   </div>
+  <!-- Word 風格插入表格自定義彈跳視窗 -->
+  <div id="doc-table-modal" style="position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.52);backdrop-filter:blur(4px);">
+    <div role="dialog" aria-modal="true" style="width:100%;max-width:340px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,0.3);overflow:hidden;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#162847;color:#fff;font-size:13.5px;font-weight:800;">
+        <span>▦ 插入表格（Word 網格選取）</span>
+        <button type="button" id="doc-tbl-modal-x" style="background:transparent;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:12px 14px;">
+        <div id="doc-tbl-grid-label" style="font-size:12.5px;font-weight:700;color:#4f46e5;margin-bottom:8px;text-align:center;">3 × 3 表格</div>
+        <div id="doc-tbl-grid" style="display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+          <div>
+            <label style="font-size:11px;color:#64748b;display:block;margin-bottom:2px;">列數 (Rows)</label>
+            <input id="doc-tbl-rows" type="number" min="1" max="20" value="3" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;" />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#64748b;display:block;margin-bottom:2px;">欄數 (Cols)</label>
+            <input id="doc-tbl-cols" type="number" min="1" max="12" value="3" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;" />
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px;">
+          <button type="button" class="doc-btn" data-tbl-preset="2x2" style="font-size:11px;padding:3px 8px;">2×2</button>
+          <button type="button" class="doc-btn" data-tbl-preset="3x3" style="font-size:11px;padding:3px 8px;">3×3</button>
+          <button type="button" class="doc-btn" data-tbl-preset="4x4" style="font-size:11px;padding:3px 8px;">4×4</button>
+          <button type="button" class="doc-btn" data-tbl-preset="5x3" style="font-size:11px;padding:3px 8px;">5×3 清單</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+        <button type="button" id="doc-tbl-modal-cancel" class="doc-btn">取消</button>
+        <button type="button" id="doc-tbl-modal-ok" class="doc-btn doc-btn-primary">確定插入</button>
+      </div>
+    </div>
+  </div>
+
   <div id="doc-toast" class="doc-toast"></div>
 
-  <script type="module" src="/js/docs/docs-app.js?v=1.26.5"></script>
+  <script type="module" src="/js/docs/docs-app.js?v=1.27.0"></script>
 </body>
 </html>

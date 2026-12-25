@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.26.5';
+} from '../config.js?v=1.27.0';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.26.5';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.5';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.5';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.5';
-import { parseBtwFile } from './btw-parser.js?v=1.26.5';
-import { parseDocxFile } from './docx-parser.js?v=1.26.5';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.5';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.5';
+} from '../firebase.js?v=1.27.0';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.0';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.0';
+import { parseBtwFile } from './btw-parser.js?v=1.27.0';
+import { parseDocxFile } from './docx-parser.js?v=1.27.0';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.26.5';
+} from './tspl-webusb.js?v=1.27.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -3514,7 +3514,7 @@ function renderCloudLibraryModal() {
     toast('ok', `已載入雲端範本「${template.name}」`);
   });
   tb.querySelectorAll('[data-del-tpl]').forEach(b => b.onclick = async () => {
-    if (!confirm('確定要刪除此雲端範本？')) return;
+    if (!await uiConfirm('確定要刪除此雲端範本？', { danger: true, okText: '刪除' })) return;
     await deleteDoc(doc(db, 'label_templates', b.dataset.delTpl));
     toast('ok', '已刪除範本');
   });
@@ -7223,7 +7223,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.26.5 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.27.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7770,7 +7770,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.26.5 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.27.0 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -7957,8 +7957,8 @@ if ($('grid-load-products')) {
   };
 }
 if ($('grid-save-list')) {
-  $('grid-save-list').onclick = () => {
-    const name = window.prompt('請輸入要儲存的常用資料表名稱：', `常用清單_${getTaipeiDateISO()}`);
+  $('grid-save-list').onclick = async () => {
+    const name = await uiPrompt('請輸入要儲存的常用資料表名稱：', `常用清單_${getTaipeiDateISO()}`);
     if (!name || !name.trim()) return;
     try {
       const store = JSON.parse(localStorage.getItem(GRID_LISTS_KEY) || '{}');
@@ -7971,11 +7971,11 @@ if ($('grid-save-list')) {
   };
 }
 if ($('grid-load-list')) {
-  $('grid-load-list').onclick = () => {
+  $('grid-load-list').onclick = async () => {
     const store = JSON.parse(localStorage.getItem(GRID_LISTS_KEY) || '{}');
     const names = Object.keys(store);
     if (!names.length) return toast('err', '尚無已存的常用清單');
-    const pick = window.prompt(`請輸入要載入的清單名稱：\n${names.map((n, i) => `${i + 1}. ${n} (${store[n].length} 筆)`).join('\n')}`, names[0]);
+    const pick = await uiPrompt(`請輸入要載入的清單名稱：\n${names.map((n, i) => `${i + 1}. ${n} (${store[n].length} 筆)`).join('\n')}`, names[0]);
     if (!pick) return;
     const key = store[pick.trim()] ? pick.trim() : names[(parseInt(pick, 10) || 1) - 1];
     if (!key || !store[key]) return toast('err', '找不到該清單名稱');
@@ -7997,8 +7997,8 @@ if ($('grid-export-csv')) {
   };
 }
 if ($('grid-clear-all')) {
-  $('grid-clear-all').onclick = () => {
-    if (!confirm('確定要清空資料表內所有列嗎？')) return;
+  $('grid-clear-all').onclick = async () => {
+    if (!await uiConfirm('確定要清空資料表內所有列嗎？', { danger: true, okText: '清空' })) return;
     dbRecords = [{ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', print: 1 }];
     recordSelectedSet = new Set([0]);
     curRecIdx = 0;
