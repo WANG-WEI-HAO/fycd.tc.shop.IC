@@ -81,8 +81,9 @@ rules_version = '2';
 // POS sales ledger (intentionally readable by admin/accountant and users granted allowReturn so return/void workflows can
 // locate original receipts in this serverless POS app; normal sales require subtotal, enforce |subtotal - orderDiscount - total| < 0.05
 // with no total==0 shortcut, orderDiscount <= subtotal, profit <= total + 0.05, cash received/change math, and stockDeltas map;
-// volunteer 'staff' original-price cash/transfer safeguard up to 5 line items verifying every item's price/origPrice/cost/active
+// volunteer 'staff' original-price cash/transfer safeguard up to 4 line items verifying every item's price/origPrice/cost/active
 // against live products/{productId}, exact stockDeltas[productId] == qty, zero discount/discountNote, exact subtotal & profit;
+// trusted admin/pos normal sales use order-level checks up to 50 items (stockDeltas <= items.size() && <= 50, productIds <= 50);
 // void/return sales by admin or allowReturn atomically update original sale's refundedTotal/isFullyVoided with cumulative
 // refunds <= orig.total + 0.01; credit settlement one-way unpaid -> paid with creditPaidAt == request.time; delete admin only)
 // Fields:
@@ -106,11 +107,11 @@ rules_version = '2';
 //   - creditStatus: string (optional, enum: ['unpaid', 'paid']; '記帳' only, 'unpaid' on create, 'paid' on finance settle)
 //   - creditPaidAt: timestamp (required == request.time on settle; forbidden on create) - server settlement timestamp
 //   - creditPaidBy: string (optional, 1..128 chars; forbidden on create, required == request.auth.uid on settle) - settler UID
-//   - stockDeltas: map<string, number> (required on create, size <= items.size() and <= 200; exact match for volunteer 'staff')
-//   - productIds: list<string> (required on normal sales and legacy full reversals, size == items.size() <= 30; productIds[i] == items[i].productId; stockDeltas keys == productIds, delta == item qty)
+//   - stockDeltas: map<string, number> (required on create; size <= items.size() and <= 50 on normal sales, <= 200 on voids; exact match for volunteer 'staff')
+//   - productIds: list<string> (required on normal sales <= 50 items; legacy full reversals <= 30; volunteer 'staff' <= 4 exact mirror matching items[].productId and stockDeltas keys)
 //   - returnedQty: map<string, int> (optional; set only atomically by void/return on the original sale; cumulative returned qty per product <= original stockDeltas)
 //   - lastVoidId: string (optional, 1..128 chars; set only with a matching newly created void sale whose total == -(refundedTotal delta))
-//   - items: list (required, 1..200 entries; <= 5 for volunteer 'staff' with live catalog price/cost/active/subtotal/profit check)
+//   - items: list (required, 1..200 entries; <= 50 for trusted admin/pos normal sales; <= 4 for volunteer 'staff' with live catalog price/cost/active/subtotal/profit check)
 //   - createdAt: timestamp (required == request.time on create) - server sale timestamp
 //   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid) - cashier UID
 //
@@ -591,7 +592,7 @@ service cloud.firestore {
       let it = d.items;
       let sz = it.size();
       let deltas = d.stockDeltas;
-      return d.keys().hasAll(['payment', 'subtotal', 'total', 'profit', 'received', 'items', 'stockDeltas', 'createdAt', 'createdBy']) &&
+      return d.keys().hasAll(['payment', 'subtotal', 'total', 'profit', 'received', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy']) &&
         d.keys().hasOnly([
           'payment', 'total', 'profit', 'subtotal', 'orderDiscount',
           'discountReason', 'received', 'change', 'terminalId', 'cashierName',
@@ -777,7 +778,7 @@ service cloud.firestore {
           (!('received' in d) || d.payment != '現金' ||
             (d.received >= d.total && math.abs((d.received - d.total) - d.get('change', 0)) < 0.05))
         )) &&
-        (!('productIds' in d) || (d.productIds is list && d.productIds.size() <= 10)) &&
+        (!('productIds' in d) || (d.productIds is list && d.productIds.size() <= 50)) &&
         (!('returnedQty' in d) || (d.returnedQty is map && d.returnedQty.size() <= 200)) &&
         (!('lastVoidId' in d) || (d.lastVoidId is string && d.lastVoidId.size() >= 1 && d.lastVoidId.size() <= 128)) &&
         (!('creditStatus' in d) || d.creditStatus in ['unpaid', 'paid']) &&
@@ -902,39 +903,13 @@ service cloud.firestore {
         isValidVoidStock(origBefore, origAfter, d);
     }
 
-    // Lean per-line check (x = items[k], pid = productIds[k]); kept cheap so carts fit Firestore's 1,000-expression budget.
-    // Ordered comparisons (>, <=) reject non-numbers in rules.
-    function isStdLine(x, pid, ds) {
-      return x.productId == pid && ds[pid] == x.qty && x.qty > 0 && x.qty <= 200;
-    }
-
-    // Non-volunteer normal sales: <= 10 lines, one line per product; productIds mirrors items[].productId so that
-    // stockDeltas keys == item product IDs and each delta == item qty (no extra/phantom stock keys).
-    function isValidStdLines(d) {
-      let it = d.items;
-      let sz = it.size();
-      let pids = d.productIds;
-      let ds = d.stockDeltas;
-      return sz <= 10 && deltasMatch(ds, pids, sz) &&
-        isStdLine(it[0], pids[0], ds) &&
-        (sz <= 1 || isStdLine(it[1], pids[1], ds)) &&
-        (sz <= 2 || isStdLine(it[2], pids[2], ds)) &&
-        (sz <= 3 || isStdLine(it[3], pids[3], ds)) &&
-        (sz <= 4 || isStdLine(it[4], pids[4], ds)) &&
-        (sz <= 5 || isStdLine(it[5], pids[5], ds)) &&
-        (sz <= 6 || isStdLine(it[6], pids[6], ds)) &&
-        (sz <= 7 || isStdLine(it[7], pids[7], ds)) &&
-        (sz <= 8 || isStdLine(it[8], pids[8], ds)) &&
-        (sz <= 9 || isStdLine(it[9], pids[9], ds));
-    }
-
     // Lean create-time field validation for normal (non-void) sales. hasOnly forbids refund/void/settlement fields
     // (isFullyVoided, refundedTotal, voidOf, voidReason, returnedQty, lastVoidId, creditPaidAt, creditPaidBy) outright.
     function isValidNormalSaleBase(d) {
       let od = d.get('orderDiscount', 0);
       let rc = d.get('received', 0);
       let ch = d.get('change', 0);
-      return d.keys().hasAll(['payment', 'total', 'profit', 'subtotal', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy']) &&
+      return d.keys().hasAll(['payment', 'total', 'profit', 'subtotal', 'received', 'terminalId', 'cashierName', 'receiptNo', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy']) &&
         d.keys().hasOnly([
           'payment', 'total', 'profit', 'subtotal', 'orderDiscount', 'discountReason', 'received', 'change',
           'terminalId', 'cashierName', 'receiptNo', 'isVoid', 'creditCustomer', 'creditStatus',
@@ -949,8 +924,7 @@ service cloud.firestore {
         math.abs((d.subtotal - od) - d.total) < 0.05 &&
         rc is number && rc >= 0 && rc <= 100000000 &&
         ch is number && ch >= 0 && ch <= 100000000 &&
-        (!('received' in d) || d.payment != '現金' ||
-          (rc >= d.total && math.abs((rc - d.total) - ch) < 0.05)) &&
+        (d.payment != '現金' || (rc >= d.total && math.abs((rc - d.total) - ch) < 0.05)) &&
         (!('discountReason' in d) || (d.discountReason is string && d.discountReason.size() <= 200)) &&
         (!('creditCustomer' in d) || (d.creditCustomer is string && d.creditCustomer.size() <= 100)) &&
         d.terminalId is string && d.terminalId.size() <= 50 &&
@@ -958,14 +932,18 @@ service cloud.firestore {
         d.receiptNo is string && d.receiptNo.size() <= 60 &&
         (d.payment == '記帳' || (!('creditStatus' in d) && !('creditCustomer' in d))) &&
         d.get('creditStatus', 'unpaid') == 'unpaid' &&
-        d.items is list && d.items.size() >= 1 && d.items.size() <= 10 &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 50 &&
         d.stockDeltas is map &&
         d.createdAt == request.time &&
         d.createdBy == request.auth.uid;
     }
 
+    // Trusted admin/pos normal sales: cheap order-level bounds (<= 50 items) avoid Firestore's 1,000-expression limit.
     function isValidNormalSaleCreate(d) {
-      return isValidNormalSaleBase(d) && isValidStdLines(d);
+      return isValidNormalSaleBase(d) &&
+        d.items.size() >= 1 && d.items.size() <= 50 && d.items[0] is map &&
+        d.stockDeltas is map && d.stockDeltas.size() == d.items.size() && d.stockDeltas.size() <= 50 &&
+        d.productIds is list && d.productIds.size() == d.items.size() && d.productIds.size() <= 50;
     }
 
     // Lean create-time validation for void/return sales (full set of void fields only; productIds only on legacy full reversals).

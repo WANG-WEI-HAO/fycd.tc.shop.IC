@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.33.6';
+} from './config.js?v=1.33.7';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.33.6';
+} from './receipt.js?v=1.33.7';
 import {
   app,
   auth,
@@ -51,7 +51,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.33.6';
+} from './firebase.js?v=1.33.7';
 import {
   $,
   fmtTime,
@@ -74,9 +74,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.33.6';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.6';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.6';
+} from './utils.js?v=1.33.7';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.7';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.7';
 
 let initialRoutePending = parseRoute();
 
@@ -1027,8 +1027,8 @@ async function checkout() {
       showMsg('error', '實收金額格式錯誤');
       return;
     }
-    if (cart.length > 10) {
-      showMsg('error', '單筆結帳上限為 10 項商品，請分單結帳');
+    if (cart.length > 50) {
+      showMsg('error', '單筆結帳上限為 50 項商品，請分單結帳');
       btn.disabled = cart.length === 0;
       return;
     }

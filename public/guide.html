@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.33.6</span>
+        <span class="ver-pill">v1.33.7</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -639,7 +639,7 @@
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
           <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
           <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
-          <li>一般結帳最多 10 項，機動志工最多 4 項。若交易超出限制，請分單結帳。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
+          <li>一般結帳（<span class="code">pos</span>／<span class="code">admin</span>）最多 50 項，機動志工（<span class="code">staff</span>）最多 4 項。若交易超出限制，請分單結帳。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
           <li><strong>整單沖銷與單品部分退貨</strong>：保留原單並記錄累計退款及已退數量，可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span>，仍在商品清單內的品項才會回補庫存。舊單若已退款卻沒有退貨數量，請先人工核對。</li>
           <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除銷售資料」</strong>（預設勾選銷售與退貨紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
@@ -794,7 +794,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.33.6</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.33.7</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -812,6 +812,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.33.7</span><span class="changelog-date">2026-12-26</span></div>
+          <p><strong>放寬一般收銀單筆結帳上限至 50 項（方案 A）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>管理員／專職收銀（<span class="code">admin</span>／<span class="code">pos</span>）</strong>：改為整單級安全規則驗證，單筆結帳上限由 10 項提升至 <strong>50 項</strong>（保留總金額／折扣／找零數學檢查，以及 <span class="code">saleId</span>＋<span class="code">serverTimestamp()</span> 完整異動流水稽核）。</li>
+            <li><strong>機動志工（<span class="code">staff</span>）</strong>：維持嚴格原價與商品主檔比對，單筆上限 <strong>4 項</strong>不變。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.33.6</span><span class="changelog-date">2026-12-26</span></div>

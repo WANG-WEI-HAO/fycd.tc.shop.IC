@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.33.6-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.33.7-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.33.6`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.33.7`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -120,7 +120,7 @@ fycd.tc.shop.IC/
 - `/sheets`、`/docs` 與 `collab_docs` 僅限**管理員／倉管**完整檢視、編輯、存檔與匯出下載；**會計**為唯讀（不可編輯、存檔、上傳或下載）；**收銀／志工／未登入／待審核**全面顯示毛玻璃遮罩並於前後端阻擋存取。
 - 雲端儲存時會比對版本並先檢查內容摘要（digest），避免空點誤觸發同步；若顯示版本衝突，請先匯出本機內容再重新載入雲端版本手動整合。
 - 協作工具列固定單列高度並顯示精簡圓形彩色頭像；鼠標節流採 `900ms`、心跳 `40s`，單人在線零鼠標寫入、背景分頁暫停心跳以節省 Firestore 寫入額度。
-- 結帳上限：**一般結帳（`pos`／`admin`）單筆最多 10 項**，**機動志工（`staff`）單筆原價最多 4 項**（超出請分單結帳）；舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。已刪除商品只記錄退貨，不回補庫存。
+- 結帳上限：**一般結帳（`pos`／`admin`）單筆最多 50 項**（採整單級規則驗證並保留完整 `saleId`／`serverTimestamp()` 異動稽核），**機動志工（`staff`）單筆原價最多 4 項**（嚴格比對商品主檔價格／成本／庫存，超出請分單結帳）；舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。已刪除商品只記錄退貨，不回補庫存。
 - **一般售貨員不可進貨**（進貨僅限 `admin` 與 `warehouse`）；如需讓售貨員協助進貨，請於後台「人員權限」疊加 `倉管`（`warehouse`）角色。
 
 ## 開發、檢查與部署流程

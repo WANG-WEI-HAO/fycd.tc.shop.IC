@@ -1,6 +1,6 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.33.6';
-import { $, compareSemVer } from './utils.js?v=1.33.6';
+import { APP_VERSION } from './config.js?v=1.33.7';
+import { $, compareSemVer } from './utils.js?v=1.33.7';
 
 let navBarTimer = null;
 
