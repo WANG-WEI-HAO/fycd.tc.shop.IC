@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.8';
+} from '../config.js?v=1.24.9';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.8';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.8';
-import { initPWA } from '../pwa.js?v=1.24.8';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.8';
-import { parseBtwFile } from './btw-parser.js?v=1.24.8';
-import { parseDocxFile } from './docx-parser.js?v=1.24.8';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.8';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.8';
+} from '../firebase.js?v=1.24.9';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.9';
+import { initPWA } from '../pwa.js?v=1.24.9';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.9';
+import { parseBtwFile } from './btw-parser.js?v=1.24.9';
+import { parseDocxFile } from './docx-parser.js?v=1.24.9';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.9';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.9';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.8';
+} from './tspl-webusb.js?v=1.24.9';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1045,7 +1045,7 @@ function attachObjectInteractions(el, obj) {
   el.addEventListener('pointerdown', e => {
     if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
     e.stopPropagation();
-    const handle = e.target.dataset?.handle;
+    const handle = e.target.closest?.('.bt-handle')?.dataset?.handle;
     if (e.shiftKey) {
       if (selectedObjId && !selectedObjIds.size) selectedObjIds.add(selectedObjId);
       if (selectedObjIds.has(obj.id)) selectedObjIds.delete(obj.id);
@@ -1074,6 +1074,9 @@ function attachObjectInteractions(el, obj) {
     const origXDots = Number(obj.xDots) || 2;
     const origBarH = Number(obj.barHeightMm) || 6;
     const origHumanPt = Number(obj.humanPt) || 5;
+    const origFontPt = Number(obj.fontPt) || 8;
+    const origColWidths = Array.isArray(obj.colWidthsMm) ? obj.colWidthsMm.map(Number) : null;
+    const origRowHeights = Array.isArray(obj.rowHeightsMm) ? obj.rowHeightsMm.map(Number) : null;
     let moved = false;
     let undoSaved = false;
 
@@ -1223,12 +1226,44 @@ function attachObjectInteractions(el, obj) {
             snapLabels.push(best.label);
           }
         }
+        const hasH = handle.includes('e') || handle.includes('w');
+        const hasV = handle.includes('n') || handle.includes('s');
+        const isCorner = hasH && hasV;
+        if (isCorner && ev.shiftKey && origW > 0 && origH > 0) {
+          const rW = nw / origW;
+          const rH = nh / origH;
+          const scale = Math.max(rW, rH);
+          const lockedW = Math.max(1, Math.round(origW * scale * 10) / 10);
+          const lockedH = Math.max(0.8, Math.round(origH * scale * 10) / 10);
+          if (handle.includes('w')) nx = Math.round((origX + origW - lockedW) * 10) / 10;
+          if (handle.includes('n')) ny = Math.round((origY + origH - lockedH) * 10) / 10;
+          nw = lockedW;
+          nh = lockedH;
+        }
         obj.x = nx; obj.y = ny; obj.w = nw; obj.h = nh;
-        if (obj.type === 'barcode') {
-          const hasH = handle.includes('e') || handle.includes('w');
-          const hasV = handle.includes('n') || handle.includes('s');
+        if (obj.type === 'table') {
+          const wRatio = nw / Math.max(0.5, origW);
+          const hRatio = nh / Math.max(0.5, origH);
+          if (origColWidths && origColWidths.length) {
+            const sumOrig = origColWidths.reduce((s, v) => s + (v > 0 ? v : 0), 0) || origW;
+            obj.colWidthsMm = origColWidths.map(v => Math.max(1, Math.round(((v || sumOrig / origColWidths.length) / sumOrig) * nw * 100) / 100));
+          }
+          if (origRowHeights && origRowHeights.length) {
+            const sumOrig = origRowHeights.reduce((s, v) => s + (v > 0 ? v : 0), 0) || origH;
+            obj.rowHeightsMm = origRowHeights.map(v => Math.max(1, Math.round(((v || sumOrig / origRowHeights.length) / sumOrig) * nh * 100) / 100));
+          }
+          if (isCorner) {
+            const avgRatio = Math.sqrt(Math.max(0.05, wRatio * hRatio));
+            obj.fontPt = Math.min(120, Math.max(4, Math.round(origFontPt * avgRatio * 2) / 2));
+          }
+        } else if (obj.type === 'text' && isCorner) {
+          const wRatio = nw / Math.max(0.5, origW);
+          const hRatio = nh / Math.max(0.5, origH);
+          const uRatio = Math.min(wRatio, hRatio);
+          obj.fontPt = Math.min(200, Math.max(3, Math.round(origFontPt * uRatio * 2) / 2));
+        } else if (obj.type === 'barcode') {
           if (/QR|MATRIX/i.test(obj.symbology || '')) {
-            const side = hasH && hasV ? Math.min(nw, nh) : (hasH ? nw : nh);
+            const side = isCorner ? Math.min(nw, nh) : (hasH ? nw : nh);
             obj.barHeightMm = Math.min(260, Math.max(4, Math.round(side * 10) / 10));
           } else {
             if (hasH) {
@@ -4460,13 +4495,11 @@ if ($('btn-tbl-select-all')) {
     const tables = (template.objects || []).filter(obj => obj.type === 'table');
     if (!tables.length) return toast('err', '目前畫布上沒有表格');
     selectedObjId = tables[0].id;
-    if (typeof multiSelectedIds !== 'undefined' && multiSelectedIds instanceof Set) {
-      multiSelectedIds.clear();
-      tables.forEach(t => multiSelectedIds.add(t.id));
-    }
+    selectedObjIds.clear();
+    tables.forEach(t => selectedObjIds.add(t.id));
     syncTableTargetCellSelect(tables[0]);
     renderCanvas();
-    if (typeof refreshMultiAlignBar === 'function') refreshMultiAlignBar();
+    if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
     toast('ok', tables.length > 1 ? `已一鍵選取全部 ${tables.length} 個表格` : '已選取整個表格');
   };
 }
@@ -4819,7 +4852,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.8 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.9 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5335,7 +5368,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.8 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.9 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
