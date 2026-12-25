@@ -1,15 +1,15 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.5';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.5';
-import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.5';
-import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.5';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.5';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.5';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.5';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.5';
-import { createCollabController } from '../collab-engine.js?v=1.33.5';
-import { initPWA } from '../pwa.js?v=1.33.5';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.6';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.6';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.6';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.6';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.6';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.6';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.6';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.6';
+import { createCollabController } from '../collab-engine.js?v=1.33.6';
+import { initPWA } from '../pwa.js?v=1.33.6';
 
 initPWA();
 
@@ -35,6 +35,7 @@ let activeDocRoomId = initialDocRoom;
 let currentDocTitle = '崇元福利社共用公告';
 let currentUser = null;
 let currentUserApproved = false;
+let currentUserCanEditDocs = false;
 let currentUserIsAdmin = false;
 let isApplyingRemoteDoc = false;
 let lastLocalDocEditAt = 0;
@@ -399,6 +400,7 @@ if ($('doc-import-file') && $('doc-file-input')) {
 }
 
 $('doc-export-json').onclick = () => {
+  if (!currentUserCanEditDocs) return toast('僅管理員與倉管可匯出或下載');
   if (!univerAPI) return toast('文件編輯器尚未就緒');
   const doc = univerAPI.getActiveDocument?.();
   const snap = doc?.getSnapshot?.() || doc?.save?.();
@@ -413,6 +415,7 @@ $('doc-export-json').onclick = () => {
 
 if ($('doc-export-docx')) {
   $('doc-export-docx').onclick = () => {
+    if (!currentUserCanEditDocs) return toast('僅管理員與倉管可匯出或下載');
     if (!univerAPI) return toast('文件編輯器尚未就緒');
     const doc = univerAPI.getActiveDocument?.();
     const snap = doc?.getSnapshot?.() || doc?.save?.();
@@ -425,6 +428,7 @@ if ($('doc-export-docx')) {
 
 if ($('doc-upload-gdocs')) {
   $('doc-upload-gdocs').onclick = async () => {
+    if (!currentUserCanEditDocs) return toast('僅管理員與倉管可匯出或上傳');
     if (!univerAPI) return toast('文件編輯器尚未就緒');
     const doc = univerAPI.getActiveDocument?.();
     const snap = doc?.getSnapshot?.() || doc?.save?.();
@@ -795,6 +799,7 @@ async function renderCloudDocsList() {
   $('doc-cloud-btn')?.addEventListener('click', openCloudModal);
   $('doc-import-smartcore')?.addEventListener('click', openCloudModal);
   $('doc-export-smartcore')?.addEventListener('click', async () => {
+    if (!currentUserCanEditDocs) return toast('僅管理員與倉管可儲存或匯出');
     if (!currentUser || !currentUserApproved) return toast('請先登入已核准帳號才能儲存至智慧核');
     if (!univerAPI || !collab) return toast('文件尚未就緒');
     try {
@@ -824,6 +829,7 @@ async function renderCloudDocsList() {
   modal.addEventListener('click', e => { if (e.target === modal) close(); });
 
   $('doc-create-cloud-btn')?.addEventListener('click', async () => {
+    if (!currentUserCanEditDocs) return toast('僅管理員與倉管可新增雲端共用文件');
     if (!currentUser || !currentUserApproved) return toast('請先登入已核准帳號才能新增雲端共用文件');
     const rawTitle = $('doc-new-cloud-title')?.value?.trim() || `崇元共用文件_${getTaipeiDateISO()}`;
     const title = rawTitle.slice(0, 200);
@@ -856,6 +862,7 @@ async function renderCloudDocsList() {
   });
 
   $('doc-rename-cloud-btn')?.addEventListener('click', async () => {
+    if (!currentUserCanEditDocs) return toast('僅管理員與倉管可重新命名文件');
     if (!currentUser || !currentUserApproved) return toast('請先登入已核准帳號');
     const nextTitle = await uiPrompt('請輸入新的文件標題', currentDocTitle);
     if (!nextTitle || !nextTitle.trim()) return;
@@ -884,17 +891,25 @@ function updateDocAuthGate(mode, email = '') {
   const loginBtn = $('doc-auth-login-btn');
   const switchBtn = $('doc-auth-switch-btn');
   if (!gate || !app) return;
-  if (mode === 'open') {
+  if (mode === 'open' || mode === 'readonly') {
     gate.classList.add('hidden');
     app.classList.remove('is-locked');
+    app.classList.toggle('is-readonly', mode === 'readonly');
     return;
   }
   gate.classList.remove('hidden');
   app.classList.add('is-locked');
+  app.classList.remove('is-readonly');
   if (mode === 'pending') {
     if (icon) icon.textContent = '⏳';
     if (title) title.textContent = '帳號待管理員審核開通';
     if (desc) desc.textContent = `${email ? `${email} ` : ''}尚未開通權限，核准後即可檢視與編輯文件。`;
+    if (loginBtn) loginBtn.style.display = 'none';
+    if (switchBtn) switchBtn.style.display = '';
+  } else if (mode === 'forbidden') {
+    if (icon) icon.textContent = '🚫';
+    if (title) title.textContent = '無權限存取文件工作區';
+    if (desc) desc.textContent = `${email ? `${email} ` : ''}僅限「管理員／倉管」編輯與匯出（會計僅可檢視）；如需使用請聯絡管理員開通權限。`;
     if (loginBtn) loginBtn.style.display = 'none';
     if (switchBtn) switchBtn.style.display = '';
   } else {
@@ -927,6 +942,7 @@ onAuthStateChanged(auth, async user => {
   const lbl = $('doc-user-label');
   if (!user) {
     currentUserApproved = false;
+    currentUserCanEditDocs = false;
     currentUserIsAdmin = false;
     updateDocAuthGate('guest');
     if (lbl) lbl.textContent = '未登入';
@@ -952,6 +968,7 @@ onAuthStateChanged(auth, async user => {
   currentUserApproved = approved;
   currentUserIsAdmin = Boolean(computeEffectiveAccess(profile).isAdmin);
   if (!approved) {
+    currentUserCanEditDocs = false;
     updateDocAuthGate('pending', user.email || '');
     if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
     setDocSyncBadge('⚠ 帳號待管理員核准', 'warn');
@@ -959,11 +976,23 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
-  updateDocAuthGate('open');
+  const acc = computeEffectiveAccess(profile);
+  const canViewDocs = Boolean(acc.canManageStock || acc.canAuditFinance);
+  const canEditDocs = Boolean(acc.canManageStock);
+  currentUserCanEditDocs = canEditDocs;
+  if (!canViewDocs) {
+    updateDocAuthGate('forbidden', user.email || '');
+    if (lbl) lbl.textContent = `${user.email || '帳號'}（無權限）`;
+    setDocSyncBadge('無權限', 'warn');
+    collab?.setAuthContext({ user, profile, isApproved: false, canEditDoc: false });
+    return;
+  }
+
+  updateDocAuthGate(canEditDocs ? 'open' : 'readonly');
   const nameText = profile.displayName || user.displayName || user.email?.split('@')[0] || '同仁';
-  if (lbl) lbl.textContent = `${nameText}（雲端共編中）`;
-  setDocSyncBadge('🔗 雲端即時共同編輯中', 'ok');
-  collab?.setAuthContext({ user, profile, isApproved: true, canEditDoc: true });
+  if (lbl) lbl.textContent = `${nameText}${canEditDocs ? '（編輯）' : '（唯讀）'}`;
+  setDocSyncBadge(canEditDocs ? '🔗 雲端即時共同編輯中' : '唯讀', canEditDocs ? 'ok' : 'warn');
+  collab?.setAuthContext({ user, profile, isApproved: true, canEditDoc: canEditDocs });
   await loadCloudDocIntoEditor(activeDocRoomId);
 });
 

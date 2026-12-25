@@ -300,11 +300,11 @@ rules_version = '2';
 //   - kind == 'erp_sheet': 'sheets_erp_main'
 //   - kind == 'sheet'    : ^sheet_[a-zA-Z0-9_-]{1,70}$
 //   - kind == 'doc'      : 'docs_default' or ^doc_[a-zA-Z0-9_-]{1,70}$
-// Get/list: 'erp_sheet' ('sheets_erp_main') restricted to admin/warehouse/accountant; 'sheet'/'doc' readable by approved users.
-// Create/update: approved users (restricted to admin/warehouse for 'sheets_erp_main');
+// Get/list: ALL collab_docs ('erp_sheet', 'sheet', 'doc') restricted to admin/warehouse/accountant (canManageStock() || canAuditFinance()).
+// Create/update: ALL collab_docs restricted to admin/warehouse (canManageStock()) only; accountant is read-only;
 // create enforces rev == 1 & createdAt == request.time & updatedAt == request.time;
 // update enforces monotonic rev == resource.data.rev + 1 & updatedAt == request.time & immutable kind/createdAt/createdBy;
-// delete by admin only for 'sheets_erp_main'/'docs_default', or by admin/original creator for other docs
+// delete by admin only for 'sheets_erp_main'/'docs_default', or by admin/original warehouse creator for other docs
 // Fields:
 //   - kind: string (required, enum: ['erp_sheet', 'sheet', 'doc'], bound to docId, immutable) - workspace document type
 //   - title: string (required, 1..200 chars) - document title
@@ -1323,8 +1323,7 @@ service cloud.firestore {
     }
 
     function canAccessCollabRoom(docId) {
-      return (docId == 'sheets_erp_main' && (canManageStock() || canAuditFinance())) ||
-        (docId != 'sheets_erp_main' && isApproved());
+      return docId is string && (canManageStock() || canAuditFinance());
     }
 
     // Validates every element of sheetNames inline (capped at 20 to stay safely below Firestore's 1,000-expression cap).
@@ -2112,24 +2111,24 @@ service cloud.firestore {
     }
 
     // Real-time collaborative spreadsheets & documents workspace:
-    // Separate 'erp_sheet' kind for 'sheets_erp_main' so list queries on kind=='sheet' work cleanly for all approved roles.
+    // All rooms (erp_sheet, sheet, doc) require warehouse/finance/admin to read/list/presence,
+    // and warehouse/admin only to create/update (accountant is read-only).
     match /collab_docs/{docId} {
       allow get: if canAccessCollabRoom(docId);
-      allow list: if (resource.data.kind in ['sheet', 'doc'] && isApproved()) ||
-        (resource.data.kind == 'erp_sheet' && (canManageStock() || canAuditFinance()));
-      allow create: if ((docId == 'sheets_erp_main' && canManageStock()) || (docId != 'sheets_erp_main' && isApproved())) &&
+      allow list: if canManageStock() || canAuditFinance();
+      allow create: if canManageStock() &&
         isValidCollabDoc(request.resource.data) &&
         isValidCollabRoomKind(docId, request.resource.data.kind) &&
         request.resource.data.rev == 1 &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.createdBy == request.auth.uid;
-      allow update: if ((docId == 'sheets_erp_main' && canManageStock()) || (docId != 'sheets_erp_main' && isApproved())) &&
+      allow update: if canManageStock() &&
         isValidCollabDoc(request.resource.data) &&
         isValidCollabRoomKind(docId, request.resource.data.kind) &&
         areImmutableFieldsUnchanged(['kind', 'createdAt', 'createdBy']) &&
         request.resource.data.rev == resource.data.rev + 1;
       allow delete: if isAdmin() ||
-        (docId != 'sheets_erp_main' && docId != 'docs_default' && isApproved() && resource.data.createdBy == request.auth.uid);
+        (docId != 'sheets_erp_main' && docId != 'docs_default' && canManageStock() && resource.data.createdBy == request.auth.uid);
 
       match /presence/{sessionId} {
         allow read: if canAccessCollabRoom(docId);

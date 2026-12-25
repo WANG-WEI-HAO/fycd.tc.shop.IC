@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.5';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.5';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.5';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.5';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.5';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.5';
-import { createCollabController } from '../collab-engine.js?v=1.33.5';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.33.5';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.6';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.6';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.6';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.6';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.6';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.6';
+import { createCollabController } from '../collab-engine.js?v=1.33.6';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.33.6';
 
 initPWA();
 
@@ -156,12 +156,12 @@ function setSheetRoomUrl(roomId) {
 function syncCollabAuthContext() {
   if (!collab) return;
   const acc = currentUserProfile ? computeEffectiveAccess(currentUserProfile) : null;
-  const canReadErpCollab = Boolean(acc && (acc.canManageStock || acc.canAuditFinance));
+  const canReadCollab = Boolean(acc && (acc.canManageStock || acc.canAuditFinance));
   collab.setAuthContext({
     user: currentUser,
     profile: currentUserProfile,
-    isApproved: currentSmartFile ? currentUserApproved : (currentUserApproved && canReadErpCollab),
-    canEditDoc: currentSmartFile ? currentUserApproved : canSyncErpProducts
+    isApproved: Boolean(currentUserApproved && canReadCollab),
+    canEditDoc: Boolean(canSyncErpProducts)
   });
 }
 
@@ -1090,6 +1090,7 @@ if ($('sh-import-file') && $('sh-file-input')) {
 }
 
 $('sh-export-csv').onclick = () => {
+  if (!canSyncErpProducts) return toast('僅管理員與倉管可匯出或下載');
   const matrix = getActiveSheetMatrix();
   if (!matrix.length) return toast('目前工作表沒有資料');
   const csv = matrix.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -1102,6 +1103,7 @@ $('sh-export-csv').onclick = () => {
 };
 
 $('sh-export-json').onclick = () => {
+  if (!canSyncErpProducts) return toast('僅管理員與倉管可匯出或下載');
   if (!univerAPI) return toast('試算表尚未就緒');
   const snap = univerAPI.getActiveWorkbook().save();
   const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
@@ -1497,6 +1499,7 @@ $('sh-load-products').onclick = async () => {
 };
 
 $('sh-send-labels').onclick = async () => {
+  if (!canSyncErpProducts) return toast('僅管理員與倉管可拋轉標籤');
   const matrix = getActiveSheetMatrix();
   if (matrix.length < 2) return toast('工作表至少需要標題列與 1 筆資料');
   // 拋轉前先同步寫回進銷存與標籤擴充欄位，確保兩邊 100% 一致
@@ -1548,6 +1551,7 @@ $('sh-send-labels').onclick = async () => {
 
 if ($('sh-export-xlsx')) {
   $('sh-export-xlsx').onclick = async () => {
+    if (!canSyncErpProducts) return toast('僅管理員與倉管可匯出或下載');
     const matrix = getActiveSheetMatrix();
     if (!matrix.length) return toast('目前工作表沒有資料');
     try {
@@ -1561,6 +1565,7 @@ if ($('sh-export-xlsx')) {
 
 if ($('sh-upload-gsheets')) {
   $('sh-upload-gsheets').onclick = async () => {
+    if (!canSyncErpProducts) return toast('僅管理員與倉管可匯出或上傳');
     const matrix = getActiveSheetMatrix();
     if (!matrix.length) return toast('目前工作表沒有資料');
     try {
@@ -1610,17 +1615,25 @@ function updateShAuthGate(mode, email = '') {
   const loginBtn = $('sh-auth-login-btn');
   const switchBtn = $('sh-auth-switch-btn');
   if (!gate || !app) return;
-  if (mode === 'open') {
+  if (mode === 'open' || mode === 'readonly') {
     gate.classList.add('hidden');
     app.classList.remove('is-locked');
+    app.classList.toggle('is-readonly', mode === 'readonly');
     return;
   }
   gate.classList.remove('hidden');
   app.classList.add('is-locked');
+  app.classList.remove('is-readonly');
   if (mode === 'pending') {
     if (icon) icon.textContent = '⏳';
     if (title) title.textContent = '帳號待管理員審核開通';
     if (desc) desc.textContent = `${email ? `${email} ` : ''}尚未開通權限，核准後即可檢視與編輯試算表。`;
+    if (loginBtn) loginBtn.style.display = 'none';
+    if (switchBtn) switchBtn.style.display = '';
+  } else if (mode === 'forbidden') {
+    if (icon) icon.textContent = '🚫';
+    if (title) title.textContent = '無權限存取試算表與資料庫';
+    if (desc) desc.textContent = `${email ? `${email} ` : ''}僅限「管理員／倉管」編輯與匯出（會計僅可檢視）；如需使用請聯絡管理員開通權限。`;
     if (loginBtn) loginBtn.style.display = 'none';
     if (switchBtn) switchBtn.style.display = '';
   } else {
@@ -1696,9 +1709,19 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
-  updateShAuthGate('open');
+  const canViewWorkspace = Boolean(acc.canManageStock || acc.canAuditFinance);
+  if (!canViewWorkspace) {
+    canSyncErpProducts = false;
+    syncCollabAuthContext();
+    updateShAuthGate('forbidden', user.email || '');
+    if (lbl) lbl.textContent = `${user.email || '帳號'}（無權限）`;
+    setSyncBadge('唯讀', 'warn');
+    return;
+  }
+
   canSyncErpProducts = Boolean(acc.canManageStock);
-  if (lbl) lbl.textContent = `${profile.displayName || user.displayName || user.email || '已登入'}${canSyncErpProducts ? '（雙向同步）' : '（檢視）'}`;
+  updateShAuthGate(canSyncErpProducts ? 'open' : 'readonly');
+  if (lbl) lbl.textContent = `${profile.displayName || user.displayName || user.email || '已登入'}${canSyncErpProducts ? '（編輯）' : '（唯讀）'}`;
   syncCollabAuthContext();
 
   // 若網址指定雲端共用試算表（?sheet=sheet_...），自動載入該雲端活頁簿共同編輯
@@ -2165,6 +2188,7 @@ function openSaveModal(asNew = false) {
 
 if ($('sh-save-file')) {
   $('sh-save-file').onclick = async () => {
+    if (!canSyncErpProducts) return toast('僅管理員與倉管可存檔');
     if (currentSmartFile?.id) {
       try {
         await performSave({ fileName: currentSmartFile.name, ext: currentSmartFile.ext, loc: 'smartcore', asNew: false });
@@ -2177,10 +2201,10 @@ if ($('sh-save-file')) {
   };
 }
 if ($('sh-save-as-file')) {
-  $('sh-save-as-file').onclick = () => openSaveModal(true);
+  $('sh-save-as-file').onclick = () => { if (!canSyncErpProducts) return toast('僅管理員與倉管可另存新檔'); openSaveModal(true); };
 }
 if ($('sh-export-smartcore')) {
-  $('sh-export-smartcore').onclick = () => openSaveModal(false);
+  $('sh-export-smartcore').onclick = () => { if (!canSyncErpProducts) return toast('僅管理員與倉管可儲存或匯出'); openSaveModal(false); };
 }
 
 async function renderSmartCoreFileList() {
