@@ -10,7 +10,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from './firebase.js?v=1.33.1';
+} from './firebase.js?v=1.33.2';
 
 const PEER_COLORS = [
   '#2563eb', // 藍
@@ -132,7 +132,7 @@ function injectCollabStyles() {
       align-items: flex-start;
       pointer-events: none;
       will-change: transform;
-      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
       z-index: 68;
     }
     .fycd-remote-cursor-svg {
@@ -602,6 +602,9 @@ export function createCollabController(opts = {}) {
     postLocalBroadcast({ type: 'presence', payload });
 
     if (!authCtx.user || !authCtx.isApproved) return;
+    if (document.visibilityState === 'hidden') return;
+    // 只有自己 1 人在線時不寫入雲端鼠標（省 Firestore 寫入額度）；有人加入後立即恢復即時同步
+    if (!immediate && cloudPeerIds.size === 0) return;
     const elapsed = Date.now() - lastCloudPushMs;
     if (immediate || elapsed >= PRESENCE_THROTTLE_MS) {
       if (cloudThrottleTimer) {
@@ -615,8 +618,10 @@ export function createCollabController(opts = {}) {
     if (!cloudThrottleTimer) {
       cloudThrottleTimer = setTimeout(() => {
         cloudThrottleTimer = 0;
-        if (cloudDirty) flushCloudPresence();
-      }, Math.max(40, PRESENCE_THROTTLE_MS - elapsed));
+        if (cloudDirty && document.visibilityState !== 'hidden' && cloudPeerIds.size > 0) {
+          flushCloudPresence();
+        }
+      }, Math.max(60, PRESENCE_THROTTLE_MS - elapsed));
     }
   }
 
