@@ -1,6 +1,40 @@
 // 崇元福利社智慧核 — 共用原生 .xlsx 匯出與 Google Drive (Docs / Sheets) 上傳工具
 
 const XLSX_CDN = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+const DRIVE_TOKEN_KEY = 'fycd_drive_token_v1';
+
+export function cacheDriveAccessToken(token, email) {
+  if (!token || typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({
+      token,
+      email: String(email || '').toLowerCase(),
+      expiresAt: Date.now() + 50 * 60 * 1000
+    }));
+  } catch {}
+}
+
+export function getCachedDriveAccessToken(email) {
+  if (typeof sessionStorage === 'undefined') return '';
+  try {
+    const raw = sessionStorage.getItem(DRIVE_TOKEN_KEY);
+    if (!raw) return '';
+    const data = JSON.parse(raw);
+    if (!data?.token || Date.now() > Number(data.expiresAt || 0)) {
+      sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+      return '';
+    }
+    const want = String(email || '').toLowerCase();
+    if (want && data.email && data.email !== want) return '';
+    return data.token;
+  } catch {
+    return '';
+  }
+}
+
+export function clearCachedDriveAccessToken() {
+  try { sessionStorage.removeItem(DRIVE_TOKEN_KEY); } catch {}
+}
 
 function loadXlsxLibrary() {
   if (typeof window !== 'undefined' && window.XLSX) return Promise.resolve(window.XLSX);
@@ -14,7 +48,7 @@ function loadXlsxLibrary() {
 }
 
 /**
- * 將二維陣列匯出為原生 .xlsx 檔案 Blob（並可選擇直接下載）
+ * 將二維陣列匯出為原生 .xlsx 檔案 Blob
  */
 export async function buildXlsxBlob(matrix, sheetName = '工作表1') {
   const XLSX = await loadXlsxLibrary();
@@ -39,8 +73,8 @@ export async function downloadMatrixAsXlsx(filename, matrix, sheetName = '工作
 }
 
 /**
- * 透過 Google Drive REST API v3 將 .docx / .xlsx 直接上傳並轉換為線上 Google Docs / Google Sheets
- * 若目前帳號尚未授予 drive.file 權限，將彈出 Google 授權視窗。
+ * 透過 Google Drive REST API v3 將 .docx / .xlsx 直接上傳並轉換為線上 Google Docs / Google Sheets。
+ * 一律鎖定使用「目前登入智慧核的同一個 Google 帳號」，優先重用登入時快取的 Access Token。
  */
 export async function uploadToGoogleDriveAndOpen({
   blob,
@@ -50,15 +84,30 @@ export async function uploadToGoogleDriveAndOpen({
   signInWithPopup,
   auth
 }) {
-  const provider = new GoogleAuthProvider();
-  provider.addScope('https://www.googleapis.com/auth/drive.file');
-  provider.setCustomParameters({ prompt: 'consent' });
+  const currentUser = auth?.currentUser;
+  const expectedEmail = String(currentUser?.email || '').toLowerCase();
+  if (!currentUser || !expectedEmail) {
+    throw new Error('請先回首頁使用 Google 帳號登入智慧核，再上傳至 Google Docs / Sheets');
+  }
 
-  const credRes = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(credRes);
-  const accessToken = credential?.accessToken;
+  let accessToken = getCachedDriveAccessToken(expectedEmail);
   if (!accessToken) {
-    throw new Error('未取得 Google Drive 上傳授權，請允許存取後再試一次');
+    const provider = new GoogleAuthProvider();
+    provider.addScope('https://www.googleapis.com/auth/drive.file');
+    // 鎖定使用原本登入智慧核的帳號，不強制跳帳號選單
+    provider.setCustomParameters({ login_hint: expectedEmail });
+
+    const credRes = await signInWithPopup(auth, provider);
+    const gotEmail = String(credRes?.user?.email || '').toLowerCase();
+    if (gotEmail && gotEmail !== expectedEmail) {
+      throw new Error(`帳號不符：請使用原本登入智慧核的帳號 (${expectedEmail})`);
+    }
+    const credential = GoogleAuthProvider.credentialFromResult(credRes);
+    accessToken = credential?.accessToken || '';
+    if (!accessToken) {
+      throw new Error('未取得 Google Drive 上傳授權，請確認彈窗有允許 Google 雲端硬碟存取');
+    }
+    cacheDriveAccessToken(accessToken, expectedEmail);
   }
 
   const metadata = {
@@ -76,6 +125,13 @@ export async function uploadToGoogleDriveAndOpen({
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    if (res.status === 401) {
+      clearCachedDriveAccessToken();
+      throw new Error('Google Drive 授權已過期，請再點一次上傳按鈕重新授權（會自動沿用目前帳號）');
+    }
+    if (res.status === 403 && /has not been used|SERVICE_DISABLED|accessNotConfigured/i.test(errText)) {
+      throw new Error('專案尚未啟用 Google Drive API，請管理員開啟 drive.googleapis.com 後再試（目前已可先下載 .docx / .xlsx）');
+    }
     throw new Error(`Google Drive 上傳失敗 (HTTP ${res.status})：${errText.slice(0, 160)}`);
   }
   const data = await res.json();

@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.24.0</span>
+        <span class="ver-pill">v1.24.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.24.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.24.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.24.1</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>鎖定 Google Docs / Sheets 上傳沿用「登入智慧核的同一個帳號」並快取授權</strong>：首頁登入時同步申請 <span class="code">drive.file</span> 權限並將 Access Token 暫存於 <span class="code">sessionStorage</span>（綁定登入 Email），上傳時優先重用免跳帳號選單；若需重新授權亦會帶入 <span class="code">login_hint</span> 鎖定目前登入帳號並阻擋帳號不符誤傳，同時優化 <span class="code">401</span> 過期與 <span class="code">403</span>（尚未啟用 Google Drive API）提示訊息。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.24.0</span><span class="changelog-date">2026-12-25</span></div>

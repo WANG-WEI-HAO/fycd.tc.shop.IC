@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.24.0';
+} from './config.js?v=1.24.1';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.24.0';
+} from './receipt.js?v=1.24.1';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.24.0';
+} from './firebase.js?v=1.24.1';
 import {
   $,
   fmtTime,
@@ -66,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.24.0';
-import { initPWA } from './pwa.js?v=1.24.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.24.0';
+} from './utils.js?v=1.24.1';
+import { initPWA } from './pwa.js?v=1.24.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.24.1';
 
 let initialRoutePending = parseRoute();
 
@@ -579,6 +579,7 @@ onAuthStateChanged(auth, async user => {
 
 // Auth
 const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 if ($('google-login-btn')) {
   $('google-login-btn').addEventListener('click', async () => {
@@ -587,7 +588,17 @@ if ($('google-login-btn')) {
     const btn = $('google-login-btn');
     btn.disabled = true;
     try {
-      await signInWithPopup(auth, googleProvider);
+      const loginRes = await signInWithPopup(auth, googleProvider);
+      const cred = GoogleAuthProvider.credentialFromResult(loginRes);
+      if (cred?.accessToken) {
+        try {
+          sessionStorage.setItem('fycd_drive_token_v1', JSON.stringify({
+            token: cred.accessToken,
+            email: String(loginRes?.user?.email || '').toLowerCase(),
+            expiresAt: Date.now() + 50 * 60 * 1000
+          }));
+        } catch {}
+      }
     } catch (err) {
       if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
         try { await signInWithRedirect(auth, googleProvider); return; } catch (rErr) { err = rErr; }
@@ -4077,7 +4088,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.24.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.24.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4191,7 +4202,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.24.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.24.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4253,7 +4264,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.24.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.24.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4326,7 +4337,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.24.0: 批次實盤模式 ----------------
+// ---------------- v1.24.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4433,7 +4444,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.24.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.24.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
