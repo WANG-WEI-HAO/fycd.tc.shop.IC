@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.17';
+} from '../config.js?v=1.25.0';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.17';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.17';
-import { initPWA } from '../pwa.js?v=1.24.17';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.17';
-import { parseBtwFile } from './btw-parser.js?v=1.24.17';
-import { parseDocxFile } from './docx-parser.js?v=1.24.17';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.17';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.17';
+} from '../firebase.js?v=1.25.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.25.0';
+import { initPWA } from '../pwa.js?v=1.25.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.25.0';
+import { parseBtwFile } from './btw-parser.js?v=1.25.0';
+import { parseDocxFile } from './docx-parser.js?v=1.25.0';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.25.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.25.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.17';
+} from './tspl-webusb.js?v=1.25.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -2176,6 +2176,9 @@ function openPrintDialog() {
   // 若所有紀錄該欄皆為 0 或無此欄，自動切換為固定張數 1 張方便立即列印
   const anyPositiveField = dbRecords.some(r => Number(lookupRecordField(r, preferredCol)) > 0);
   $('pr-copies-mode').value = anyPositiveField ? 'field' : 'fixed';
+  if ($('pr-duplicate-per-rec')) $('pr-duplicate-per-rec').checked = Boolean(template.page?.duplicatePerRecord);
+  if ($('pr-align-center')) $('pr-align-center').checked = Boolean(template.page?.alignSheetCenter);
+  if ($('pr-cut-line')) $('pr-cut-line').value = template.page?.cutLineStyle || 'none';
   syncCopiesModeUI();
   renderStartCellButtons($('pr-start-cells'));
   renderPrintRecordsTable();
@@ -2991,18 +2994,33 @@ function consumeInboundHandoffIfPresent() {
     activeHandoffReceiptNo = payload.receiptNo || '';
 
     const rows = payload.items.map(it => ({
+      company: it.company ?? '',
+      supplier: it.supplier ?? '',
       porduct_name: it.name || '',
       product_name: it.name || '',
       barcode: it.barcode || '',
       price: normalizeCellValue(it.price ?? ''),
+      weight: it.weight ?? it.spec ?? '',
       valid_date: it.validDate || '',
       unit: it.unit || '',
-      veget: it.veget || '',
+      veget: it.veget ?? '全素',
       category: it.category || '',
       count: Number(it.qty) || 1,
       print: Number(it.print ?? it.qty) || 1
     }));
     setActiveRecords(payload.title || `進銷存拋轉 (${rows.length} 筆)`, rows);
+
+    // 若由產品管理明確指定「印貨架小卡 / 印貨架大卡」等版型，直接套用該貨架卡套板！
+    if (payload.presetKey) {
+      applyShelfPreset(payload.presetKey, { silent: true, skipUndo: true });
+      saveLocalDraft();
+      toast('ok', `已載入 ${rows.length} 項已選商品並套用「${template.name}」`);
+      setTimeout(() => {
+        openPrintDialog();
+        $('pr-multijob-banner')?.classList.add('hidden');
+      }, 160);
+      return;
+    }
 
     // 跨分類混批偵測：同紙張自動逐格切換子範本，不同紙張則提示分批換紙列印
     const paperGroups = new Map();
@@ -3540,20 +3558,20 @@ if ($('insp-img-opacity')) $('insp-img-opacity').oninput = e => { const o = getS
 if ($('insp-img-border-mm')) $('insp-img-border-mm').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'image') { o.borderMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
 if ($('insp-img-border-color')) $('insp-img-border-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'image') { o.borderColor = e.target.value; renderCanvas(); } };
 
-// 內建貨架標籤套板庫
-function applyShelfPreset(key) {
-  pushUndo();
+// 內建貨架標籤套板庫（以小卡／大卡與尺寸命名，不列年份）
+function applyShelfPreset(key, opts = {}) {
+  if (!opts.skipUndo) pushUndo();
   const ts = Date.now();
   const wifiPreset = PRINTER_PRESETS.find(p => p.id === 'wifi_driver');
   const basePrinter = wifiPreset ? { printerName: wifiPreset.name, dpi: wifiPreset.dpi, printerLang: wifiPreset.lang } : {};
-  const txtObj = (id, name, x, y, w, h, text, opts = {}) => ({
+  const txtObj = (id, name, x, y, w, h, text, o = {}) => ({
     id: `${id}_${ts}`, type: 'text', name, x, y, w, h, rotation: 0,
-    fontFamily: opts.fontFamily || 'Microsoft JhengHei', fontPt: opts.fontPt || 12,
-    bold: opts.bold !== false, italic: false, underline: false, inverse: Boolean(opts.inverse),
-    widthScale: opts.widthScale || 100, align: opts.align || 'left', autoFit: opts.autoFit !== false,
-    textColor: opts.textColor || '#0f172a', bgColor: opts.bgColor || '', borderMm: opts.borderMm || 0, borderColor: opts.borderColor || '#000000',
-    subStrings: opts.field
-      ? [{ id: `ss_${id}_${ts}`, type: 'db_field', field: opts.field, sample: opts.sample || '', prefix: opts.prefix || '', suffix: opts.suffix || '' }]
+    fontFamily: o.fontFamily || 'Microsoft JhengHei', fontPt: o.fontPt || 12,
+    bold: o.bold !== false, italic: false, underline: false, inverse: Boolean(o.inverse),
+    widthScale: o.widthScale || 100, align: o.align || 'left', autoFit: o.autoFit !== false,
+    textColor: o.textColor || '#0f172a', bgColor: o.bgColor || '', borderMm: o.borderMm || 0, borderColor: o.borderColor || '#000000',
+    subStrings: o.field
+      ? [{ id: `ss_${id}_${ts}`, type: 'db_field', field: o.field, sample: o.sample || '', prefix: o.prefix || '', suffix: o.suffix || '' }]
       : [{ id: `ss_${id}_${ts}`, type: 'embedded', value: text, prefix: '', suffix: '' }]
   });
   const bcObj = (id, x, y, w, h, xDots, barHeightMm, humanPt = 8) => ({
@@ -3566,13 +3584,13 @@ function applyShelfPreset(key) {
     id: `${id}_${ts}`, type: 'rect', name, x, y, w, h, strokeMm, strokeStyle, strokeColor, radiusMm, filled, fillColor
   });
 
-  if (key === 'shelf_115_compact') {
+  if (key === 'shelf_small' || key === 'shelf_115_compact') {
     template = {
-      name: '115 貨架精巧價卡（對齊 115貨價標籤.docx）', categoryMap: '', ...basePrinter,
+      name: '貨架小卡（130.7×27.8mm）', categoryMap: '', ...basePrinter,
       page: { mediaType: 'continuous', pageWidth: 297, heightMm: 210, pageHeight: 210, orientation: 'landscape', rows: 6, cols: 2, labelWidth: 130.7, labelHeight: 27.8, gapHorz: 0, gapVert: 0, marginLeft: 17.8, marginRight: 17.8, marginTop: 9.0, marginBottom: 9.0, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         {
-          id: `tbl_115_${ts}`, type: 'table', name: '115 貨架精巧價卡表', x: 0, y: 0, w: 130.7, h: 27.8,
+          id: `tbl_small_${ts}`, type: 'table', name: '貨架小卡表 (130.7×27.8mm)', x: 0, y: 0, w: 130.7, h: 27.8,
           rows: 1, cols: 2, colWidthsMm: [82.3, 48.4], rowHeightsMm: [27.8],
           strokeMm: 0.353, strokeStyle: 'solid', strokeColor: '#000000', headerRow: false, fontPt: 24,
           cells: [[
@@ -3594,13 +3612,13 @@ function applyShelfPreset(key) {
         }
       ]
     };
-  } else if (key === 'shelf_114_tall') {
+  } else if (key === 'shelf_large' || key === 'shelf_114_tall') {
     template = {
-      name: '114 貨架加高價卡（對齊 114貨價標籤A4.docx）', categoryMap: '', ...basePrinter,
+      name: '貨架大卡（130.7×40.75mm）', categoryMap: '', ...basePrinter,
       page: { mediaType: 'continuous', pageWidth: 297, pageHeight: 210, orientation: 'landscape', rows: 4, cols: 2, labelWidth: 130.7, labelHeight: 40.75, gapHorz: 0, gapVert: 0, marginLeft: 17.8, marginRight: 17.8, marginTop: 9.0, marginBottom: 9.0, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         {
-          id: `tbl_114_${ts}`, type: 'table', name: '114 貨架加高價卡表', x: 0, y: 0, w: 130.7, h: 40.75,
+          id: `tbl_large_${ts}`, type: 'table', name: '貨架大卡表 (130.7×40.75mm)', x: 0, y: 0, w: 130.7, h: 40.75,
           rows: 1, cols: 2, colWidthsMm: [64.8, 65.9], rowHeightsMm: [40.75],
           strokeMm: 0.353, strokeStyle: 'solid', strokeColor: '#000000', headerRow: false, fontPt: 20,
           cells: [[
@@ -3624,8 +3642,8 @@ function applyShelfPreset(key) {
     };
   } else if (key === 'classic_90x38') {
     template = {
-      name: '經典標價卡_90x38', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 7, cols: 2, labelWidth: 90, labelHeight: 38, gapHorz: 2, gapVert: 2, marginLeft: 14, marginTop: 9.5, offsetX: 0, offsetY: 0, promptStartCell: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      name: '經典標價卡（90×38mm）', categoryMap: '', ...basePrinter,
+      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 7, cols: 2, labelWidth: 90, labelHeight: 38, gapHorz: 2, gapVert: 2, marginLeft: 14, marginTop: 9.5, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         rectObj('cut', '裁切虛線框', 0, 0, 90, 38, 0.25, 'dashed', '#64748b', 0, true, '#ffffff'),
         rectObj('hdr', '頂部色條', 0, 0, 90, 7, 0.1, 'solid', '#162847', 0, true, '#162847'),
@@ -3638,8 +3656,8 @@ function applyShelfPreset(key) {
     };
   } else if (key === 'promo_90x38') {
     template = {
-      name: '促銷特價牌_90x38', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 7, cols: 2, labelWidth: 90, labelHeight: 38, gapHorz: 2, gapVert: 2, marginLeft: 14, marginTop: 9.5, offsetX: 0, offsetY: 0, promptStartCell: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      name: '促銷特價牌（90×38mm）', categoryMap: '', ...basePrinter,
+      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 7, cols: 2, labelWidth: 90, labelHeight: 38, gapHorz: 2, gapVert: 2, marginLeft: 14, marginTop: 9.5, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         rectObj('bg', '特價黃底紅框', 0, 0, 90, 38, 0.8, 'solid', '#dc2626', 1.2, true, '#fef9c3'),
         rectObj('hdr', '紅色標題列', 0, 0, 90, 8, 0.1, 'solid', '#dc2626', 0, true, '#dc2626'),
@@ -3652,8 +3670,8 @@ function applyShelfPreset(key) {
     };
   } else if (key === 'table_90x48') {
     template = {
-      name: '表格資訊卡_90x48', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 5, cols: 2, labelWidth: 90, labelHeight: 48, gapHorz: 4, gapVert: 4, marginLeft: 13, marginTop: 20.5, offsetX: 0, offsetY: 0, promptStartCell: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      name: '表格資訊卡（90×48mm）', categoryMap: '', ...basePrinter,
+      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 297, rows: 5, cols: 2, labelWidth: 90, labelHeight: 48, gapHorz: 4, gapVert: 4, marginLeft: 13, marginTop: 20.5, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         rectObj('cut', '裁切虛線框', 0, 0, 90, 48, 0.25, 'dashed', '#64748b', 0, true, '#ffffff'),
         {
@@ -3673,7 +3691,7 @@ function applyShelfPreset(key) {
   } else if (key === 'poster_a4_l') {
     template = {
       name: 'A4橫式大字參照牌', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 297, pageHeight: 210, rows: 1, cols: 1, labelWidth: 281, labelHeight: 194, gapHorz: 0, gapVert: 0, marginLeft: 8, marginTop: 8, offsetX: 0, offsetY: 0, promptStartCell: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      page: { mediaType: 'continuous', pageWidth: 297, pageHeight: 210, rows: 1, cols: 1, labelWidth: 281, labelHeight: 194, gapHorz: 0, gapVert: 0, marginLeft: 8, marginTop: 8, offsetX: 0, offsetY: 0, promptStartCell: false, duplicatePerRecord: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         rectObj('bg', '海報外框', 0, 0, 281, 194, 1.5, 'solid', '#0284c7', 3, true, '#ffffff'),
         rectObj('hdr', '藍色標題條', 0, 0, 281, 30, 0.2, 'solid', '#0284c7', 0, true, '#0284c7'),
@@ -3686,7 +3704,7 @@ function applyShelfPreset(key) {
   } else if (key === 'poster_a5_l') {
     template = {
       name: 'A5橫式特價插卡', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 148, rows: 1, cols: 1, labelWidth: 198, labelHeight: 136, gapHorz: 0, gapVert: 0, marginLeft: 6, marginTop: 6, offsetX: 0, offsetY: 0, promptStartCell: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      page: { mediaType: 'continuous', pageWidth: 210, pageHeight: 148, rows: 1, cols: 1, labelWidth: 198, labelHeight: 136, gapHorz: 0, gapVert: 0, marginLeft: 6, marginTop: 6, offsetX: 0, offsetY: 0, promptStartCell: false, duplicatePerRecord: false, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         rectObj('bg', '特價插卡底框', 0, 0, 198, 136, 1.2, 'solid', '#d97706', 2.5, true, '#fffbeb'),
         rectObj('hdr', '橘色橫幅', 0, 0, 198, 22, 0.2, 'solid', '#d97706', 0, true, '#d97706'),
@@ -3697,11 +3715,14 @@ function applyShelfPreset(key) {
       ]
     };
   }
+  if ($('pr-duplicate-per-rec')) $('pr-duplicate-per-rec').checked = Boolean(template.page?.duplicatePerRecord);
   selectedObjId = null;
   zoomMode = 'fit';
   renderCanvas();
   $('modal-shelf-presets')?.classList.add('hidden');
-  toast('ok', `已套用「${template.name}」套板！點左側「載入智慧核商品庫」即可整批套印`);
+  if (!opts.silent) {
+    toast('ok', `已套用「${template.name}」！可直接點上方「🏷 選商品印貨架卡」勾選商品列印`);
+  }
 }
 
 if ($('tb-shelf-templates')) $('tb-shelf-templates').onclick = () => $('modal-shelf-presets')?.classList.remove('hidden');
@@ -4055,12 +4076,24 @@ function syncToolbarPaperSelect() {
   const p = template.page;
   const pw = Number(p.pageWidth) || 0;
   const ph = Number(p.pageHeight) || 0;
+  const lw = Number(p.labelWidth) || 0;
+  const lh = Number(p.labelHeight) || 0;
   const rows = Math.max(1, Number(p.rows) || 1);
   const cols = Math.max(1, Number(p.cols) || 1);
+  const customOpt = sel.querySelector('option[value="__custom__"]');
+  if (Math.abs(pw - 297) < 0.5 && Math.abs(ph - 210) < 0.5 && cols === 2 && rows === 6 && Math.abs(lw - 130.7) < 0.5 && Math.abs(lh - 27.8) < 0.5) {
+    sel.value = 'shelf_small';
+    if (customOpt) customOpt.textContent = '📐 自訂／貨架卡排版…';
+    return;
+  }
+  if (Math.abs(pw - 297) < 0.5 && Math.abs(ph - 210) < 0.5 && cols === 2 && rows === 4 && Math.abs(lw - 130.7) < 0.5 && Math.abs(lh - 40.75) < 0.5) {
+    sel.value = 'shelf_large';
+    if (customOpt) customOpt.textContent = '📐 自訂／貨架卡排版…';
+    return;
+  }
   const hit = Object.entries(PAPER_PRESET_MAP).find(([, spec]) =>
     Math.abs(spec.pw - pw) < 0.3 && Math.abs(spec.ph - ph) < 0.3 && spec.rows === rows && spec.cols === cols
   );
-  const customOpt = sel.querySelector('option[value="__custom__"]');
   if (hit) {
     sel.value = hit[0];
     if (customOpt) customOpt.textContent = '📐 自訂／貨架卡排版…';
@@ -4089,6 +4122,10 @@ if ($('tb-paper-select')) {
     if (key === '__custom__') {
       syncToolbarPaperSelect();
       openPageSetupModal();
+      return;
+    }
+    if (key === 'shelf_small' || key === 'shelf_large') {
+      applyShelfPreset(key);
       return;
     }
     const spec = PAPER_PRESET_MAP[key];
@@ -4310,18 +4347,51 @@ $('db-join-sheet-select').onchange = rebuildFromWorkbook;
 $('db-filter-print-gt0').onchange = rebuildFromWorkbook;
 $('db-filter-status-empty').onchange = rebuildFromWorkbook;
 
+function extractProductShelfFields(p) {
+  const rawName = String(p?.name || '').trim();
+  let cleanName = rawName;
+  let weight = String(p?.weight || p?.spec || '').trim();
+  if (!weight) {
+    const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+    if (m) {
+      weight = m[1].trim();
+      cleanName = rawName.slice(0, m.index).trim() || rawName;
+    }
+  }
+  const sup = String(p?.supplier || '').trim();
+  const company = (sup && sup !== '福利社' && sup !== '未指定') ? sup : '';
+  return {
+    rawName,
+    cleanName,
+    weight,
+    unit: String(p?.unit || '').trim(),
+    veget: String(p?.veget ?? '全素').trim(),
+    supplier: sup,
+    company
+  };
+}
+
 function loadSystemProductsAsRecords() {
   if (!sysProducts.length) return toast('err', '目前雲端商品庫尚無資料（請確認已登入）');
-  const rows = sysProducts.map(p => ({
-    porduct_name: p.name || '',
-    product_name: p.name || '',
-    barcode: p.barcode || '',
-    price: normalizeCellValue(p.price ?? ''),
-    valid_date: '',
-    category: p.category || '',
-    supplier: p.supplier || '',
-    print: 1
-  }));
+  const hasTable = (template?.objects || []).some(o => o.type === 'table');
+  const rows = sysProducts.map(p => {
+    const f = extractProductShelfFields(p);
+    const useName = hasTable ? f.cleanName : f.rawName;
+    return {
+      company: '',
+      supplier: f.supplier,
+      porduct_name: useName,
+      product_name: useName,
+      barcode: p.barcode || '',
+      price: normalizeCellValue(p.price ?? ''),
+      weight: f.weight,
+      unit: f.unit,
+      veget: f.veget,
+      valid_date: '',
+      category: p.category || '',
+      print: 1
+    };
+  });
   setActiveRecords(`智慧核產品總表 (${rows.length} 筆)`, rows);
   toast('ok', `已連線智慧核產品總表，共 ${rows.length} 項商品`);
 }
@@ -4375,6 +4445,22 @@ $('pr-serial-count').oninput = updatePrintPackSummary;
 $('pr-range-input').oninput = updatePrintPackSummary;
 $('pr-search-rec').oninput = renderPrintRecordsTable;
 $('pr-continuous-pack').onchange = updatePrintPackSummary;
+if ($('pr-duplicate-per-rec')) {
+  $('pr-duplicate-per-rec').onchange = e => {
+    if (template?.page) template.page.duplicatePerRecord = e.target.checked;
+    updatePrintPackSummary();
+  };
+}
+if ($('pr-align-center')) {
+  $('pr-align-center').onchange = e => {
+    if (template?.page) template.page.alignSheetCenter = e.target.checked;
+  };
+}
+if ($('pr-cut-line')) {
+  $('pr-cut-line').onchange = e => {
+    if (template?.page) template.page.cutLineStyle = e.target.value;
+  };
+}
 $('pr-check-all').onchange = e => {
   if (e.target.checked) dbRecords.forEach((_, i) => recordSelectedSet.add(i));
   else recordSelectedSet.clear();
@@ -4580,6 +4666,7 @@ onAuthStateChanged(auth, async user => {
   onSnapshot(collection(db, 'products'), snap => {
     sysProducts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     tryConsumeUrlProductHandoff();
+    if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
   }, () => {});
 
   if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
@@ -5210,7 +5297,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.17 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.25.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5377,7 +5464,7 @@ function attachTableDragGrips(el, obj, ppm) {
   }
 }
 
-// ① 標籤／價卡畫布外框把手 (e / s / se) — 預設鎖定紙張尺寸，避免 A4 / 115 / 114 被誤拖變形
+// ① 標籤／價卡畫布外框把手 (e / s / se) — 預設鎖定紙張尺寸，避免 A4 / 貨架小卡 / 大卡被誤拖變形
 const PAGE_LOCK_KEY = 'fycd_labels_lock_page_v1';
 let stageResizeLocked = localStorage.getItem(PAGE_LOCK_KEY) !== '0';
 
@@ -5757,7 +5844,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.17 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.25.0 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -6044,6 +6131,315 @@ if ($('btn-tbl-upload-gdocs')) {
       toast('ok', `已建立 Google Docs：「${res.name}」`);
     } catch (err) {
       toast('err', err?.message || String(err));
+    }
+  };
+}
+
+// ================= 快速選取系統商品印製貨架標籤（小卡／大卡／標價卡） =================
+let qsPreset = 'shelf_small';
+const qsSelectedIds = new Set();
+const qsOverrides = new Map(); // productId -> { name, weight, unit, veget, copies }
+
+function getQsOverride(p) {
+  if (!qsOverrides.has(p.id)) {
+    const f = extractProductShelfFields(p);
+    qsOverrides.set(p.id, {
+      name: f.cleanName,
+      rawName: f.rawName,
+      weight: f.weight,
+      unit: f.unit,
+      veget: f.veget || '全素',
+      copies: 1
+    });
+  }
+  return qsOverrides.get(p.id);
+}
+
+function getQsFilteredProducts() {
+  const q = ($('qs-search')?.value || '').trim().toLowerCase();
+  const cat = $('qs-cat-filter')?.value || '';
+  const onlySel = Boolean($('qs-only-selected')?.checked);
+  return sysProducts.filter(p => {
+    if (onlySel && !qsSelectedIds.has(p.id)) return false;
+    if (cat && (p.category || '') !== cat) return false;
+    if (!q) return true;
+    return (p.name || '').toLowerCase().includes(q)
+      || (p.barcode || '').toLowerCase().includes(q)
+      || (p.supplier || '').toLowerCase().includes(q);
+  });
+}
+
+function updateQuickShelfSummary() {
+  const badge = $('qs-summary-badge');
+  if (!badge) return;
+  const dup = Boolean($('qs-dup-toggle')?.checked);
+  let totalItems = 0;
+  let totalCards = 0;
+  sysProducts.forEach(p => {
+    if (!qsSelectedIds.has(p.id)) return;
+    totalItems++;
+    const ov = getQsOverride(p);
+    const c = Math.max(1, Number(ov.copies) || 1);
+    totalCards += dup ? c * 2 : c;
+  });
+  const perSheet = qsPreset === 'shelf_small'
+    ? 12
+    : qsPreset === 'shelf_large'
+      ? 8
+      : qsPreset === 'classic_90x38'
+        ? 14
+        : Math.max(1, (Number(template.page?.rows) || 1) * (Number(template.page?.cols) || 1));
+  const pages = totalCards > 0 ? Math.ceil(totalCards / perSheet) : 0;
+  badge.textContent = totalItems > 0
+    ? `已選 ${totalItems} 項 · 共印 ${totalCards} 張（約 ${pages} 頁）`
+    : '尚未勾選商品';
+}
+
+function syncQsPresetCardsUI() {
+  document.querySelectorAll('#qs-preset-cards [data-qs-preset]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.qsPreset === qsPreset);
+  });
+  const curSizeEl = $('qs-current-tpl-size');
+  if (curSizeEl && template?.page) {
+    const p = template.page;
+    curSizeEl.textContent = `${p.labelWidth || p.pageWidth}×${p.labelHeight || p.pageHeight} mm`;
+  }
+  updateQuickShelfSummary();
+}
+
+function populateQsCategoryFilter() {
+  const sel = $('qs-cat-filter');
+  if (!sel) return;
+  const prev = sel.value;
+  const cats = Array.from(new Set(sysProducts.map(p => String(p.category || '').trim()).filter(Boolean)));
+  sel.innerHTML = `<option value="">全部分類 (${sysProducts.length})</option>`
+    + cats.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
+  if (prev && cats.includes(prev)) sel.value = prev;
+}
+
+function renderQuickShelfTable() {
+  const tb = $('qs-tbody');
+  if (!tb) return;
+  if (!sysProducts.length) {
+    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">${currentUser ? '目前系統商品庫尚無商品，請先至「進銷存管理 → 產品管理」新增或匯入商品。' : '尚未登入，請先回 POS 首頁登入帳號以讀取雲端商品庫。'}</td></tr>`;
+    updateQuickShelfSummary();
+    return;
+  }
+  const list = getQsFilteredProducts();
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;color:#64748b;">沒有符合篩選條件的商品</td></tr>`;
+    updateQuickShelfSummary();
+    return;
+  }
+  const escAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  tb.innerHTML = list.map(p => {
+    const checked = qsSelectedIds.has(p.id);
+    const ov = getQsOverride(p);
+    const vegOpts = ['全素', '奶素', '蛋奶素', '五辛素', ''];
+    const vegHtml = vegOpts.map(v => `<option value="${v}" ${ov.veget === v ? 'selected' : ''}>${v || '不標'}</option>`).join('');
+    return `
+      <tr data-qs-row="${escAttr(p.id)}" style="${checked ? 'background:#f0fdf4;' : ''}">
+        <td style="text-align:center;"><input type="checkbox" data-qs-chk="${escAttr(p.id)}" ${checked ? 'checked' : ''} /></td>
+        <td>
+          <input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="name" value="${escAttr(ov.name)}" class="bt-input-sm" style="width:100%;font-weight:700;" />
+          <div style="font-size:10.5px;color:#64748b;margin-top:1px;">${escAttr(p.category || '未分類')}${p.supplier ? ` · ${escAttr(p.supplier)}` : ''}${p.barcode ? ` · ${escAttr(p.barcode)}` : ''}</div>
+        </td>
+        <td><input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="weight" value="${escAttr(ov.weight)}" placeholder="如 300g" class="bt-input-sm" style="width:100%;" /></td>
+        <td><input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="unit" value="${escAttr(ov.unit)}" placeholder="包/盒" class="bt-input-sm" style="width:100%;" /></td>
+        <td><select data-qs-id="${escAttr(p.id)}" data-qs-field="veget" class="bt-select-sm" style="width:100%;padding:0 2px;">${vegHtml}</select></td>
+        <td style="text-align:right;font-weight:800;color:#0f172a;white-space:nowrap;">$${escAttr(normalizeCellValue(p.price ?? 0))}</td>
+        <td><input type="number" min="1" max="99" data-qs-id="${escAttr(p.id)}" data-qs-field="copies" value="${ov.copies}" class="bt-input-sm" style="width:56px;text-align:center;" /></td>
+      </tr>`;
+  }).join('');
+
+  tb.querySelectorAll('[data-qs-chk]').forEach(chk => {
+    chk.onchange = () => {
+      const id = chk.dataset.qsChk;
+      if (chk.checked) qsSelectedIds.add(id);
+      else qsSelectedIds.delete(id);
+      const tr = chk.closest('tr');
+      if (tr) tr.style.background = chk.checked ? '#f0fdf4' : '';
+      if ($('qs-only-selected')?.checked && !chk.checked) renderQuickShelfTable();
+      updateQuickShelfSummary();
+    };
+  });
+
+  tb.querySelectorAll('[data-qs-field]').forEach(inp => {
+    const handler = () => {
+      const id = inp.dataset.qsId;
+      const field = inp.dataset.qsField;
+      const prod = sysProducts.find(x => x.id === id);
+      if (!prod) return;
+      const ov = getQsOverride(prod);
+      if (field === 'copies') ov.copies = Math.max(1, parseInt(inp.value, 10) || 1);
+      else ov[field] = inp.value;
+      // 修改欄位時自動勾選該商品，省去多點一次核取方塊
+      if (!qsSelectedIds.has(id)) {
+        qsSelectedIds.add(id);
+        const tr = inp.closest('tr');
+        const chk = tr?.querySelector('[data-qs-chk]');
+        if (chk) chk.checked = true;
+        if (tr) tr.style.background = '#f0fdf4';
+      }
+      updateQuickShelfSummary();
+    };
+    inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', handler);
+  });
+
+  updateQuickShelfSummary();
+}
+
+function refreshQuickShelfModalIfOpen() {
+  if ($('modal-quick-shelf')?.classList.contains('hidden')) return;
+  populateQsCategoryFilter();
+  renderQuickShelfTable();
+}
+
+function openQuickShelfModal() {
+  $('modal-shelf-presets')?.classList.add('hidden');
+  const p = template?.page || {};
+  if (Math.abs(Number(p.labelWidth) - 130.7) < 0.5 && Math.abs(Number(p.labelHeight) - 40.75) < 0.5) {
+    qsPreset = 'shelf_large';
+  } else if (Math.abs(Number(p.labelWidth) - 90) < 0.5 && Math.abs(Number(p.labelHeight) - 38) < 0.5) {
+    qsPreset = 'classic_90x38';
+  } else if (Math.abs(Number(p.labelWidth) - 130.7) < 0.5 && Math.abs(Number(p.labelHeight) - 27.8) < 0.5) {
+    qsPreset = 'shelf_small';
+  }
+  if ($('qs-dup-toggle')) {
+    $('qs-dup-toggle').checked = (qsPreset === 'shelf_small' || qsPreset === 'shelf_large');
+  }
+  populateQsCategoryFilter();
+  syncQsPresetCardsUI();
+  renderQuickShelfTable();
+  $('modal-quick-shelf')?.classList.remove('hidden');
+}
+
+function commitQuickShelfToActiveTemplate() {
+  const chosen = sysProducts.filter(p => qsSelectedIds.has(p.id));
+  if (!chosen.length) {
+    toast('err', '請先勾選至少 1 項要印製的商品');
+    return null;
+  }
+  if (qsPreset !== '__current__') {
+    applyShelfPreset(qsPreset, { silent: true });
+  }
+  const dup = Boolean($('qs-dup-toggle')?.checked);
+  if (template?.page) template.page.duplicatePerRecord = dup;
+  if ($('pr-duplicate-per-rec')) $('pr-duplicate-per-rec').checked = dup;
+
+  const compMode = $('qs-company-mode')?.value || 'blank';
+  const compCustom = ($('qs-company-custom')?.value || '').trim();
+  const isStickerCurrent = qsPreset === '__current__' && !(template?.objects || []).some(o => o.type === 'table');
+
+  const rows = chosen.map(p => {
+    const ov = getQsOverride(p);
+    const sup = String(p.supplier || '').trim();
+    const company = compMode === 'custom'
+      ? compCustom
+      : compMode === 'supplier'
+        ? ((sup && sup !== '福利社' && sup !== '未指定') ? sup : '')
+        : '';
+    const finalName = (isStickerCurrent && ov.name === extractProductShelfFields(p).cleanName)
+      ? ov.rawName
+      : ov.name;
+    const c = Math.max(1, Number(ov.copies) || 1);
+    return {
+      company,
+      supplier: sup,
+      porduct_name: finalName,
+      product_name: finalName,
+      barcode: p.barcode || '',
+      price: normalizeCellValue(p.price ?? ''),
+      weight: ov.weight,
+      unit: ov.unit,
+      veget: ov.veget,
+      valid_date: '',
+      category: p.category || '',
+      count: c,
+      print: c
+    };
+  });
+
+  startCell = 1;
+  recordCopiesOverride.clear();
+  setActiveRecords(`已選商品 (${rows.length} 項)`, rows);
+  if (activeView === 'grid') renderInlineGridView();
+  saveLocalDraft();
+  $('modal-quick-shelf')?.classList.add('hidden');
+  return rows;
+}
+
+if ($('tb-quick-shelf')) $('tb-quick-shelf').onclick = openQuickShelfModal;
+if ($('btn-left-quick-shelf')) $('btn-left-quick-shelf').onclick = openQuickShelfModal;
+if ($('preset-open-quick-shelf')) $('preset-open-quick-shelf').onclick = openQuickShelfModal;
+
+document.querySelectorAll('#qs-preset-cards [data-qs-preset]').forEach(btn => {
+  btn.onclick = () => {
+    qsPreset = btn.dataset.qsPreset;
+    if ($('qs-dup-toggle')) {
+      if (qsPreset === 'shelf_small' || qsPreset === 'shelf_large') $('qs-dup-toggle').checked = true;
+      else if (qsPreset === 'classic_90x38') $('qs-dup-toggle').checked = false;
+      else $('qs-dup-toggle').checked = Boolean(template?.page?.duplicatePerRecord);
+    }
+    syncQsPresetCardsUI();
+  };
+});
+
+if ($('qs-dup-toggle')) $('qs-dup-toggle').onchange = updateQuickShelfSummary;
+if ($('qs-company-mode')) {
+  $('qs-company-mode').onchange = e => {
+    $('qs-company-custom')?.classList.toggle('hidden', e.target.value !== 'custom');
+  };
+}
+if ($('qs-search')) $('qs-search').oninput = renderQuickShelfTable;
+if ($('qs-cat-filter')) $('qs-cat-filter').onchange = renderQuickShelfTable;
+if ($('qs-only-selected')) $('qs-only-selected').onchange = renderQuickShelfTable;
+if ($('qs-select-shown')) {
+  $('qs-select-shown').onclick = () => {
+    getQsFilteredProducts().forEach(p => qsSelectedIds.add(p.id));
+    renderQuickShelfTable();
+  };
+}
+if ($('qs-clear-sel')) {
+  $('qs-clear-sel').onclick = () => {
+    qsSelectedIds.clear();
+    if ($('qs-only-selected')) $('qs-only-selected').checked = false;
+    renderQuickShelfTable();
+  };
+}
+
+if ($('qs-btn-preview')) {
+  $('qs-btn-preview').onclick = () => {
+    const rows = commitQuickShelfToActiveTemplate();
+    if (!rows) return;
+    document.querySelector('[data-bt-view="preview"]')?.click();
+    toast('ok', `已套用「${template.name}」並排好 ${rows.length} 項商品，確認後點右上角「🖨 立即出紙」即可列印`);
+  };
+}
+
+if ($('qs-btn-print')) {
+  $('qs-btn-print').onclick = () => {
+    const rows = commitQuickShelfToActiveTemplate();
+    if (!rows) return;
+    // A4 貨架卡（小卡／大卡／標價卡）直接呼叫瀏覽器驅動列印，一步出紙；若為熱感貼紙機則開列印對話框選擇 WebUSB/主機
+    if (qsPreset !== '__current__' || String(template.printerLang || '').toUpperCase() === 'DRIVER') {
+      executeBrowserPrint();
+    } else {
+      openPrintDialog();
+    }
+  };
+}
+
+if ($('qs-btn-docx')) {
+  $('qs-btn-docx').onclick = () => {
+    const rows = commitQuickShelfToActiveTemplate();
+    if (!rows) return;
+    try {
+      const blob = buildLabelTableDocxBlob(template, getSelectedRecordsForExport());
+      triggerBlobDownload(blob, `${(template.name || '貨架價卡').replace(/[\\/:*?"<>|]/g, '_')}_${getTaipeiDateISO()}.docx`);
+      toast('ok', `已下載 ${rows.length} 項商品的貨架卡 .docx 檔`);
+    } catch (err) {
+      toast('err', '匯出 .docx 失敗：' + (err?.message || err));
     }
   };
 }

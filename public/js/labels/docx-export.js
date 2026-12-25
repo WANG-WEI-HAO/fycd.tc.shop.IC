@@ -171,7 +171,7 @@ function renderCellXml(cell, widthTwip, rec, tableObj) {
 }
 
 /**
- * 將 /labels 目前範本與選取紀錄匯出為原生 .docx 檔案（支援 115/114 貨架價卡雙卡同品與富文字混排）
+ * 將 /labels 目前範本與選取紀錄匯出為原生 .docx 檔案（支援貨架小卡／大卡雙卡同品與富文字混排）
  */
 export function buildLabelTableDocxBlob(template, records = []) {
   const p = template?.page || {};
@@ -210,7 +210,7 @@ export function buildLabelTableDocxBlob(template, records = []) {
     : Array(cardCols).fill((Number(tblObj.w) || Number(p.labelWidth) || 130) / cardCols);
   const cardRowH = Number((tblObj.rowHeightsMm && tblObj.rowHeightsMm[0]) || tblObj.h || p.labelHeight || 27.8);
 
-  // 若為雙欄並排（如 115 / 114 貨架價卡），把單列擴展為 2 張卡並排（4 欄）
+  // 若為雙欄並排（如貨架小卡／大卡），把單列擴展為 2 張卡並排（4 欄）
   const slotList = [];
   safeRecords.forEach(rec => {
     slotList.push(rec);

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.24.17" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.25.0" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.24.17</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.25.0</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -42,14 +42,16 @@
           <span id="bt-user-label" class="bt-user-label">驗證登入中…</span>
           <a href="/pos" class="bt-nav-pill">POS<span class="bt-hide-xs"> 收銀</span></a>
           <a href="/admin/products" class="bt-nav-pill">進銷存<span class="bt-hide-xs">管理</span></a>
-          <a href="/sheets" class="bt-nav-pill" title="開啟類 Excel 完整試算表工作區（支援公式、多工作表，並可一鍵拋轉套印）">試算表</a>
-          <a href="/docs" class="bt-nav-pill" title="開啟文件工作區（公告、會議紀錄、通知單）">文件</a>
+          <a href="/sheets" class="bt-nav-pill" title="進階需求專用：需要自訂特殊欄位、公式或多工作表時再開啟試算表">進階試算表</a>
+          <a href="/docs" class="bt-nav-pill" title="進階需求專用：需要特殊公告、通知單或自由文件排版時再開啟">進階文件</a>
           <a href="/guide.html" class="bt-nav-pill">說明書</a>
         </div>
       </div>
 
       <!-- 整併後單一快捷工具列（無重複按鈕：檔案 / 版面與 A4·A5 放大 / 列印 / 更多工具 / 縮放與格式） -->
       <div class="bt-toolbar">
+        <button type="button" class="bt-btn bt-btn-primary" id="tb-quick-shelf" style="background:#059669;border-color:#047857;font-weight:800;" title="最簡單流程：直接從系統現有商品勾選，一鍵套印貨架小卡（130.7×27.8）或大卡（130.7×40.75）">🏷 選商品印貨架卡</button>
+        <span class="bt-tool-sep"></span>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-new-blank" title="開新空白標籤或 A4/A5 頁面 (Alt+N)">📄 開新空白</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-clear-canvas" title="清空目前畫布所有元件（保留紙張尺寸，可按 Ctrl+Z 復原）">🧹 清空</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw、Word 貨架價卡 .docx 或 JSON 檔 (Ctrl+O)">📂 匯入 .btw/.docx</button>
@@ -58,8 +60,12 @@
         <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
-        <select id="tb-paper-select" class="bt-select-sm" style="width:148px;font-weight:700;color:#0f172a;border-color:#93c5fd;background:#eff6ff;" title="一鍵切換貼紙尺寸、A4 / A5 / B5 一般文件或自訂貨架卡">
-          <optgroup label="① 條碼貼紙（熱感／熱轉印）">
+        <select id="tb-paper-select" class="bt-select-sm" style="width:162px;font-weight:700;color:#0f172a;border-color:#93c5fd;background:#eff6ff;" title="一鍵切換貨架小卡／大卡、貼紙尺寸、A4 / A5 / B5 一般文件">
+          <optgroup label="① 貨架價卡（小卡／大卡）">
+            <option value="shelf_small">🏷 貨架小卡 130.7×27.8 (12張)</option>
+            <option value="shelf_large">🏷 貨架大卡 130.7×40.75 (8張)</option>
+          </optgroup>
+          <optgroup label="② 條碼貼紙（熱感／熱轉印）">
             <option value="99x15_1x3">🏷 貼紙 99×15 (1×3)</option>
             <option value="100x15_1x3">🏷 貼紙 100×15 (1×3)</option>
             <option value="66x15_1x2">🏷 雙排 66×15 (1×2)</option>
@@ -68,7 +74,7 @@
             <option value="40x30_1x1">🏷 單排 40×30</option>
             <option value="50x30_1x1">🏷 單排 50×30</option>
           </optgroup>
-          <optgroup label="② A4 / A5 / B5 一般文件">
+          <optgroup label="③ A4 / A5 / B5 一般文件">
             <option value="a4_p_1x1">📄 A4 直印 (210×297)</option>
             <option value="a4_l_1x1">📄 A4 橫印 (297×210)</option>
             <option value="a5_p_1x1">📄 A5 直印 (148×210)</option>
@@ -81,12 +87,12 @@
           <option value="__custom__">📐 自訂／貨架卡排版…</option>
         </select>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="開啟完整頁面設定、A4/A5 貨架卡自動排版計算器與印表機設定">📐 設定</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-shelf-templates" style="border-color:#f59e0b;color:#92400e;background:#fffbeb;font-weight:700;" title="一鍵套用內建貨架標籤套板（標價卡 / 特價牌 / 表格卡 / A4·A5 海報）">🧩 套板</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-shelf-templates" style="border-color:#f59e0b;color:#92400e;background:#fffbeb;font-weight:700;" title="一鍵套用內建貨架標籤套板（貨架小卡 / 貨架大卡 / 標價卡 / 特價牌 / A4·A5 海報）">🧩 套板</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-flip-orient" title="一鍵切換直印 (Portrait) ／ 橫印 (Landscape)">🔄 直/橫印</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-scale-fit" title="將目前條碼與文字一鍵等比放大／縮放至鋪滿紙張（適合放大成 A5/A4 參照單）">🔍 等比放大</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-resize-mode-toggle" data-mode="lock-font" style="border-color:#0284c7;color:#0369a1;background:#f0f9ff;font-weight:700;" title="切換拖曳標籤外框／表格角落時的縮放策略">🔒 鎖定字級</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-lock-page-toggle" style="border-color:#059669;color:#047857;background:#ecfdf5;font-weight:700;" title="鎖定頁面／紙張尺寸（如 A4、115/114），避免誤拖邊緣改變紙張大小；點擊可解鎖">🔒 鎖定紙張</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-lock-page-toggle" style="border-color:#059669;color:#047857;background:#ecfdf5;font-weight:700;" title="鎖定頁面／紙張尺寸（如 A4、貨架小卡／大卡），避免誤拖邊緣改變紙張大小；點擊可解鎖">🔒 鎖定紙張</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="進階資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
         <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印<span class="bt-kbd-hint"> (Ctrl+P)</span></button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-more-btn" title="更多工具：歷史重印、連接 USB、店內列印主機、匯出 JSON">⚙ 更多 ▾</button>
         <span class="bt-tool-sep"></span>
@@ -162,7 +168,8 @@
             <div class="bt-tool-card" data-add-obj="line">─ 線條</div>
             <div class="bt-tool-card" data-add-obj="image">🖼 插入圖片</div>
           </div>
-          <button type="button" class="bt-btn bt-btn-outline" id="btn-load-sys-products" style="width:100%;margin-top:6px;">📦 載入智慧核商品庫</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="btn-left-quick-shelf" style="width:100%;margin-top:6px;background:#059669;border-color:#047857;font-weight:700;">🏷 選取商品印貨架卡（小卡／大卡）</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="btn-load-sys-products" style="width:100%;margin-top:5px;">📦 載入全部商品庫至畫布</button>
         </div>
 
         <div class="bt-pane-sec">
@@ -192,8 +199,8 @@
           <div id="bt-guides-mount" class="bt-guides-mount"></div>
           <div id="bt-canvas-scroll" class="bt-canvas-viewport">
             <div class="bt-canvas-tip">
-              <span class="bt-tip-desktop">提示：尺規<strong>點兩下</strong>或 <strong>Ctrl+滑鼠拖曳</strong>拉出全幅參考線（雙擊參考線或拖回尺規移除） · 可直接拖曳 <strong>.btw / .xlsx</strong> 匯入 · 雙擊空白處開「頁面設定」</span>
-              <span class="bt-tip-touch">尺規<strong>點兩下或拖曳</strong>拉出參考線 · 點選物件可移動縮放或點下方「⚙ 屬性」微調</span>
+              <span class="bt-tip-desktop">提示：一般印貨架價卡直接點上方 <strong>「🏷 選商品印貨架卡」</strong> 即可 · 尺規<strong>點兩下</strong>拉參考線 · 可拖曳 <strong>.btw / .docx / .xlsx</strong> 匯入</span>
+              <span class="bt-tip-touch">點上方 <strong>「🏷 選商品印貨架卡」</strong> 直接勾選商品列印 · 點選物件可移動縮放或點下方「⚙ 屬性」微調</span>
             </div>
             <div class="bt-canvas-stage-wrap">
               <div id="bt-stock-backing" class="bt-stock-backing">
@@ -230,13 +237,13 @@
           </div>
         </div>
 
-        <!-- 檢視 2B：輕量可編輯資料表（Plan A：免開 Excel 直接填入多筆、支援 Ctrl+V 整塊貼上、存常用清單） -->
+        <!-- 檢視 2B：輕量可編輯資料表（進階客製欄位／外部貼上專用） -->
         <div id="view-grid" class="bt-alt-view hidden">
           <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;height:100%;box-sizing:border-box;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
               <div>
-                <strong style="color:#162847;font-size:13.5px;">📊 編輯資料表（類 Excel 輕量輸入區）</strong>
-                <div style="font-size:11.5px;color:#64748b;">直接點儲存格打字，或從 Excel 複製多列後直接按 <code>Ctrl+V</code> 貼上；修改後免匯出即可直接套印貨架價卡與小標籤。</div>
+                <strong style="color:#162847;font-size:13.5px;">📊 自訂欄位資料表（特殊版型／外部 Excel 貼上專用）</strong>
+                <div style="font-size:11.5px;color:#64748b;">一般印貨架卡直接點上方「🏷 選商品印貨架卡」即可；若有系統未建檔商品或特殊欄位需求，可在此直接打字或按 <code>Ctrl+V</code> 從試算表貼上。</div>
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:5px;">
                 <button type="button" class="bt-btn bt-btn-outline" id="grid-add-row">+ 新增列</button>
@@ -908,7 +915,7 @@
             </div>
             <div style="margin-bottom:6px;display:flex;align-items:center;gap:6px;">
               <label style="font-size:12px;font-weight:700;color:#0f172a;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                <input type="checkbox" id="pr-duplicate-per-rec" /> 雙卡同品（每筆商品左右各印 2 張，對齊 115 貨架價卡習慣）
+                <input type="checkbox" id="pr-duplicate-per-rec" /> 雙卡同品（每筆商品左右各印 2 張，貨架小卡／大卡常用）
               </label>
             </div>
             <div style="background:#ffffff;border:1px dashed #cbd5e1;border-radius:5px;padding:7px 9px;font-size:11.5px;color:#475569;line-height:1.45;">
@@ -1068,11 +1075,14 @@
         <button type="button" class="bt-btn" data-close-modal="modal-shelf-presets" style="color:#fff;">✕</button>
       </div>
       <div class="bt-dialog-body">
-        <div style="font-size:12px;color:#475569;margin-bottom:10px;">
-          選擇一套版面後，系統會自動設定紙張尺寸（A4 多格或滿版單張）並放入排版好的文字、條碼、框線與表格，接著點左側 <strong>「📦 載入智慧核商品庫」</strong> 即可整批套印！
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 10px;margin-bottom:10px;">
+          <div style="font-size:12px;color:#065f46;">
+            <strong>💡 最快做法：</strong>系統內已有商品，可直接勾選商品印製<strong>貨架小卡／大卡</strong>！特殊版型才需進畫布或試算表微調。
+          </div>
+          <button type="button" class="bt-btn bt-btn-primary" id="preset-open-quick-shelf" style="background:#059669;border-color:#047857;font-weight:700;">🏷 直接選商品印貨架卡</button>
         </div>
         <div id="shelf-preset-grid" class="bt-shelf-preset-grid">
-          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_115_compact" style="border-color:#059669;background:#f0fdf4;">
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_small" style="border-color:#059669;background:#f0fdf4;">
             <div class="bt-shelf-preview" style="border:1.5px solid #000;background:#fff;display:flex;align-items:center;padding:3px 5px;gap:4px;">
               <div style="flex:1.65;text-align:left;line-height:1.15;">
                 <div style="font-size:9px;font-weight:900;color:#000;">公司 品名</div>
@@ -1082,11 +1092,11 @@
                 <span style="font-size:15px;">250</span><span style="font-size:8px;">元</span>
               </div>
             </div>
-            <strong>115 貨架精巧價卡（A4 橫印 12張）</strong>
+            <strong>貨架小卡（A4 橫印 12張）</strong>
             <span>130.7×27.8 mm · 82.3+48.4 · 48pt+20pt元 · 雙卡同品</span>
           </button>
 
-          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_114_tall" style="border-color:#0284c7;background:#f0f9ff;">
+          <button type="button" class="bt-shelf-card" data-shelf-tpl="shelf_large" style="border-color:#0284c7;background:#f0f9ff;">
             <div class="bt-shelf-preview" style="border:1.5px solid #000;background:#fff;display:flex;align-items:center;padding:4px 5px;gap:4px;">
               <div style="flex:1;text-align:left;line-height:1.2;">
                 <div style="font-size:8.5px;font-weight:900;color:#000;">公司 品名</div>
@@ -1096,7 +1106,7 @@
                 <span style="font-size:18px;">250</span><span style="font-size:8px;">元</span>
               </div>
             </div>
-            <strong>114 貨架加高價卡（A4 橫印 8張）</strong>
+            <strong>貨架大卡（A4 橫印 8張）</strong>
             <span>130.7×40.75 mm · 64.8+65.9 · 72pt+20pt元 · 雙卡同品</span>
           </button>
 
@@ -1277,6 +1287,105 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.24.17"></script>
+  <!-- ================= 對話框：選取系統商品一鍵印製貨架標籤（小卡／大卡／標價卡） ================= -->
+  <div id="modal-quick-shelf" class="bt-modal-backdrop hidden">
+    <div class="bt-dialog" style="max-width:860px;width:96vw;">
+      <div class="bt-dialog-head" style="background:linear-gradient(135deg,#065f46,#0284c7);">
+        <span>🏷 選取商品印製貨架標籤（免填試算表・一鍵排版出紙）</span>
+        <button type="button" class="bt-btn" data-close-modal="modal-quick-shelf" style="color:#fff;">✕</button>
+      </div>
+      <div class="bt-dialog-body" style="display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto;">
+        <!-- 步驟 1：選尺寸 -->
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+            <strong style="font-size:12.5px;color:#0f172a;">① 選擇貨架卡尺寸與版型</strong>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11.5px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;color:#065f46;cursor:pointer;">
+                <input type="checkbox" id="qs-dup-toggle" checked /> 雙卡同品（每品印 2 張並排）
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;color:#334155;">
+                公司/品牌欄：
+                <select id="qs-company-mode" class="bt-select-sm" style="width:auto;height:24px;">
+                  <option value="blank" selected>不加前綴（只印品名）</option>
+                  <option value="supplier">帶入商品供應商</option>
+                  <option value="custom">統一自訂品牌…</option>
+                </select>
+                <input id="qs-company-custom" type="text" value="崇元" placeholder="如：崇元" class="bt-input-sm hidden" style="width:72px;height:24px;" />
+              </label>
+            </div>
+          </div>
+          <div class="bt-qs-preset-row" id="qs-preset-cards">
+            <button type="button" class="bt-qs-card active" data-qs-preset="shelf_small">
+              <div class="bt-qs-card-title">貨架小卡</div>
+              <div class="bt-qs-card-size">130.7 × 27.8 mm</div>
+              <div class="bt-qs-card-sub">A4 橫印 12 張（雙卡＝6 品/頁）</div>
+            </button>
+            <button type="button" class="bt-qs-card" data-qs-preset="shelf_large">
+              <div class="bt-qs-card-title">貨架大卡</div>
+              <div class="bt-qs-card-size">130.7 × 40.75 mm</div>
+              <div class="bt-qs-card-sub">A4 橫印 8 張（雙卡＝4 品/頁）</div>
+            </button>
+            <button type="button" class="bt-qs-card" data-qs-preset="classic_90x38">
+              <div class="bt-qs-card-title">含條碼標價卡</div>
+              <div class="bt-qs-card-size">90 × 38 mm</div>
+              <div class="bt-qs-card-sub">A4 直印 14 張（附商品條碼）</div>
+            </button>
+            <button type="button" class="bt-qs-card" data-qs-preset="__current__">
+              <div class="bt-qs-card-title">維持目前版型</div>
+              <div class="bt-qs-card-size" id="qs-current-tpl-size">目前畫布規格</div>
+              <div class="bt-qs-card-sub">套用至條碼貼紙或自訂版面</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 步驟 2：勾選商品 -->
+        <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;min-height:240px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:12.5px;color:#0f172a;">② 勾選要印製的系統商品 <span id="qs-summary-badge" style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#065f46;font-size:11.5px;">已選 0 項</span></strong>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">
+              <input id="qs-search" type="search" class="bt-input-sm" style="width:175px;" placeholder="搜尋品名、條碼、供應商…" />
+              <select id="qs-cat-filter" class="bt-select-sm" style="width:105px;">
+                <option value="">全部分類</option>
+              </select>
+              <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;color:#0369a1;font-weight:700;">
+                <input type="checkbox" id="qs-only-selected" /> 只看已選
+              </label>
+              <button type="button" class="bt-btn bt-btn-outline" id="qs-select-shown" style="height:24px;font-size:11px;">全選顯示</button>
+              <button type="button" class="bt-btn bt-btn-outline" id="qs-clear-sel" style="height:24px;font-size:11px;color:#b91c1c;">清空</button>
+            </div>
+          </div>
+          <div style="max-height:290px;overflow:auto;border:1px solid #e2e8f0;border-radius:6px;">
+            <table class="bt-table" style="font-size:12px;">
+              <thead style="position:sticky;top:0;z-index:3;">
+                <tr>
+                  <th style="width:34px;text-align:center;">選</th>
+                  <th style="min-width:165px;">品名（印出字樣，可微調）</th>
+                  <th style="width:92px;">規格/重量</th>
+                  <th style="width:58px;">單位</th>
+                  <th style="width:70px;">素別</th>
+                  <th style="width:68px;text-align:right;">售價</th>
+                  <th style="width:66px;text-align:center;">組數</th>
+                </tr>
+              </thead>
+              <tbody id="qs-tbody">
+                <tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">正在讀取系統商品庫…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="bt-dialog-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:11.5px;color:#64748b;">💡 特殊欄位或未建檔商品，可改由「📊 資料表 / 進階試算表」自訂欄位與排版</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button type="button" class="bt-btn bt-btn-outline" data-close-modal="modal-quick-shelf">取消</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="qs-btn-docx" style="border-color:#1d4ed8;color:#1e40af;font-weight:700;">⬇ 下載 .docx</button>
+          <button type="button" class="bt-btn bt-btn-outline" id="qs-btn-preview" style="border-color:#0284c7;color:#0369a1;font-weight:700;">👁 整頁預覽</button>
+          <button type="button" class="bt-btn bt-btn-primary" id="qs-btn-print" style="background:#059669;border-color:#047857;font-weight:800;">🖨 套用並直接列印</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/labels/labels-app.js?v=1.25.0"></script>
 </body>
 </html>

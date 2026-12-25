@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.24.17';
+} from './config.js?v=1.25.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.24.17';
+} from './receipt.js?v=1.25.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.24.17';
+} from './firebase.js?v=1.25.0';
 import {
   $,
   fmtTime,
@@ -66,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.24.17';
-import { initPWA } from './pwa.js?v=1.24.17';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.24.17';
+} from './utils.js?v=1.25.0';
+import { initPWA } from './pwa.js?v=1.25.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.25.0';
 
 let initialRoutePending = parseRoute();
 
@@ -725,8 +725,7 @@ function applyRoleUI() {
   if ($('open-add-btn')) $('open-add-btn').classList.toggle('hidden', !canStock);
   if ($('seed-demo-btn')) $('seed-demo-btn').classList.toggle('hidden', !canStock);
   if ($('open-danger-zone-btn')) $('open-danger-zone-btn').classList.toggle('hidden', !access.isAdmin);
-  document.querySelectorAll('.cms-chk-col').forEach(el => el.classList.toggle('hidden', !access.isAdmin));
-  if (!access.isAdmin && $('cms-batch-bar')) $('cms-batch-bar').classList.add('hidden');
+  if ($('cms-batch-del-btn')) $('cms-batch-del-btn').classList.toggle('hidden', !access.isAdmin);
   if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
   if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
   if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
@@ -1475,7 +1474,7 @@ function renderAdmin() {
   });
   const adminAcc = getEffectiveAccess();
   const isAdminUser = adminAcc.isAdmin;
-  document.querySelectorAll('.cms-chk-col').forEach(el => el.classList.toggle('hidden', !isAdminUser));
+  if ($('cms-batch-del-btn')) $('cms-batch-del-btn').classList.toggle('hidden', !isAdminUser);
   const shownList = plist.slice(0, cmsPageSize);
   // 清除已不存在於目前商品庫的勾選 ID
   for (const sid of Array.from(selectedProductIds)) {
@@ -1484,7 +1483,7 @@ function renderAdmin() {
   const updateCmsBatchBar = () => {
     const bar = $('cms-batch-bar');
     if (!bar) return;
-    if (!isAdminUser || selectedProductIds.size === 0) {
+    if (selectedProductIds.size === 0) {
       bar.classList.add('hidden');
     } else {
       bar.classList.remove('hidden');
@@ -1501,9 +1500,7 @@ function renderAdmin() {
     const m = Number(p.price) > 0 ? Math.round(((Number(p.price) - Number(p.cost)) / Number(p.price)) * 100) : 0;
     const low = Number(p.lowStock ?? 5);
     const needBc = !p.barcode || /^CY-/i.test(p.barcode) || /^AI-/i.test(p.barcode);
-    const chkCell = isAdminUser
-      ? `<td><input type="checkbox" class="cms-row-chk" data-chk-prod="${p.id}" ${selectedProductIds.has(p.id) ? 'checked' : ''} /></td>`
-      : '';
+    const chkCell = `<td><input type="checkbox" class="cms-row-chk" data-chk-prod="${p.id}" ${selectedProductIds.has(p.id) ? 'checked' : ''} /></td>`;
     return `
       <tr>
         ${chkCell}
@@ -1517,12 +1514,12 @@ function renderAdmin() {
         <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${p.stock}</td>
         <td class="text-right text-nowrap">
           ${(adminAcc.canManageStock && needBc) ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
-          <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼工作台套印此商品">印標籤</button>
+          <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼／貨架卡工作台套印此商品">印標籤</button>
           ${adminAcc.canManageStock ? `<button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
           ${adminAcc.isAdmin ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
       </tr>`;
-  }).join('') : `<tr><td colspan="${isAdminUser ? 10 : 9}" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
+  }).join('') : `<tr><td colspan="10" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
   $('cms-tbody').querySelectorAll('.cms-row-chk').forEach(chk => {
     chk.onchange = () => {
       const id = chk.dataset.chkProd;
@@ -3172,6 +3169,57 @@ if ($('import-builtin-seed-btn')) {
   };
 }
 
+function buildLabelPayloadItemFromProduct(p, { isShelfCard = false, defaultCopies = 1 } = {}) {
+  const rawName = String(p.name || '').trim();
+  let cleanName = rawName;
+  let weight = String(p.weight || p.spec || '').trim();
+  if (!weight) {
+    const m = rawName.match(/[（(]\s*(\d+(?:\.\d+)?\s*(?:kg|g|mg|ml|l|cc|公克|公斤|毫升|台斤|兩|入|粒|包|盒|罐|瓶)[^）)]*)\s*[）)]\s*$/i);
+    if (m) {
+      weight = m[1].trim();
+      cleanName = rawName.slice(0, m.index).trim() || rawName;
+    }
+  }
+  const sup = String(p.supplier || '').trim();
+  const company = (sup && sup !== '福利社' && sup !== '未指定') ? sup : '';
+  return {
+    id: p.id,
+    name: isShelfCard ? cleanName : rawName,
+    fullName: rawName,
+    company,
+    supplier: sup,
+    barcode: p.barcode || '',
+    price: p.price,
+    weight,
+    unit: p.unit || '',
+    veget: p.veget || '全素',
+    category: p.category || '',
+    qty: defaultCopies,
+    print: defaultCopies
+  };
+}
+
+function launchSelectedProductsToLabels(presetKey = '') {
+  const selected = Array.from(selectedProductIds).map(id => productById.get(id)).filter(Boolean);
+  if (!selected.length) return showToast('warning', '請先勾選至少 1 項商品');
+  const isShelfCard = Boolean(presetKey);
+  const defaultCopies = isShelfCard ? 1 : 3;
+  const labelTitle = presetKey === 'shelf_small'
+    ? `貨架小卡套印 (${selected.length} 項)`
+    : presetKey === 'shelf_large'
+      ? `貨架大卡套印 (${selected.length} 項)`
+      : `商品批次套印 (${selected.length} 項)`;
+  openLabelStudioWithPayload({
+    title: labelTitle,
+    presetKey,
+    items: selected.map(p => buildLabelPayloadItemFromProduct(p, { isShelfCard, defaultCopies }))
+  });
+}
+
+if ($('cms-print-shelf-small')) $('cms-print-shelf-small').onclick = () => launchSelectedProductsToLabels('shelf_small');
+if ($('cms-print-shelf-large')) $('cms-print-shelf-large').onclick = () => launchSelectedProductsToLabels('shelf_large');
+if ($('cms-print-stickers')) $('cms-print-stickers').onclick = () => launchSelectedProductsToLabels('');
+
 // ---------------- 最高權限管理員：產品批次刪除 & 整批清空資料 ----------------
 if ($('cms-clear-sel-btn')) {
   $('cms-clear-sel-btn').onclick = () => {
@@ -4088,7 +4136,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.24.17: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.25.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4202,7 +4250,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.24.17: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.25.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4264,7 +4312,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.24.17: 低庫存叫貨清單 ----------------
+// ---------------- v1.25.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4337,7 +4385,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.24.17: 批次實盤模式 ----------------
+// ---------------- v1.25.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4444,7 +4492,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.24.17: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.25.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

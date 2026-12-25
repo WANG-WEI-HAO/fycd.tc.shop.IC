@@ -1599,4 +1599,49 @@ input, select, textarea { font-family: inherit; user-select: text; }
 }
 .bt-tbl-move-grip:active { cursor: grabbing; background: #0284c7; }
 
+/* 快速選商品印貨架卡 — 尺寸卡片列 */
+.bt-qs-preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .bt-qs-preset-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.bt-qs-card {
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.bt-qs-card:hover {
+  border-color: #0284c7;
+  background: #f8fafc;
+}
+.bt-qs-card.active {
+  border-color: #059669;
+  background: #ecfdf5;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
+}
+.bt-qs-card-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.bt-qs-card.active .bt-qs-card-title { color: #065f46; }
+.bt-qs-card-size {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0284c7;
+  margin-top: 2px;
+}
+.bt-qs-card-sub {
+  font-size: 10.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
 

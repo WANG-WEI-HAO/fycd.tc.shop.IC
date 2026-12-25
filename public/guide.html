@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.24.17</span>
+        <span class="ver-pill">v1.25.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -743,11 +743,11 @@
           </li>
           <li><strong>尺規點兩下與 <span class="code">Ctrl</span>+滑鼠／手指拖曳參考線（支援手機與平板 RWD 全畫面工作檯）</strong>：上方與左側毫米尺規以單張標籤左上角 <span class="code">(0, 0)</span> 為精準原點並即時追蹤游標紅線；在電腦與手機／平板上皆可於尺規<strong>點兩下</strong>，或直接用<strong>手指從尺規拖曳</strong>（電腦亦可在畫布按住 <span class="code">Ctrl</span>+滑鼠拖曳）拉出橫跨整個中央工作區的垂直／水平參考線（支援拖曳微調、畫布物件邊緣與中心磁吸對齊、隨雲端範本保存且列印不印出；連點兩下參考線或拖回尺規即可移除）。<strong>手機與平板版採用全畫面 App Shell 架構</strong>：預設啟用<strong>「適應畫面」智慧縮放</strong>（支援 <span class="code">18%–600%</span> 縮放，無論 <span class="code">1×3</span> 貼紙或 <span class="code">A4 / A5</span> 整頁參照單皆完整一覽無遺），左側「<span class="code">🧰 元件/欄位</span>」與右側「<span class="code">⚙ 屬性</span>」改為<strong>滑出式側邊抽屜（平板）／底部抽屜（手機）</strong>，點選畫布物件時底部即時浮出<strong>懸浮操作膠囊（調整屬性 · 完整設定 · 刪除）</strong>。</li>
           <li><strong>像素級條碼與壓縮字寬還原</strong>：支援 <strong>Code 128（Auto / A / B / C 最佳子集切換）</strong>、EAN-13/8、UPC-A、Code 39、ITF-14、QR Code 與 Data Matrix；文字物件支援<strong>字寬比例（如 <span class="code">69.2%</span> 窄體效期、最大 <span class="code">300pt</span> 海報字級）</strong>與<strong>多子字串串接（Multi-SubStrings：前綴 + 資料庫欄位 + 後綴 / 流水號 / 時鐘效期偏移）</strong>；人眼可讀碼支援「置中」與<strong>「隨條碼寬度左右分散對齊」</strong>。</li>
-          <li><strong>三種資料來源無縫切換（<span class="code">Ctrl+D</span>）</strong>：
+          <li><strong>最簡選商品印貨架卡（貨架小卡／貨架大卡）與進階資料來源切換</strong>：
             <ul>
-              <li><strong>進銷存一鍵拋轉</strong>：於「產品管理」點 <strong>「印標籤」</strong>、於「進貨管理」完成入庫後點 <strong>「🖨 套印剛入庫標籤」</strong>，或在進貨紀錄表點 <strong>「套印」</strong>，自動帶入該單所有商品與入庫數量（並自動依分類掛載對應雲端範本）。</li>
-              <li><strong>Excel 多工作表與關聯查詢</strong>：支援上傳 <span class="code">.xlsx / .xls / .csv</span>，切換工作表、雙表 <span class="code">INNER JOIN</span>，並自動消除數字效期／長條碼的 <span class="code">.0</span> 與科學記號，同時相容歷史欄位拼字 <span class="code">porduct_name</span>。</li>
-              <li><strong>現場資料輸入表</strong>：切換底部 <strong>「資料輸入表」</strong> 頁籤，免改排版直接輸入品名、效期、售價與張數立即印出。</li>
+              <li><strong>直接選取系統商品印貨架卡（免填試算表）</strong>：於「進銷存管理 → 產品管理」直接勾選多筆商品，點擊上方批次列 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong> 或 <strong>「🏷 印貨架大卡 (130.7×40.75)」</strong>；或直接在 <span class="code">/labels</span> 點擊工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，勾選系統既有商品（自動從品名括號拆出規格／重量，並可直接在列上微調品名、規格、單位、素別與組數，支援雙卡同品），一鍵 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong>。</li>
+              <li><strong>進銷存進貨一鍵拋轉</strong>：於「進貨管理」完成入庫後點 <strong>「🖨 套印剛入庫標籤」</strong>，或在進貨紀錄表點 <strong>「套印」</strong>，自動帶入該單所有商品與入庫數量。</li>
+              <li><strong>特殊版型／自訂欄位進階模式（資料表 / 進階試算表 <span class="code">/sheets</span> / 進階文件 <span class="code">/docs</span>）</strong>：唯有遇到系統未建檔商品、特殊欄位公式或客製文件排版時，才需開啟底部 <strong>「📊 資料表」</strong>、頂部 <strong>「進階試算表」</strong> 或上傳 <span class="code">.xlsx / .docx</span> 自由設定。</li>
             </ul>
           </li>
           <li><strong>多廠牌條碼機支援（預設 <span class="code">TSC TTP-345</span>）與四通道 Wi-Fi／一般印表機列印（<span class="code">Ctrl+P</span>）</strong>：
@@ -768,13 +768,13 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.24.17</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
             </ul>
           </li>
-          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
+          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
           <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
           <li><strong>列印手冊與明細</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>（80mm 窄版列印）。</li>
         </ul>
@@ -786,6 +786,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.25.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>新增「直接選取系統商品一鍵印貨架卡」極簡流程＋移除年份改以「貨架小卡／貨架大卡＋尺寸」命名</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>版型去民國年份、直覺稱呼小卡與大卡</strong>：將原套板名稱移除年份數字，統一改為 <strong>「貨架小卡（<span class="code">130.7×27.8 mm</span> · A4 橫印 12張）」</strong> 與 <strong>「貨架大卡（<span class="code">130.7×40.75 mm</span> · A4 橫印 8張）」</strong>，並直接收入 <span class="code">/labels</span> 頂部紙張尺寸下拉選單第一組。</li>
+            <li><strong>免開試算表，直接選系統現有商品印貨架標籤</strong>：於 <strong>「產品管理（<span class="code">/admin/products</span>）」</strong> 全面開放勾選商品一鍵點 <strong>「🏷 印貨架小卡」</strong>、<strong>「🏷 印貨架大卡」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（批次刪除仍嚴格鎖定最高權限 <span class="code">admin</span>）；同時於 <strong><span class="code">/labels</span> 工具列首顆按鈕</strong> 新增 <strong>「🏷 選商品印貨架卡」</strong> 一頁快速精靈（選小卡／大卡尺寸 → 搜尋勾選系統商品、自動拆出品名括號內規格重量並支援列上微調 → 一鍵直接列印、整頁預覽或下載 <span class="code">.docx</span>）。一般印製免碰試算表，僅特殊欄位或客製排版需求再進「📊 資料表／進階試算表／進階文件」。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.24.17</span><span class="changelog-date">2026-12-25</span></div>
