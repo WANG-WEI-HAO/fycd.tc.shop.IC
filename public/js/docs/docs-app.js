@@ -1,11 +1,11 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.6';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.6';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.6';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.6';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.6';
-import { attachUniverTouchController } from '../office-touch.js?v=1.24.6';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.7';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.7';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.7';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.7';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.7';
+import { attachUniverTouchController } from '../office-touch.js?v=1.24.7';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
@@ -23,20 +23,32 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
-function buildInitialDocData() {
-  const title = `崇元福利社公告_${getTaipeiDateISO()}\r\n`;
-  const body = '在此直接撰寫公告、會議紀錄、採購說明或福利社通知單（支援標題、字級、粗斜體、顏色與項目清單）。\r\n\r\n若要製作「貨架價卡」或「條碼小貼紙」，請點上方「條碼標籤」。\r\n';
+function buildDocSnapshotFromLines(title, lines, opts = {}) {
+  const normalized = (lines || []).map(l => String(l ?? '').replace(/[\r\n]+/g, ' '));
+  if (!normalized.length) normalized.push('');
+  let stream = '';
+  const paragraphs = [];
+  for (let i = 0; i < normalized.length; i++) {
+    stream += normalized[i] + '\r';
+    paragraphs.push({
+      startIndex: stream.length - 1,
+      paragraphStyle: opts.firstBold && i === 0 ? { spaceBelow: { v: 6 } } : undefined
+    });
+  }
+  stream += '\n';
+  const sectionBreaks = [{ startIndex: stream.length - 1 }];
+  const textRuns = [];
+  if (opts.firstBold && normalized[0]) {
+    textRuns.push({ st: 0, ed: normalized[0].length, ts: { fs: 20, bl: 1 } });
+  }
   return {
     id: 'fycd_doc_' + Date.now(),
-    title: `崇元福利社文件_${getTaipeiDateISO()}`,
+    title: title || `崇元福利社文件_${getTaipeiDateISO()}`,
     body: {
-      dataStream: title + body + '\r\n',
-      textRuns: [
-        { st: 0, ed: title.length, ts: { fs: 20, bl: 1 } }
-      ],
-      paragraphs: [
-        { startIndex: title.length - 1 }
-      ]
+      dataStream: stream,
+      textRuns,
+      paragraphs,
+      sectionBreaks
     },
     documentStyle: {
       pageSize: { width: 595, height: 842 },
@@ -48,34 +60,19 @@ function buildInitialDocData() {
   };
 }
 
-function buildDocSnapshotFromLines(title, lines) {
-  const normalized = (lines || []).map(l => String(l ?? '').replace(/\r?\n/g, ' '));
-  if (!normalized.length) normalized.push('');
-  let stream = '';
-  const paragraphs = [];
-  for (const line of normalized) {
-    stream += line + '\r\n';
-    paragraphs.push({ startIndex: stream.length - 2 });
-  }
-  if (!stream.endsWith('\r\n')) stream += '\r\n';
-  const firstEnd = normalized[0] ? normalized[0].length + 2 : 0;
-  const textRuns = firstEnd > 0 ? [{ st: 0, ed: Math.min(firstEnd, stream.length), ts: { fs: 18, bl: 1 } }] : [];
-  return {
-    id: 'fycd_doc_' + Date.now(),
-    title: title || `崇元福利社文件_${getTaipeiDateISO()}`,
-    body: {
-      dataStream: stream,
-      textRuns,
-      paragraphs
-    },
-    documentStyle: {
-      pageSize: { width: 595, height: 842 },
-      marginTop: 50,
-      marginBottom: 50,
-      marginLeft: 60,
-      marginRight: 60
-    }
-  };
+function buildInitialDocData() {
+  const today = getTaipeiDateISO();
+  return buildDocSnapshotFromLines(
+    `崇元福利社文件_${today}`,
+    [
+      `崇元福利社公告_${today}`,
+      '在此直接撰寫公告、會議紀錄、採購說明或福利社通知單（支援標題、字級、粗斜體、顏色、項目清單與表格）。',
+      '',
+      '若要製作「貨架價卡」或「條碼小貼紙」，請點上方「條碼標籤」。',
+      ''
+    ],
+    { firstBold: true }
+  );
 }
 
 function disposeUniverDoc() {
@@ -258,6 +255,56 @@ if ($('doc-upload-gdocs')) {
       toast(`已建立 Google Docs：「${res.name}」`);
     } catch (err) {
       toast(err?.message || String(err));
+    }
+  };
+}
+
+if ($('doc-insert-table')) {
+  $('doc-insert-table').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    const raw = window.prompt('請輸入要插入的表格大小（格式：列數x欄數，例如 3x3）', '3x3');
+    if (!raw) return;
+    const m = raw.trim().match(/^(\d+)\s*[xX×*,，]\s*(\d+)$/);
+    if (!m) return toast('格式不正確，請輸入例如 3x3 或 4x2');
+    const rowCount = Math.max(1, Math.min(20, Number(m[1]) || 3));
+    const colCount = Math.max(1, Math.min(12, Number(m[2]) || 3));
+    try {
+      // 若尚未點選文件內文，先將游標定位至開頭或第 1 行結尾，避免 create-table 因 getActiveTextRange() === null 而失敗
+      const doc = univerAPI.getActiveDocument?.();
+      try {
+        const snap = doc?.getSnapshot?.() || doc?.save?.();
+        const stream = snap?.body?.dataStream || '';
+        const safeOffset = Math.max(0, Math.min(stream.length > 2 ? stream.length - 2 : 0, stream.indexOf('\r') > 0 ? stream.indexOf('\r') : 0));
+        if (typeof doc?.setSelection === 'function') {
+          doc.setSelection(safeOffset, safeOffset);
+        }
+        const ok = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount, colCount });
+        if (ok === false) {
+          // 補點一下主畫布中央附近再重試一次
+          const canvas = document.querySelector('#univer-doc-container canvas');
+          if (canvas) {
+            const r = canvas.getBoundingClientRect();
+            const opts = { clientX: r.left + r.width * 0.4, clientY: r.top + Math.min(140, r.height * 0.3), bubbles: true, cancelable: true, button: 0, buttons: 1 };
+            canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
+            canvas.dispatchEvent(new MouseEvent('mousedown', opts));
+            canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, buttons: 0 }));
+            canvas.dispatchEvent(new MouseEvent('mouseup', { ...opts, buttons: 0 }));
+            canvas.dispatchEvent(new MouseEvent('click', { ...opts, buttons: 0 }));
+          }
+          await new Promise(res => setTimeout(res, 60));
+          const retryOk = await univerAPI.executeCommand?.('doc.command.create-table', { rowCount, colCount });
+          if (retryOk === false) {
+            return toast('請先切換為「✎ 編輯模式」並點一下文件內文後，再按「插入表格」');
+          }
+        }
+      } catch (innerErr) {
+        console.warn('[docs-app] table cursor/exec retry:', innerErr);
+        return toast('請先點一下文件內文游標位置後，再插入表格');
+      }
+      toast(`已插入 ${rowCount}×${colCount} 表格！`);
+    } catch (err) {
+      console.error('[docs-app] insert table error:', err);
+      toast('插入表格失敗：' + (err?.message || err));
     }
   };
 }

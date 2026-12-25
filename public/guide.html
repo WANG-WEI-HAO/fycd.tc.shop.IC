@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.24.6</span>
+        <span class="ver-pill">v1.24.7</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -768,7 +768,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.24.6</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.24.7</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -786,6 +786,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.24.7</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>修復瀏覽模式按鈕穿透點擊與「文件」插入表格無反應問題</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>瀏覽模式可點按鈕／分頁</strong>：於 <span class="code">office-touch.js</span> 辨識透明保護層下的非畫布元素（工作表分頁、工具列圖示、選單），輕點時直接穿透執行點擊且維持畫布鎖鍵盤，切換畫面更順暢。</li>
+            <li><strong>修復 <span class="code">/docs</span> 插入表格失效</strong>：修正初始文件與匯入文件的 <span class="code">paragraphs</span> / <span class="code">sectionBreaks</span> 結構（依 Univer Docs 規範以 <span class="code">\r</span> 分段、<span class="code">\n</span> 結尾），並於工具列新增 <strong>「▦ 插入表格」</strong> 按鈕，自動處理未點選游標時 <span class="code">doc.command.create-table</span> 靜默失敗的問題。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.24.6</span><span class="changelog-date">2026-12-25</span></div>

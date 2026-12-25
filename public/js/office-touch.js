@@ -219,12 +219,29 @@ export function attachUniverTouchController({
     prevMidY = mid.y;
   }
 
-  // 瀏覽模式：透明保護層接管單指拖動、慣性滑動、長按與雙指縮放平移
+  function elementUnderShield(clientX, clientY) {
+    const prev = shield.style.pointerEvents;
+    shield.style.pointerEvents = 'none';
+    const el = document.elementFromPoint(clientX, clientY);
+    shield.style.pointerEvents = prev;
+    return el;
+  }
+
+  function isTextInputEl(el) {
+    if (!el || !el.closest) return false;
+    return Boolean(el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+  }
+
+  let tappedUIControl = null;
+
+  // 瀏覽模式：透明保護層接管畫布單指拖動、慣性滑動、長按與雙指縮放平移；
+  // 輕點工具列按鈕、工作表分頁、選單等非畫布元素時，直接穿透點擊且維持鎖鍵盤！
   shield.addEventListener('touchstart', e => {
     if (!readMode) return;
     stopInertia();
     clearLongPress();
     longPressTriggered = false;
+    tappedUIControl = null;
 
     if (e.touches.length === 2) {
       handlePinchStart(e.touches);
@@ -239,9 +256,16 @@ export function attachUniverTouchController({
     lastTime = performance.now();
     moved = false;
 
+    const under = elementUnderShield(t.clientX, t.clientY);
+    const onMainCanvas = under && under.tagName === 'CANVAS';
+    if (under && !onMainCanvas && !isTextInputEl(under)) {
+      tappedUIControl = under;
+      return;
+    }
+
     longPressTimer = setTimeout(() => {
       longPressTimer = null;
-      if (!readMode || moved || pinching) return;
+      if (!readMode || moved || pinching || tappedUIControl) return;
       longPressTriggered = true;
       try { navigator.vibrate?.(25); } catch {}
       enterEditModeAt(startX, startY, `已長按進入編輯模式（完成後點上方可鎖回瀏覽）`);
@@ -298,9 +322,19 @@ export function attachUniverTouchController({
     if (!readMode || longPressTriggered) return;
 
     if (moved) {
+      tappedUIControl = null;
       // 只有手指剛停下不久才啟動慣性（避免按住停頓後放開仍滑動）
       const idleMs = performance.now() - lastTime;
       if (idleMs < 90) startInertia();
+      return;
+    }
+
+    // 輕點工具列按鈕 / 分頁 / 非畫布 UI：直接穿透執行點擊，且不跳出鍵盤
+    if (tappedUIControl) {
+      const target = tappedUIControl;
+      tappedUIControl = null;
+      forwardTapPointer(target, startX, startY);
+      setTimeout(applyKeyboardLock, 120);
       return;
     }
 
@@ -315,8 +349,18 @@ export function attachUniverTouchController({
       lastTapY = startY;
       if (!shownTapHint) {
         shownTapHint = true;
-        toast('單指滑動捲動 · 雙指縮放平移 · 長按或點兩下進入編輯');
+        toast('可點分頁／工具按鈕 · 單指滑動捲動 · 雙指縮放 · 長按編輯');
       }
+    }
+  });
+
+  // 桌面版滑鼠處於瀏覽模式時，同樣允許點擊工具列與分頁按鈕
+  shield.addEventListener('click', e => {
+    if (!readMode) return;
+    const under = elementUnderShield(e.clientX, e.clientY);
+    if (under && under.tagName !== 'CANVAS' && !isTextInputEl(under)) {
+      forwardTapPointer(under, e.clientX, e.clientY);
+      setTimeout(applyKeyboardLock, 120);
     }
   });
 
@@ -324,6 +368,7 @@ export function attachUniverTouchController({
     clearLongPress();
     stopInertia();
     pinching = false;
+    tappedUIControl = null;
   });
 
   // 編輯模式：雙指仍可隨時捏合縮放與雙指平移（不干擾單指選取與拖曳）
