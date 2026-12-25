@@ -32,6 +32,8 @@ const targets = [
   'public/service-worker.js',
   'public/index.html',
   'public/labels.html',
+  'public/sheets.html',
+  'public/docs.html',
   'public/js/config.js',
   'public/js/firebase.js',
   'public/js/utils.js',
@@ -42,7 +44,9 @@ const targets = [
   'public/js/labels/barcode-engine.js',
   'public/js/labels/btw-parser.js',
   'public/js/labels/tspl-webusb.js',
-  'public/js/labels/labels-app.js'
+  'public/js/labels/labels-app.js',
+  'public/js/sheets/sheets-app.js',
+  'public/js/docs/docs-app.js'
 ];
 const escapedOld = oldVer.replace(/\./g, '\\.');
 const re = new RegExp(escapedOld, 'g');

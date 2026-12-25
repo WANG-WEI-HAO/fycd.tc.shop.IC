@@ -91,6 +91,24 @@ if (!lblBadges.length || lblBadges.some(l => l !== ver)) {
   fail(`labels.html [data-app-version-label] mismatch: ${JSON.stringify(lblBadges)} vs ${ver}`);
 } else ok(`labels.html labels match v${ver}`);
 
+const sheetsHtml = fs.readFileSync(path.join(root, 'public/sheets.html'), 'utf8');
+if (!sheetsHtml.includes(`/js/sheets/sheets-app.js?v=${ver}`)) {
+  fail(`sheets.html ?v= query does not match ${ver}`);
+} else ok(`sheets.html cache-bust matches v${ver}`);
+const shBadges = [...sheetsHtml.matchAll(/data-app-version-label>v([^<]+)</g)].map(m => m[1]);
+if (!shBadges.length || shBadges.some(l => l !== ver)) {
+  fail(`sheets.html [data-app-version-label] mismatch: ${JSON.stringify(shBadges)} vs ${ver}`);
+} else ok(`sheets.html labels match v${ver}`);
+
+const docsHtml = fs.readFileSync(path.join(root, 'public/docs.html'), 'utf8');
+if (!docsHtml.includes(`/js/docs/docs-app.js?v=${ver}`)) {
+  fail(`docs.html ?v= query does not match ${ver}`);
+} else ok(`docs.html cache-bust matches v${ver}`);
+const docBadges = [...docsHtml.matchAll(/data-app-version-label>v([^<]+)</g)].map(m => m[1]);
+if (!docBadges.length || docBadges.some(l => l !== ver)) {
+  fail(`docs.html [data-app-version-label] mismatch: ${JSON.stringify(docBadges)} vs ${ver}`);
+} else ok(`docs.html labels match v${ver}`);
+
 // 4. Critical contract checks (prevent modularization regressions)
 if (!/ROLE_ACCESS[\s\S]*pos:\s*true[\s\S]*admin:\s*true[\s\S]*tabs:\s*\[/.test(cfg)) {
   fail('config.js ROLE_ACCESS missing { pos, admin, tabs } schema!');
@@ -111,6 +129,8 @@ if (!readme.includes(`version-v${ver}-`) || !readme.includes(`目前版本：\`v
 if (
   idx.includes('崇元福利社智慧核系統') ||
   labelsHtml.includes('崇元福利社智慧核系統') ||
+  sheetsHtml.includes('崇元福利社智慧核系統') ||
+  docsHtml.includes('崇元福利社智慧核系統') ||
   guide.includes('崇元福利社智慧核系統') ||
   readme.includes('崇元福利社智慧核系統')
 ) {

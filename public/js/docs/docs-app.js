@@ -1,11 +1,11 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.7';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.7';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.7';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.7';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.7';
-import { attachUniverTouchController } from '../office-touch.js?v=1.24.7';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.12';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.12';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.12';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.12';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.12';
+import { attachUniverTouchController } from '../office-touch.js?v=1.24.12';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
