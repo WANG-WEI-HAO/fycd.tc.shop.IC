@@ -450,7 +450,7 @@
           <li><strong>方式一（管理員預先指派 · 推薦）</strong>：管理員先在 <strong>進銷存管理 → 人員與機台 → 預先指派人員</strong> 輸入新進人員的 <strong>Google 信箱</strong>、稱呼、系統角色與預設機台；該人員<strong>第一次按「使用 Google 帳號登入」時就會自動認領並直接進入系統</strong>，完全不需停在待審核畫面。</li>
           <li><strong>方式二（登入後再審核）</strong>：若未事先指派，新人員第一次以 Google 登入會停在 <strong>「等待管理員核准」</strong> 畫面（無法讀取任何商品與帳務資料）；待管理員於後台按下 <strong>「核准啟用」</strong> 後，對方的畫面會<strong>自動解鎖進入系統</strong>。</li>
         </ol>
-        <div class="tip">系統內建兩組免審核超級管理員：<span class="code">wayne0909133601@gmail.com</span> 與 <span class="code">fycd.tc.shop@gmail.com</span>。</div>
+        <div class="tip">系統內建免審核超級管理員：<span class="code">wayne0909133601@gmail.com</span>（單一驗證信箱；<span class="code">fycd.tc.shop@gmail.com</span> 為一般核准之財務／會計帳號）。</div>
       </article>
 
       <!-- 2. POS 收銀前台 -->
@@ -680,13 +680,14 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕（可複選收銀）</td><td class="no">✕（可複選收銀）</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+              <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓（≤ 50 項）</td><td class="no">✕（可複選收銀）</td><td class="no">✕（可複選收銀）</td><td class="ok">✓（≤ 50 項）</td><td class="ok">✓（原價 ≤ 20 項）</td></tr>
               <tr><td>單品改價折扣 / 整單折讓 / 記帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="ok">✓（隱藏進價毛利）</td><td class="no">✕（鎖定原價現轉）</td></tr>
               <tr><td>總覽毛利報表 / 日結關帳</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
               <tr><td>庫存 / 勾選印貨架卡</td><td class="ok">增改刪＋印貨架卡</td><td class="ok">唯讀查閱／印貨架卡</td><td class="ok">增改（不可刪）＋印貨架卡</td><td class="no">由 /labels 選商品印</td><td class="no">由 /labels 選商品印</td></tr>
-              <tr><td>進貨登錄 / 廠商應付核銷</td><td class="ok">全部（含作廢）</td><td class="ok">唯讀查帳＋應付核銷</td><td class="ok">進貨與供應商增改</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>進貨登錄 / 廠商應付核銷</td><td class="ok">全部（含作廢）</td><td class="ok">唯讀查帳＋應付核銷</td><td class="ok">進貨與供應商增改</td><td class="no">✕（需複選倉管）</td><td class="no">✕（需複選倉管）</td></tr>
               <tr><td>銷售紀錄 / 記帳應收核銷 / 退貨</td><td class="ok">全部（含退貨沖銷）</td><td class="ok">查帳匯出＋應收核銷</td><td class="no">✕</td><td class="no">僅結帳（可微調開退貨）</td><td class="no">僅原價結帳</td></tr>
               <tr><td>盤點調整 / 盤損流水帳</td><td class="ok">✓</td><td class="ok">唯讀查閱盤損</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
+              <tr><td>試算表（<span class="code">/sheets</span>）與文件（<span class="code">/docs</span>）</td><td class="ok">完整檢視／編輯／匯出</td><td class="ok">唯讀（不可編輯／下載）</td><td class="ok">完整檢視／編輯／匯出</td><td class="no">✕（遮罩阻擋）</td><td class="no">✕（遮罩阻擋）</td></tr>
               <tr><td>條碼與貨架卡工作台（<span class="code">/labels</span>）</td><td class="ok">選商品印卡＋設計雲端範本＋刪除</td><td class="ok">選商品印卡＋套印</td><td class="ok">選商品印卡＋設計雲端範本</td><td class="ok">選商品印卡＋套印／重印</td><td class="ok">選商品印卡／套印（防誤改範本）</td></tr>
               <tr><td>帳號審核 / 預先指派 / 機台切換</td><td class="ok">✓（可自由切換機台）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td><td class="no">✕（固定指派機台徽章）</td></tr>
             </tbody>
@@ -803,6 +804,12 @@
           <li><strong>直達網址路由與柔和載入過渡動畫</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>；跨頁切換時頂部顯示青綠光暈載入進度條，分頁／頁籤與對話框皆具備極速柔和過渡動畫（自動相容系統 <span class="code">prefers-reduced-motion</span> 減低動態偏好，列印時自動關閉零干擾）。</li>
           <li><strong>記憶體分配快取表（Memory Lookup &amp; Allocation Tables）與高效能設計</strong>：全站內建 <span class="code">O(1)</span> <span class="code">Map</span> / <span class="code">WeakMap</span> 索引表——包含 POS 條碼索引、跨頁共用商品主檔暖快取（<span class="code">/labels</span> 開啟即零網路等待載入商品）、商品欄位鍵名與規格拆解快取表、儲存格 <span class="code">{{欄位}}</span> 預編譯語法樹（AST）與字寬量測快取、FNV-1a 實體 A4 分頁分配快取表（<span class="code">PACK_MEMO_CACHE</span>）、多格副卡與雙軸尺規 DOM 簽章重用、非同步防抖草稿寫入（<span class="code">requestIdleCallback</span>）以及分幀漸進式 <span class="code">DocumentFragment</span> 整頁預覽，數百筆商品全選、排滿整頁與換頁皆維持毫秒級回應。</li>
           <li><strong>列印手冊與明細</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>（80mm 窄版列印）。</li>
+          <li><strong>雲端後端與費用控管（Blaze 方案）</strong>：
+            <ul>
+              <li><strong>後端函式（<span class="code">asia-east1</span>）</strong>：提供 <span class="code">posCheckout</span>（50／20 項結帳）、<span class="code">posVoidSale</span>（整單沖銷）、<span class="code">posPartialReturn</span>（部分退貨）與 <span class="code">cleanupStalePresence</span>（每日台北時間 <span class="code">03:30</span> 清理超過 24 小時未活動的協作 <span class="code">presence</span> 紀錄）。</li>
+              <li><strong>映像檔自動清理與預算警示</strong>：Artifact Registry 清理原則（<span class="code">functions/cleanup-policy.json</span>）保留最新 <strong>2 個版本</strong>並於 <strong>7 天後</strong>自動刪除舊映像檔；GCP 已設定每月 <strong>NT$ 100</strong> 預算警示（50%／90%／100% 通知）。</li>
+            </ul>
+          </li>
         </ul>
       </article>
 
