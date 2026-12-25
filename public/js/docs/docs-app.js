@@ -1,15 +1,15 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.2';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.2';
-import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.2';
-import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.2';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.2';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.2';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.2';
-import { createCollabController } from '../collab-engine.js?v=1.33.2';
-import { initPWA } from '../pwa.js?v=1.33.2';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.3';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.3';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.3';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.3';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.3';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.3';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.3';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.3';
+import { createCollabController } from '../collab-engine.js?v=1.33.3';
+import { initPWA } from '../pwa.js?v=1.33.3';
 
 initPWA();
 
@@ -840,14 +840,62 @@ async function renderCloudDocsList() {
   });
 })();
 
+function updateDocAuthGate(mode, email = '') {
+  const app = $('doc-app');
+  const gate = $('doc-auth-gate');
+  const icon = $('doc-auth-icon');
+  const title = $('doc-auth-title');
+  const desc = $('doc-auth-desc');
+  const loginBtn = $('doc-auth-login-btn');
+  const switchBtn = $('doc-auth-switch-btn');
+  if (!gate || !app) return;
+  if (mode === 'open') {
+    gate.classList.add('hidden');
+    app.classList.remove('is-locked');
+    return;
+  }
+  gate.classList.remove('hidden');
+  app.classList.add('is-locked');
+  if (mode === 'pending') {
+    if (icon) icon.textContent = '⏳';
+    if (title) title.textContent = '帳號待管理員審核開通';
+    if (desc) desc.textContent = `${email ? `${email} ` : ''}尚未開通權限，核准後即可檢視與編輯文件。`;
+    if (loginBtn) loginBtn.style.display = 'none';
+    if (switchBtn) switchBtn.style.display = '';
+  } else {
+    if (icon) icon.textContent = '🔒';
+    if (title) title.textContent = '請先登入崇元福利社智慧核';
+    if (desc) desc.textContent = '未登入無法檢視或編輯文件內容。請使用 Google 帳號登入。';
+    if (loginBtn) loginBtn.style.display = '';
+    if (switchBtn) switchBtn.style.display = 'none';
+  }
+}
+
+$('doc-auth-login-btn')?.addEventListener('click', async () => {
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (err) {
+    toast('登入失敗：' + (err?.message || err));
+  }
+});
+$('doc-auth-switch-btn')?.addEventListener('click', async () => {
+  try {
+    await auth.signOut();
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (err) {
+    toast('切換帳號失敗：' + (err?.message || err));
+  }
+});
+
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const lbl = $('doc-user-label');
   if (!user) {
     currentUserApproved = false;
     currentUserIsAdmin = false;
-    if (lbl) lbl.textContent = '訪客模式（登入後跨電腦即時共編）';
-    setDocSyncBadge('⚠ 本機多分頁即時鼠標模式（登入後跨電腦雲端共編）', 'warn');
+    updateDocAuthGate('guest');
+    if (lbl) lbl.textContent = '未登入';
+    setDocSyncBadge('⚠ 尚未登入（登入後跨電腦雲端共編）', 'warn');
     collab?.setAuthContext({ user: null, profile: null, isApproved: false, canEditDoc: false });
     return;
   }
@@ -869,12 +917,14 @@ onAuthStateChanged(auth, async user => {
   currentUserApproved = approved;
   currentUserIsAdmin = Boolean(computeEffectiveAccess(profile).isAdmin);
   if (!approved) {
+    updateDocAuthGate('pending', user.email || '');
     if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
     setDocSyncBadge('⚠ 帳號待管理員核准', 'warn');
     collab?.setAuthContext({ user, profile, isApproved: false, canEditDoc: false });
     return;
   }
 
+  updateDocAuthGate('open');
   const nameText = profile.displayName || user.displayName || user.email?.split('@')[0] || '同仁';
   if (lbl) lbl.textContent = `${nameText}（雲端共編中）`;
   setDocSyncBadge('🔗 雲端即時共同編輯中', 'ok');

@@ -10,7 +10,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from './firebase.js?v=1.33.2';
+} from './firebase.js?v=1.33.3';
 
 const PEER_COLORS = [
   '#2563eb', // 藍

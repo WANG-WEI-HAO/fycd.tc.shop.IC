@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.33.2';
+} from './config.js?v=1.33.3';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.33.2';
+} from './receipt.js?v=1.33.3';
 import {
   app,
   auth,
@@ -51,7 +51,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.33.2';
+} from './firebase.js?v=1.33.3';
 import {
   $,
   fmtTime,
@@ -74,9 +74,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.33.2';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.2';
+} from './utils.js?v=1.33.3';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.3';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.3';
 
 let initialRoutePending = parseRoute();
 

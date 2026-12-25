@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.2';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.2';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.2';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.2';
-import { createCollabController } from '../collab-engine.js?v=1.33.2';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.33.2';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.3';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.3';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.3';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.3';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.3';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.3';
+import { createCollabController } from '../collab-engine.js?v=1.33.3';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.33.3';
 
 initPWA();
 
@@ -1576,6 +1576,53 @@ collab = createCollabController({
   onRemoteSnapshot: applyRemoteWorkbookSnapshot
 });
 
+function updateShAuthGate(mode, email = '') {
+  const app = $('sh-app');
+  const gate = $('sh-auth-gate');
+  const icon = $('sh-auth-icon');
+  const title = $('sh-auth-title');
+  const desc = $('sh-auth-desc');
+  const loginBtn = $('sh-auth-login-btn');
+  const switchBtn = $('sh-auth-switch-btn');
+  if (!gate || !app) return;
+  if (mode === 'open') {
+    gate.classList.add('hidden');
+    app.classList.remove('is-locked');
+    return;
+  }
+  gate.classList.remove('hidden');
+  app.classList.add('is-locked');
+  if (mode === 'pending') {
+    if (icon) icon.textContent = '⏳';
+    if (title) title.textContent = '帳號待管理員審核開通';
+    if (desc) desc.textContent = `${email ? `${email} ` : ''}尚未開通權限，核准後即可檢視與編輯試算表。`;
+    if (loginBtn) loginBtn.style.display = 'none';
+    if (switchBtn) switchBtn.style.display = '';
+  } else {
+    if (icon) icon.textContent = '🔒';
+    if (title) title.textContent = '請先登入崇元福利社智慧核';
+    if (desc) desc.textContent = '未登入無法檢視或編輯試算表內容。請使用 Google 帳號登入。';
+    if (loginBtn) loginBtn.style.display = '';
+    if (switchBtn) switchBtn.style.display = 'none';
+  }
+}
+
+$('sh-auth-login-btn')?.addEventListener('click', async () => {
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (err) {
+    toast('登入失敗：' + (err?.message || err));
+  }
+});
+$('sh-auth-switch-btn')?.addEventListener('click', async () => {
+  try {
+    await auth.signOut();
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (err) {
+    toast('切換帳號失敗：' + (err?.message || err));
+  }
+});
+
 let unsubProductsSnap = null;
 onAuthStateChanged(auth, async user => {
   currentUser = user;
@@ -1590,7 +1637,8 @@ onAuthStateChanged(auth, async user => {
     currentUserApproved = false;
     currentUserIsAdmin = false;
     syncCollabAuthContext();
-    if (lbl) lbl.textContent = '訪客模式（登入後與進銷存雙向雲端同步）';
+    updateShAuthGate('guest');
+    if (lbl) lbl.textContent = '未登入';
     setSyncBadge('⚠ 尚未登入（登入後自動與進銷存商品主檔雙向同步）', 'warn');
     return;
   }
@@ -1617,11 +1665,13 @@ onAuthStateChanged(auth, async user => {
   if (!approved) {
     canSyncErpProducts = false;
     syncCollabAuthContext();
+    updateShAuthGate('pending', user.email || '');
     if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
     setSyncBadge('⚠ 帳號待管理員審核開通', 'warn');
     return;
   }
 
+  updateShAuthGate('open');
   canSyncErpProducts = Boolean(acc.canManageStock);
   if (lbl) lbl.textContent = `${profile.displayName || user.displayName || user.email || '已登入'}${canSyncErpProducts ? '（雙向同步）' : '（檢視）'}`;
   syncCollabAuthContext();
