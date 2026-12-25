@@ -6,7 +6,7 @@
   <title>文件工作區（Univer Docs）｜崇元福利社智慧核</title>
   <link rel="icon" type="image/png" href="/icons/icon-192.png?v=3" />
   <!-- 本機自託管 Univer Docs Open-Source Full Suite v1.7.0（零外部 CDN 依賴，僅開 /docs 時按需載入） -->
-  <link rel="stylesheet" href="/vendor/univer/univer-docs-full.css?v=1.33.4" />
+  <link rel="stylesheet" href="/vendor/univer/univer-docs-full.css?v=1.33.5" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; height: 100%; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: #f1f5f9; }
@@ -77,7 +77,7 @@
     <header class="doc-header">
       <div class="doc-brand">
         <span>📘 崇元福利社智慧核 · 文件工作區</span>
-        <span class="doc-ver" data-app-version-label>v1.33.4</span>
+        <span class="doc-ver" data-app-version-label>v1.33.5</span>
       </div>
       <nav class="doc-nav">
         <span id="doc-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
@@ -98,6 +98,7 @@
         <div class="doc-dd">
           <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-import-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📥 匯入 ▾</button>
           <div class="doc-dd-menu" id="doc-dd-import-menu" role="menu">
+            <button type="button" class="doc-dd-item is-accent" id="doc-import-smartcore" role="menuitem">☁ 從智慧核開啟／匯入</button>
             <button type="button" class="doc-dd-item" id="doc-import-file" role="menuitem">📂 匯入檔案（.docx / .txt / .json）</button>
             <div class="doc-dd-sep"></div>
             <button type="button" class="doc-dd-item" id="doc-load-local" role="menuitem">📂 載入本機暫存</button>
@@ -107,7 +108,8 @@
         <div class="doc-dd">
           <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-export-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#1d4ed8;color:#1e40af;font-weight:700;">📤 匯出 ▾</button>
           <div class="doc-dd-menu" id="doc-dd-export-menu" role="menu">
-            <button type="button" class="doc-dd-item is-accent" id="doc-export-docx" role="menuitem">⬇ 匯出文件（.docx）</button>
+            <button type="button" class="doc-dd-item is-accent" id="doc-export-smartcore" role="menuitem">💾 存至智慧核（雲端共用）</button>
+            <button type="button" class="doc-dd-item" id="doc-export-docx" role="menuitem">⬇ 匯出文件（.docx）</button>
             <button type="button" class="doc-dd-item" id="doc-export-json" role="menuitem">⬇ 匯出 JSON（.json）</button>
             <button type="button" class="doc-dd-item is-cloud" id="doc-upload-gdocs" role="menuitem">☁ 上傳至 Google Docs</button>
             <div class="doc-dd-sep"></div>
@@ -233,6 +235,6 @@
 
   <div id="doc-toast" class="doc-toast"></div>
 
-  <script type="module" src="/js/docs/docs-app.js?v=1.33.4"></script>
+  <script type="module" src="/js/docs/docs-app.js?v=1.33.5"></script>
 </body>
 </html>
