@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.4';
+} from '../config.js?v=1.28.5';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.4';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.4';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.4';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.4';
-import { parseBtwFile } from './btw-parser.js?v=1.28.4';
-import { parseDocxFile } from './docx-parser.js?v=1.28.4';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.4';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.4';
+} from '../firebase.js?v=1.28.5';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.5';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.5';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.5';
+import { parseBtwFile } from './btw-parser.js?v=1.28.5';
+import { parseDocxFile } from './docx-parser.js?v=1.28.5';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.5';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.5';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.4';
+} from './tspl-webusb.js?v=1.28.5';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -72,6 +72,44 @@ const FIELD_ALIASES = {
   print: ['print', 'count', 'copies', '列印張數', '張數'],
   count: ['count', 'print', 'copies', '數量']
 };
+
+const FIELD_DISPLAY_ZH = {
+  porduct_name: '品名',
+  product_name: '品名',
+  name: '品名',
+  barcode: '條碼',
+  code: '條碼',
+  price: '售價',
+  valid_date: '效期',
+  validdate: '效期',
+  exp_date: '效期',
+  expiry_date: '效期',
+  veget: '素別',
+  vegetarian_type: '素別',
+  unit: '單位',
+  weight: '重量',
+  spec: '重量',
+  company: '公司',
+  supplier: '供應商',
+  category: '分類',
+  note: '備註',
+  extra_line: '備註',
+  print: '印張數',
+  copies: '印張數',
+  count: '數量',
+  qty: '數量',
+  cost: '成本',
+  stock: '庫存',
+  lowstock: '低庫存警戒',
+  active: '啟用狀態'
+};
+
+function formatFieldLabel(col, withKey = false) {
+  const raw = String(col || '');
+  const zh = FIELD_DISPLAY_ZH[raw.toLowerCase()];
+  if (!zh || zh === raw) return raw;
+  return withKey ? `${zh}（${raw}）` : zh;
+}
 
 // 預編譯全小寫別名查找表（O(1) 取得候選鍵陣列，避免每次查詢重複 toLowerCase）
 const ALIAS_LOOKUP_TABLE = new Map(
@@ -1613,10 +1651,11 @@ function renderLeftTrees(sampleRecordOpt) {
     lastFieldsTreeSig = fieldsSig;
     fTree.innerHTML = dbColumns.map((col, idx) => {
       const sample = sampleValues[idx];
-      return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布或點選 + 建立欄位物件">
-        <span>📄 <strong>${col}</strong></span>
+      const zhLabel = formatFieldLabel(col);
+      return `<li class="bt-tree-item" draggable="true" data-drag-field="${col}" title="拖曳至畫布或點選 + 建立欄位（對應：{{${col}}}）">
+        <span>📄 <strong>${zhLabel}</strong>${zhLabel !== col ? ` <span style="font-size:10px;color:#94a3b8;font-weight:400;">${col}</span>` : ''}</span>
         <span style="display:inline-flex;align-items:center;gap:4px;">
-          <span style="color:#64748b;font-size:11px;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
+          <span style="color:#64748b;font-size:11px;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sample || '—'}</span>
           <button type="button" class="bt-btn bt-btn-outline" data-tap-add-field="${col}" style="height:20px;padding:0 5px;font-size:11px;" title="新增此欄位至畫布">＋</button>
         </span>
       </li>`;
@@ -2374,8 +2413,8 @@ function renderSubStringsEditor(obj, containerEl) {
     obj.subStrings = [{ id: 'ss_' + Date.now(), type: 'embedded', value: '文字', prefix: '', suffix: '' }];
   }
   containerEl.innerHTML = obj.subStrings.map((ss, idx) => {
-    const fieldOpts = dbColumns.map(c => `<option value="${c}" ${ss.field === c ? 'selected' : ''}>${c}</option>`).join('');
-    const extraField = ss.field && !dbColumns.includes(ss.field) ? `<option value="${ss.field}" selected>${ss.field}</option>` : '';
+    const fieldOpts = dbColumns.map(c => `<option value="${c}" ${ss.field === c ? 'selected' : ''}>${formatFieldLabel(c, true)}</option>`).join('');
+    const extraField = ss.field && !dbColumns.includes(ss.field) ? `<option value="${ss.field}" selected>${formatFieldLabel(ss.field, true)}</option>` : '';
     let detailHtml = '';
     if (ss.type === 'embedded') {
       detailHtml = `<input type="text" data-ss-val="${idx}" class="bt-input-sm" style="width:100%;" value="${(ss.value || '').replace(/"/g, '&quot;')}" placeholder="輸入固定常數文字（如：元、全素）" />`;
@@ -2601,7 +2640,7 @@ function renderDbPreviewTable() {
   const tbl = $('db-preview-table');
   if (!tbl) return;
   const cols = dbColumns.slice(0, 9);
-  const head = `<thead><tr><th>#</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>`;
+  const head = `<thead><tr><th>#</th>${cols.map(c => `<th title="${c}">${formatFieldLabel(c)}</th>`).join('')}</tr></thead>`;
   const body = `<tbody>${dbRecords.slice(0, 40).map((r, i) => `<tr><td>${i + 1}</td>${cols.map(c => `<td>${normalizeCellValue(lookupRecordField(r, c) ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>`;
   tbl.innerHTML = head + body;
 }
@@ -2895,7 +2934,7 @@ function openPrintDialog() {
   syncWifiHttpButtonUI();
 
   const cfSel = $('pr-copies-field');
-  cfSel.innerHTML = dbColumns.map(c => `<option value="${c}">${c}</option>`).join('');
+  cfSel.innerHTML = dbColumns.map(c => `<option value="${c}">${formatFieldLabel(c, true)}</option>`).join('');
   const preferredCol = dbColumns.find(c => /^(print|count|copies)$/i.test(c)) || dbColumns[0];
   cfSel.value = preferredCol;
 
@@ -7481,7 +7520,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.4 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.28.5 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8028,7 +8067,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.4 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.28.5 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
