@@ -1372,9 +1372,12 @@ input, select, textarea { font-family: inherit; user-select: text; }
   }
   .bt-print-page-row {
     position: relative;
+    box-sizing: border-box;
     overflow: hidden;
     page-break-after: always;
     break-after: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
     background: #fff;
   }
   .bt-print-page-row:last-child {

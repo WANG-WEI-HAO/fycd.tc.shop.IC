@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.28.3</span>
+        <span class="ver-pill">v1.28.4</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -787,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.3</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.4</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +805,15 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.28.4</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>修復 <span class="code">/labels</span> 貨架標籤紙張位置跑掉、自動排版擠到第二頁與欄位資料未正確串接問題</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>統一畫布與列印置中座標（<span class="code">computeSheetMargins</span>）</strong>：設計畫布、多格預覽底圖與實際瀏覽器列印共用同一組水平／垂直置中邊距，徹底修正螢幕位置與印出位置偏移的問題。</li>
+            <li><strong>防止自動排版與列印擠到第二頁</strong>：自動排版安全邊距由 <span class="code">3mm</span> 調整為 <span class="code">5mm</span> 並移除超邊界容錯，貨架大卡（A4 橫）調整為 <span class="code">40.0mm</span>（上下各留 <span class="code">5mm</span>），且大紙張列印容器內縮 <span class="code">0.6mm</span> 並加上 <span class="code">break-inside: avoid</span>，避免瀏覽器小數進位產生空白第二頁。</li>
+            <li><strong>修復貨架標籤欄位資料串接</strong>：補齊 <span class="code">FIELD_ALIASES</span>（<span class="code">company / supplier / weight / spec / note / extra_line</span>），並修復載入系統商品主檔時未帶入 <span class="code">company</span> 廠商名稱的問題。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.28.3</span><span class="changelog-date">2026-12-25</span></div>

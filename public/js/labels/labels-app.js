@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.3';
+} from '../config.js?v=1.28.4';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.3';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.3';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.3';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.3';
-import { parseBtwFile } from './btw-parser.js?v=1.28.3';
-import { parseDocxFile } from './docx-parser.js?v=1.28.3';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.3';
+} from '../firebase.js?v=1.28.4';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.4';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.4';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.4';
+import { parseBtwFile } from './btw-parser.js?v=1.28.4';
+import { parseDocxFile } from './docx-parser.js?v=1.28.4';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.4';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.3';
+} from './tspl-webusb.js?v=1.28.4';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -63,6 +63,12 @@ const FIELD_ALIASES = {
   veget: ['veget', 'vegetarian_type', '素別'],
   vegetarian_type: ['vegetarian_type', 'veget', '素別'],
   unit: ['unit', '單位', '規格'],
+  company: ['company', 'supplier', '公司', '廠商', '供應商'],
+  supplier: ['supplier', 'company', '供應商', '廠商', '公司'],
+  weight: ['weight', 'spec', '重量', '規格'],
+  spec: ['spec', 'weight', '規格', '重量'],
+  note: ['note', 'extra_line', '備註', '第3行'],
+  extra_line: ['extra_line', 'note', '備註', '第3行'],
   print: ['print', 'count', 'copies', '列印張數', '張數'],
   count: ['count', 'print', 'copies', '數量']
 };
@@ -71,6 +77,20 @@ const FIELD_ALIASES = {
 const ALIAS_LOOKUP_TABLE = new Map(
   Object.entries(FIELD_ALIASES).map(([k, arr]) => [k.toLowerCase(), arr.map(a => a.toLowerCase())])
 );
+
+// 畫布預覽與實際列印共用同一套置中邊距計算，避免螢幕位置與印出位置跑掉
+function computeSheetMargins(p, cols, pageRows, labelW, labelH, gapH, gapV, forceCenter = null) {
+  const pageW = Number(p?.pageWidth) || 99;
+  const pageH = Number(p?.pageHeight) || 15;
+  const rawML = Number(p?.marginLeft) || 0;
+  const rawMT = Number(p?.marginTop) || 0;
+  const alignCenter = forceCenter !== null ? Boolean(forceCenter) : Boolean(p?.alignSheetCenter);
+  const totalGridW = cols * labelW + Math.max(0, cols - 1) * gapH;
+  const totalGridH = pageRows * labelH + Math.max(0, pageRows - 1) * gapV;
+  const effML = alignCenter ? Math.max(0, (pageW - totalGridW) / 2) : rawML;
+  const effMT = alignCenter ? Math.max(0, (pageH - totalGridH) / 2) : rawMT;
+  return { effML, effMT, totalGridW, totalGridH };
+}
 
 function createBlankTemplate() {
   const tpl = createStarterTemplate();
@@ -1467,12 +1487,13 @@ function renderCanvas() {
   backing.style.width = `${pageW * ppm}px`;
   backing.style.height = `${pageH * ppm}px`;
 
+  const { effML, effMT } = computeSheetMargins(p, cols, pageRows, labelW, labelH, gapH, gapV);
   // 同頁多格即時遞補預覽（採簽章差異比對 + DocumentFragment 批次掛載：點擊選取或開啟屬性時 0ms 跳過重建，切換頁面時第 1..N 格整頁同步換新）
   const expectedGhosts = Math.max(0, pageRows * cols - 1);
   const sheetRecordsDigest = expectedGhosts > 0
     ? previewSheet.slice(1, pageRows * cols).map(c => (c && c.record) ? Object.values(c.record).join('\x1f') : '~').join('\x1e')
     : '';
-  const ghostSig = `${pageRows}x${cols}|${ppm.toFixed(4)}|${marginL}|${marginT}|${labelW}|${labelH}|${gapH}|${gapV}|${radiusPx.toFixed(2)}|${curSheetIdx}|${startCell}|${previewPack.cacheId}|${previewPack.rows.length}|${Number(template.dpi) || 300}|${JSON.stringify(objs)}|${sheetRecordsDigest}`;
+  const ghostSig = `${pageRows}x${cols}|${ppm.toFixed(4)}|${effML.toFixed(2)}|${effMT.toFixed(2)}|${labelW}|${labelH}|${gapH}|${gapV}|${radiusPx.toFixed(2)}|${curSheetIdx}|${startCell}|${previewPack.cacheId}|${previewPack.rows.length}|${Number(template.dpi) || 300}|${JSON.stringify(objs)}|${sheetRecordsDigest}`;
 
   if (ghostSig !== lastGhostRenderSig || backing.querySelectorAll('.bt-ghost-label').length !== expectedGhosts) {
     lastGhostRenderSig = ghostSig;
@@ -1487,8 +1508,8 @@ function renderCanvas() {
           const slotCell = previewSheet[slotIdx] || null;
           const ghost = document.createElement('div');
           ghost.className = 'bt-ghost-label';
-          ghost.style.left = `${(marginL + c * (labelW + gapH)) * ppm}px`;
-          ghost.style.top = `${(marginT + r * (labelH + gapV)) * ppm}px`;
+          ghost.style.left = `${(effML + c * (labelW + gapH)) * ppm}px`;
+          ghost.style.top = `${(effMT + r * (labelH + gapV)) * ppm}px`;
           ghost.style.width = `${labelW * ppm}px`;
           ghost.style.height = `${labelH * ppm}px`;
           ghost.style.borderRadius = `${radiusPx}px`;
@@ -1517,8 +1538,8 @@ function renderCanvas() {
   }
 
   const stage = $('bt-label-stage');
-  stage.style.left = `${marginL * ppm}px`;
-  stage.style.top = `${marginT * ppm}px`;
+  stage.style.left = `${effML * ppm}px`;
+  stage.style.top = `${effMT * ppm}px`;
   stage.style.width = `${labelW * ppm}px`;
   stage.style.height = `${labelH * ppm}px`;
   stage.style.borderRadius = `${radiusPx}px`;
@@ -3139,8 +3160,13 @@ async function executeBrowserPrint() {
   const offY = Number(p.offsetY) || 0;
   const alignCenter = $('pr-align-center') ? $('pr-align-center').checked : Boolean(p.alignSheetCenter);
   const cutLineStyle = $('pr-cut-line')?.value || p.cutLineStyle || 'none';
-  const totalGridW = cols * labelW + Math.max(0, cols - 1) * gapH;
-  const effectiveMarginL = alignCenter ? Math.max(0, (pageW - totalGridW) / 2) : marginL;
+  const { effML: effectiveMarginL, effMT: effectiveMarginT } = computeSheetMargins(
+    p, cols, pageRows, labelW, labelH, gapH, gapV, alignCenter
+  );
+  // 大紙張（A4/A5/B5）內縮 0.6mm 防止瀏覽器 mm→px 小數進位導致單頁內容被擠出空白第二頁
+  const isLargeSheet = pageW >= 130 || pageH >= 130;
+  const safePageW = isLargeSheet ? Math.max(10, pageW - 0.6) : pageW;
+  const safePageH = isLargeSheet ? Math.max(10, pageH - 0.6) : pageH;
 
   $('bt-dynamic-page-style').textContent = `@page { size: ${buildCssPageSizeRule(pageW, pageH)}; margin: 0; }`;
 
@@ -3151,15 +3177,17 @@ async function executeBrowserPrint() {
   pack.rows.forEach(sheetCells => {
     const rowDiv = document.createElement('div');
     rowDiv.className = 'bt-print-page-row';
-    rowDiv.style.width = `${pageW}mm`;
-    rowDiv.style.height = `${pageH}mm`;
+    rowDiv.style.width = `${safePageW.toFixed(2)}mm`;
+    rowDiv.style.height = `${safePageH.toFixed(2)}mm`;
+    rowDiv.style.maxWidth = `${safePageW.toFixed(2)}mm`;
+    rowDiv.style.maxHeight = `${safePageH.toFixed(2)}mm`;
 
     sheetCells.forEach((cell, slotIdx) => {
       if (!cell) return;
       const rIdx = Math.floor(slotIdx / cols);
       const cIdx = slotIdx % cols;
       const baseLeftMm = effectiveMarginL + cIdx * (labelW + gapH) + offX;
-      const baseTopMm = marginT + rIdx * (labelH + gapV) + offY;
+      const baseTopMm = effectiveMarginT + rIdx * (labelH + gapV) + offY;
 
       if (cutLineStyle === 'dashed' || cutLineStyle === 'solid') {
         const cutBox = document.createElement('div');
@@ -4730,11 +4758,11 @@ function applyShelfPreset(key, opts = {}) {
   } else if (key === 'shelf_large' || key === 'shelf_114_tall') {
     template = {
       name: '貨架大卡（130.7×40.75mm · A4橫10張）', categoryMap: '', ...basePrinter,
-      page: { mediaType: 'continuous', pageWidth: 297, heightMm: 210, pageHeight: 210, orientation: 'landscape', rows: 5, cols: 2, labelWidth: 130.7, labelHeight: 40.75, gapHorz: 0, gapVert: 0, marginLeft: 17.8, marginRight: 17.8, marginTop: 3.12, marginBottom: 3.13, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: true, alignSheetCenter: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
+      page: { mediaType: 'continuous', pageWidth: 297, heightMm: 210, pageHeight: 210, orientation: 'landscape', rows: 5, cols: 2, labelWidth: 130.7, labelHeight: 40.0, gapHorz: 0, gapVert: 0, marginLeft: 17.8, marginRight: 17.8, marginTop: 5.0, marginBottom: 5.0, offsetX: 0, offsetY: 0, promptStartCell: true, duplicatePerRecord: true, alignSheetCenter: true, shape: 'rect', cornerRadius: 0, guidesX: [], guidesY: [] },
       objects: [
         {
-          id: `tbl_large_${ts}`, type: 'table', name: '貨架大卡表 (130.7×40.75mm)', x: 0, y: 0, w: 130.7, h: 40.75,
-          rows: 1, cols: 2, colWidthsMm: [64.8, 65.9], rowHeightsMm: [40.75],
+          id: `tbl_large_${ts}`, type: 'table', name: '貨架大卡表 (130.7×40mm)', x: 0, y: 0, w: 130.7, h: 40.0,
+          rows: 1, cols: 2, colWidthsMm: [64.8, 65.9], rowHeightsMm: [40.0],
           strokeMm: 0.353, strokeStyle: 'solid', strokeColor: '#000000', headerRow: false, fontPt: 20,
           cells: [[
             {
@@ -5294,7 +5322,7 @@ function autoPackCanvasToFillSheet(opts = {}) {
       }
     } else if (tName.startsWith('貨架大卡')) {
       const wantP = pageH > pageW;
-      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 40.75) < 1) {
+      if (wantP && Math.abs(cardW - 130.7) < 1 && Math.abs(cardH - 40.0) < 1.2) {
         applyShelfPreset('shelf_large_p', { silent: true, skipUndo: true });
         if (!silent) toast('ok', '🔄 已切換為 A4 直印並自動排滿 14 張貨架大卡（7排×2欄）！');
         return;
@@ -5309,14 +5337,15 @@ function autoPackCanvasToFillSheet(opts = {}) {
 
   const hasTableOrRect = (template.objects || []).some(o => o.type === 'table' || o.type === 'rect');
   const gap = (!wasSingleSlot && p.gapHorz !== undefined) ? (Number(p.gapHorz) || 0) : (hasTableOrRect ? 0 : 2);
-  const minMargin = 3.0;
+  // 預留 5mm 安全邊距，避免一般雷射／噴墨印表機非滿版列印時將最後一排擠到第二頁
+  const minMargin = 5.0;
   const usableW = pageW - minMargin * 2;
   const usableH = pageH - minMargin * 2;
 
-  if (cardW > usableW) cardW = r2(pageW - 10);
-  if (cardH > usableH) cardH = r2(pageH - 10);
+  if (cardW > usableW) cardW = r2(usableW);
+  if (cardH > usableH) cardH = r2(usableH);
 
-  let cols = Math.max(1, Math.floor((usableW + gap + 0.35) / (cardW + gap)));
+  let cols = Math.max(1, Math.floor((usableW + gap + 0.01) / (cardW + gap)));
   // 防浪費寬度：若單欄但卡片寬度 <= 紙寬 68%（如 130mm 卡片轉到 210mm A4 直印），自動縮為雙欄並排 (100mm×2)
   if (cols === 1 && cardW >= 55 && cardW <= pageW * 0.68) {
     cardW = r2((pageW - 10 - gap) / 2);
@@ -5331,7 +5360,7 @@ function autoPackCanvasToFillSheet(opts = {}) {
     }
   }
 
-  let rows = Math.max(1, Math.floor((usableH + gap + 0.35) / (cardH + gap)));
+  let rows = Math.max(1, Math.floor((usableH + gap + 0.01) / (cardH + gap)));
   if (rows === 1 && cardH >= 20 && cardH <= pageH * 0.68) {
     cardH = r2((pageH - 10 - gap) / 2);
     rows = 2;
@@ -6079,7 +6108,7 @@ function loadSystemProductsAsRecords(opts = {}) {
     const f = extractProductShelfFields(p);
     const useName = hasTable ? f.cleanName : f.rawName;
     return {
-      company: '',
+      company: f.company,
       supplier: f.supplier,
       porduct_name: useName,
       product_name: useName,
@@ -7452,7 +7481,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.3 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.28.4 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7999,7 +8028,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.3 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.28.4 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
