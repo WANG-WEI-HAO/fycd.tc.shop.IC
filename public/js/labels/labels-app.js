@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.9';
+} from '../config.js?v=1.24.10';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.9';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.9';
-import { initPWA } from '../pwa.js?v=1.24.9';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.9';
-import { parseBtwFile } from './btw-parser.js?v=1.24.9';
-import { parseDocxFile } from './docx-parser.js?v=1.24.9';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.9';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.9';
+} from '../firebase.js?v=1.24.10';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.10';
+import { initPWA } from '../pwa.js?v=1.24.10';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.10';
+import { parseBtwFile } from './btw-parser.js?v=1.24.10';
+import { parseDocxFile } from './docx-parser.js?v=1.24.10';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.10';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.10';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.9';
+} from './tspl-webusb.js?v=1.24.10';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -178,6 +178,7 @@ let currentUserProfile = null;
 let template = createStarterTemplate();
 let selectedObjId = null;
 let selectedObjIds = new Set();
+let activeTableCell = null; // { objId, r, c } 單一選取表格儲存格
 let zoomMode = window.innerWidth <= 1100 ? 'fit' : '3';
 let zoomFactor = 3; // 300%
 let activeView = 'design'; // 'design' | 'form' | 'preview'
@@ -729,7 +730,10 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
       }
 
       const spanAttrs = `${colspan > 1 ? ` colspan="${colspan}"` : ''}${rowspan > 1 ? ` rowspan="${rowspan}"` : ''}`;
-      html += `<td${spanAttrs} style="${bCss}padding:${pad};background:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;">${contentHtml}</td>`;
+      const isActiveCell = !isPrint && activeTableCell && activeTableCell.objId === obj.id && activeTableCell.r === r && activeTableCell.c === c;
+      const cellDataAttrs = isPrint ? '' : ` data-cell-r="${r}" data-cell-c="${c}"`;
+      const activeCellCss = isActiveCell ? 'box-shadow:inset 0 0 0 2px #0284c7;outline:1px solid #0284c7;outline-offset:-1px;' : '';
+      html += `<td${spanAttrs}${cellDataAttrs} style="${bCss}${activeCellCss}padding:${pad};background:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;cursor:${isPrint ? 'default' : 'cell'};">${contentHtml}</td>`;
     }
     html += '</tr>';
   }
@@ -1046,6 +1050,14 @@ function attachObjectInteractions(el, obj) {
     if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
     e.stopPropagation();
     const handle = e.target.closest?.('.bt-handle')?.dataset?.handle;
+    const clickedTd = (!handle && obj.type === 'table') ? e.target.closest?.('td[data-cell-r][data-cell-c]') : null;
+    if (clickedTd) {
+      const rr = Number(clickedTd.dataset.cellR);
+      const cc = Number(clickedTd.dataset.cellC);
+      if (Number.isFinite(rr) && Number.isFinite(cc)) {
+        activeTableCell = { objId: obj.id, r: rr, c: cc };
+      }
+    }
     if (e.shiftKey) {
       if (selectedObjId && !selectedObjIds.size) selectedObjIds.add(selectedObjId);
       if (selectedObjIds.has(obj.id)) selectedObjIds.delete(obj.id);
@@ -1062,6 +1074,27 @@ function attachObjectInteractions(el, obj) {
       if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
       renderCanvas();
       return;
+    }
+    if (clickedTd && activeTableCell) {
+      // 立即更新單一儲存格的藍色選取框與右側操作格下拉選單，不影響拖曳整個表格
+      el.querySelectorAll('td[data-cell-r][data-cell-c]').forEach(cellEl => {
+        const match = Number(cellEl.dataset.cellR) === activeTableCell.r && Number(cellEl.dataset.cellC) === activeTableCell.c;
+        cellEl.style.boxShadow = match ? 'inset 0 0 0 2px #0284c7' : '';
+        cellEl.style.outline = match ? '1px solid #0284c7' : '';
+        cellEl.style.outlineOffset = match ? '-1px' : '';
+      });
+      if ($('insp-tbl-target-cell')) {
+        $('insp-tbl-target-cell').value = `${activeTableCell.r},${activeTableCell.c}`;
+      }
+      const matchInp = document.querySelector(`#insp-tbl-cells [data-tbl-r="${activeTableCell.r}"][data-tbl-c="${activeTableCell.c}"]`);
+      document.querySelectorAll('#insp-tbl-cells [data-tbl-r]').forEach(inp => {
+        inp.style.borderColor = '';
+        inp.style.background = '';
+      });
+      if (matchInp) {
+        matchInp.style.borderColor = '#0284c7';
+        matchInp.style.background = '#e0f2fe';
+      }
     }
 
     const ppm = pxPerMm();
@@ -4461,7 +4494,9 @@ function syncTableTargetCellSelect(o) {
   if (!sel || !o || o.type !== 'table') return;
   const rows = Math.max(1, Number(o.rows) || 1);
   const cols = Math.max(1, Number(o.cols) || 1);
-  const prev = sel.value;
+  const prev = (activeTableCell && activeTableCell.objId === o.id)
+    ? `${activeTableCell.r},${activeTableCell.c}`
+    : sel.value;
   const opts = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -4476,7 +4511,25 @@ function syncTableTargetCellSelect(o) {
   if (prev && sel.querySelector(`option[value="${prev}"]`)) sel.value = prev;
 }
 
+if ($('insp-tbl-target-cell')) {
+  $('insp-tbl-target-cell').onchange = e => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const [r, c] = String(e.target.value || '0,0').split(',').map(Number);
+    if (Number.isFinite(r) && Number.isFinite(c)) {
+      activeTableCell = { objId: o.id, r, c };
+      renderCanvas();
+    }
+  };
+}
+
 function getTargetTableCellCoords(o) {
+  if (activeTableCell && activeTableCell.objId === o.id) {
+    return {
+      r: Math.min(activeTableCell.r, Math.max(0, (o.rows || 1) - 1)),
+      c: Math.min(activeTableCell.c, Math.max(0, (o.cols || 1) - 1))
+    };
+  }
   const sel = $('insp-tbl-target-cell');
   if (sel && sel.value) {
     const [r, c] = sel.value.split(',').map(Number);
@@ -4494,6 +4547,7 @@ if ($('btn-tbl-select-all')) {
   $('btn-tbl-select-all').onclick = () => {
     const tables = (template.objects || []).filter(obj => obj.type === 'table');
     if (!tables.length) return toast('err', '目前畫布上沒有表格');
+    activeTableCell = null;
     selectedObjId = tables[0].id;
     selectedObjIds.clear();
     tables.forEach(t => selectedObjIds.add(t.id));
@@ -4852,7 +4906,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.9 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.10 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5368,7 +5422,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.9 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.10 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
