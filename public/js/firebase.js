@@ -27,7 +27,10 @@ import {
   runTransaction,
   increment,
   query,
-  orderBy
+  orderBy,
+  where,
+  limit,
+  serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 import {
   getAI,
@@ -84,6 +87,9 @@ export {
   increment,
   query,
   orderBy,
+  where,
+  limit,
+  serverTimestamp,
   getAI,
   getGenerativeModel,
   AgentPlatformBackend

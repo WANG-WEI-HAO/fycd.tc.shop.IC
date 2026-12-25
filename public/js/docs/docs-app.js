@@ -1,12 +1,14 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
 import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.32.2';
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
-import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.32.2';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.32.2';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.32.2';
 import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.32.2';
 import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.32.2';
 import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
 import { attachUniverTouchController } from '../office-touch.js?v=1.32.2';
+import { createCollabController } from '../collab-engine.js?v=1.32.2';
 import { initPWA } from '../pwa.js?v=1.32.2';
 
 initPWA();
@@ -15,9 +17,33 @@ const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
 let univerDocInstance = null;
 let univerAPI = null;
+let docCmdDisposable = null;
 let toastTimer = null;
 let reapplyKeyboardLockFn = null;
 let docWatermarkEnabled = false;
+
+// 即時共同編輯狀態
+const initialDocRoom = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('doc');
+    return (q && /^(docs_default|doc_[a-zA-Z0-9_-]{1,70})$/.test(q)) ? q : 'docs_default';
+  } catch {
+    return 'docs_default';
+  }
+})();
+let activeDocRoomId = initialDocRoom;
+let currentDocTitle = '崇元福利社共用公告';
+let currentUser = null;
+let currentUserApproved = false;
+let currentUserIsAdmin = false;
+let isApplyingRemoteDoc = false;
+let lastLocalDocEditAt = 0;
+let lastDocSnapshotDigest = '';
+let localDocPushTimer = 0;
+let docIdleEditingTimer = 0;
+let pendingRemoteDoc = null;
+let pendingRemoteDocTimer = 0;
+let collab = null;
 
 function toast(msg) {
   const el = $('doc-toast');
@@ -92,7 +118,47 @@ function buildInitialDocData() {
   );
 }
 
+function updateDocTitleBadge() {
+  const txt = currentDocTitle || '崇元福利社共用公告';
+  if ($('doc-cur-title-badge')) $('doc-cur-title-badge').textContent = `📄 ${txt}`;
+  if ($('doc-cloud-cur-label')) $('doc-cloud-cur-label').textContent = txt;
+}
+
+function setDocSyncBadge(text, tone = 'ok') {
+  const el = $('doc-sync-badge');
+  if (!el) return;
+  el.textContent = text;
+  if (tone === 'busy') {
+    el.style.background = '#fef3c7';
+    el.style.color = '#92400e';
+    el.style.borderColor = '#fcd34d';
+  } else if (tone === 'warn') {
+    el.style.background = '#fff1f2';
+    el.style.color = '#be123c';
+    el.style.borderColor = '#fecdd3';
+  } else {
+    el.style.background = '#ecfdf5';
+    el.style.color = '#065f46';
+    el.style.borderColor = '#a7f3d0';
+  }
+}
+
+function setDocRoomUrl(roomId) {
+  try {
+    const u = new URL(window.location.href);
+    if (roomId && roomId !== 'docs_default') u.searchParams.set('doc', roomId);
+    else u.searchParams.delete('doc');
+    window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+  } catch {}
+}
+
 function disposeUniverDoc() {
+  try {
+    if (docCmdDisposable && typeof docCmdDisposable.dispose === 'function') {
+      docCmdDisposable.dispose();
+    }
+  } catch {}
+  docCmdDisposable = null;
   try {
     if (univerDocInstance && typeof univerDocInstance.dispose === 'function') {
       univerDocInstance.dispose();
@@ -104,7 +170,82 @@ function disposeUniverDoc() {
   univerAPI = null;
 }
 
-function initUniverDoc(initialData) {
+function scheduleDocCollabPush() {
+  if (isApplyingRemoteDoc) return;
+  lastLocalDocEditAt = Date.now();
+  if (collab) {
+    collab.updateLocalState({ isEditing: true });
+    clearTimeout(docIdleEditingTimer);
+    docIdleEditingTimer = setTimeout(() => {
+      collab?.updateLocalState({ isEditing: false });
+    }, 1800);
+  }
+  setDocSyncBadge('⏳ 偵測到修改，同步中…', 'busy');
+  clearTimeout(localDocPushTimer);
+  localDocPushTimer = setTimeout(async () => {
+    if (!univerAPI || isApplyingRemoteDoc) return;
+    try {
+      const fDoc = univerAPI.getActiveDocument?.();
+      const snap = fDoc?.save?.() || fDoc?.getSnapshot?.();
+      if (!snap) return;
+      const normalized = normalizeDocSnapshot(snap);
+      const digest = JSON.stringify(normalized.body || '') + '|' + (normalized.title || '');
+      if (digest === lastDocSnapshotDigest) return;
+      lastDocSnapshotDigest = digest;
+      await safeLocalSave(DOCS_CACHE_KEY, JSON.stringify(normalized));
+      if (collab) {
+        const res = await collab.pushSnapshot(normalized, { title: currentDocTitle || normalized.title || '共用文件' });
+        const timeTxt = new Date().toTimeString().slice(0, 8);
+        if (res === 'ok') {
+          setDocSyncBadge(`✓ 已同步至雲端（${timeTxt}）`, 'ok');
+        } else if (res === 'too_large') {
+          setDocSyncBadge('⚠ 含大型圖片，僅本機同步', 'warn');
+        } else {
+          setDocSyncBadge(`💾 本機多分頁即時同步（${timeTxt}）`, 'ok');
+        }
+      }
+    } catch (err) {
+      setDocSyncBadge('⚠ 同步失敗：' + (err?.message || err), 'warn');
+    }
+  }, 480);
+}
+
+function bindDocCommandSyncListener() {
+  if (!univerAPI || typeof univerAPI.onCommandExecuted !== 'function') return;
+  docCmdDisposable = univerAPI.onCommandExecuted(cmd => {
+    if (isApplyingRemoteDoc) return;
+    const id = String(cmd?.id || '').toLowerCase();
+    if (!id) return;
+    // 略過純游標移動、選取、捲動與 UI 對話框開啟命令
+    if (
+      id.includes('.operation.')
+      || id.includes('set-selections')
+      || id.includes('set-text-selections')
+      || id.includes('move-cursor')
+      || id.includes('scroll')
+      || id.includes('select-all')
+      || id.includes('focus')
+    ) {
+      return;
+    }
+    if (
+      id.startsWith('doc.command.')
+      || id.startsWith('doc.mutation.')
+      || id.startsWith('doc.table.')
+      || id.includes('rich-text')
+      || id.includes('insert-table')
+      || id.includes('insert-image')
+      || id.includes('hyper-link')
+      || id.includes('comment')
+      || id.includes('replace')
+      || id.includes('table-of-contents')
+    ) {
+      scheduleDocCollabPush();
+    }
+  });
+}
+
+function initUniverDoc(initialData, opts = {}) {
   const container = $('univer-doc-container');
   if (typeof createFullDocsUniver !== 'function') {
     if (container) {
@@ -126,6 +267,11 @@ function initUniverDoc(initialData) {
     univerAPI = res.univerAPI;
 
     const docData = normalizeDocSnapshot(initialData || buildInitialDocData());
+    if (docData.title && !opts.keepTitle) {
+      currentDocTitle = String(docData.title).slice(0, 200);
+      updateDocTitleBadge();
+    }
+    lastDocSnapshotDigest = JSON.stringify(docData.body || '') + '|' + (docData.title || '');
     if (typeof univerAPI.createDocument === 'function') {
       univerAPI.createDocument(docData);
     } else if (typeof univerAPI.createUniverDoc === 'function') {
@@ -135,10 +281,13 @@ function initUniverDoc(initialData) {
     }
     docWatermarkEnabled = false;
     syncDocWatermarkMenuLabel();
+    bindDocCommandSyncListener();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
-    toast('Univer Docs v1.7.0 文件編輯器已就緒（含圖片、超連結、目錄大綱、尋找取代與批註）！');
+    if (!opts.silentToast) {
+      toast('Univer Docs v1.7.0 文件編輯器已就緒（含即時協作鼠標、圖片、超連結、目錄大綱與批註）！');
+    }
   } catch (err) {
     console.error('[docs-app] init error:', err);
     container.innerHTML = `<div class="doc-fallback"><h3>初始化失敗</h3><p>${String(err?.message || err)}</p><p><a href="/labels">← 返回條碼標籤工作台</a></p></div>`;
@@ -422,8 +571,286 @@ document.querySelectorAll('[data-doc-tbl]').forEach(btn => {
 
 $('doc-print').onclick = () => window.print();
 
+function handleRemoteDocSnapshot(remoteSnap, meta = {}) {
+  if (!remoteSnap || typeof remoteSnap !== 'object') return;
+  const normalized = normalizeDocSnapshot(remoteSnap);
+  const digest = JSON.stringify(normalized.body || '') + '|' + (normalized.title || '');
+  if (digest === lastDocSnapshotDigest) return;
+
+  const sinceEdit = Date.now() - lastLocalDocEditAt;
+  if (sinceEdit < 1300) {
+    pendingRemoteDoc = { snap: normalized, meta };
+    clearTimeout(pendingRemoteDocTimer);
+    pendingRemoteDocTimer = setTimeout(() => {
+      const p = pendingRemoteDoc;
+      pendingRemoteDoc = null;
+      if (p) handleRemoteDocSnapshot(p.snap, p.meta);
+    }, 1350 - sinceEdit);
+    return;
+  }
+
+  pendingRemoteDoc = null;
+  isApplyingRemoteDoc = true;
+  try {
+    if (meta.title) {
+      currentDocTitle = String(meta.title).slice(0, 200);
+      updateDocTitleBadge();
+    }
+    initUniverDoc(normalized, { silentToast: true, keepTitle: Boolean(meta.title) });
+    safeLocalSave(DOCS_CACHE_KEY, JSON.stringify(normalized)).catch(() => {});
+    const timeTxt = new Date().toTimeString().slice(0, 8);
+    setDocSyncBadge(`✓ 已同步「${meta.updatedByName || '協作者'}」的編輯（${timeTxt}）`, 'ok');
+  } finally {
+    setTimeout(() => { isApplyingRemoteDoc = false; }, 220);
+  }
+}
+
+collab = createCollabController({
+  kind: 'doc',
+  initialRoomId: activeDocRoomId,
+  overlayHostEl: document.querySelector('.doc-touch-wrap'),
+  barEl: $('doc-collab-bar'),
+  onRemoteSnapshot: handleRemoteDocSnapshot
+});
+
+async function loadCloudDocIntoEditor(roomId) {
+  if (!currentUser || !currentUserApproved) return false;
+  try {
+    const snap = await getDoc(doc(db, 'collab_docs', roomId));
+    if (!snap.exists()) return false;
+    const data = snap.data() || {};
+    if (!data.snapshotJson) return false;
+    const parsed = JSON.parse(data.snapshotJson);
+    currentDocTitle = String(data.title || parsed?.title || '崇元福利社共用公告').slice(0, 200);
+    updateDocTitleBadge();
+    isApplyingRemoteDoc = true;
+    try {
+      initUniverDoc(parsed, { silentToast: true, keepTitle: true });
+    } finally {
+      setTimeout(() => { isApplyingRemoteDoc = false; }, 220);
+    }
+    setDocSyncBadge(`✓ 已載入雲端共用文件（${data.updatedByName || '雲端'}）`, 'ok');
+    return true;
+  } catch (err) {
+    console.warn('[docs-app] load cloud doc warning:', err);
+    return false;
+  }
+}
+
+function docTsToIso(v) {
+  if (!v) return '';
+  if (typeof v?.toDate === 'function') {
+    try { return v.toDate().toISOString(); } catch { return ''; }
+  }
+  return String(v);
+}
+
+async function switchDocRoom(roomId, titleOpt) {
+  const raw = String(roomId || 'docs_default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  const cleanId = /^(docs_default|doc_[a-zA-Z0-9_-]{1,70})$/.test(raw) ? raw : 'docs_default';
+  activeDocRoomId = cleanId;
+  setDocRoomUrl(cleanId);
+  collab?.setRoom(cleanId);
+  if (titleOpt) {
+    currentDocTitle = String(titleOpt).slice(0, 200);
+    updateDocTitleBadge();
+  }
+  const loaded = await loadCloudDocIntoEditor(cleanId);
+  if (!loaded && titleOpt) {
+    initUniverDoc(buildDocSnapshotFromLines(currentDocTitle, [currentDocTitle, '在此直接共同編輯公告、通知單或會議紀錄。', '']), { silentToast: true });
+  }
+}
+
+async function renderCloudDocsList() {
+  const listEl = $('doc-cloud-list');
+  if (!listEl) return;
+  if (!currentUser || !currentUserApproved) {
+    listEl.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12.5px;background:#f8fafc;border-radius:8px;">請先回 <a href="/pos" style="color:#0284c7;font-weight:700;">POS 首頁</a> 登入已核准帳號，即可存取雲端共用文件庫並跨電腦即時共同編輯。</div>';
+    return;
+  }
+  listEl.innerHTML = '<div style="padding:12px;text-align:center;color:#64748b;font-size:12px;">讀取雲端文件清單中…</div>';
+  try {
+    const q = query(collection(db, 'collab_docs'), where('kind', '==', 'doc'), limit(40));
+    const snap = await getDocs(q);
+    const docsList = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => docTsToIso(b.updatedAt).localeCompare(docTsToIso(a.updatedAt)));
+    if (!docsList.some(d => d.id === 'docs_default')) {
+      docsList.unshift({
+        id: 'docs_default',
+        title: '崇元福利社共用公告',
+        updatedByName: '系統預設',
+        updatedAt: '',
+        createdBy: ''
+      });
+    }
+    listEl.innerHTML = '';
+    docsList.forEach(item => {
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid ${item.id === activeDocRoomId ? '#0284c7' : '#cbd5e1'};border-radius:8px;background:${item.id === activeDocRoomId ? '#eff6ff' : '#f8fafc'};`;
+      const info = document.createElement('div');
+      info.style.cssText = 'min-width:0;flex:1;';
+      const titleEl = document.createElement('div');
+      titleEl.style.cssText = 'font-size:13px;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      titleEl.textContent = `${item.id === activeDocRoomId ? '🟢 ' : '📄 '}${item.title || item.id}`;
+      const metaEl = document.createElement('div');
+      metaEl.style.cssText = 'font-size:11px;color:#64748b;';
+      const dt = docTsToIso(item.updatedAt).slice(0, 16).replace('T', ' ');
+      metaEl.textContent = `最後編輯：${item.updatedByName || '—'}${dt ? ` · ${dt}` : ''}`;
+      info.append(titleEl, metaEl);
+
+      const btns = document.createElement('div');
+      btns.style.cssText = 'display:flex;gap:5px;flex-shrink:0;';
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'doc-btn doc-btn-primary';
+      openBtn.textContent = item.id === activeDocRoomId ? '目前開啟' : '開啟共同編輯';
+      openBtn.disabled = item.id === activeDocRoomId;
+      openBtn.onclick = async () => {
+        if ($('doc-cloud-modal')) $('doc-cloud-modal').style.display = 'none';
+        await switchDocRoom(item.id, item.title);
+        toast(`已切換至雲端共用文件「${item.title || item.id}」`);
+      };
+      btns.appendChild(openBtn);
+
+      const canDel = item.id !== 'docs_default' && (currentUserIsAdmin || (item.createdBy && item.createdBy === currentUser?.uid));
+      if (canDel) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'doc-btn';
+        delBtn.style.color = '#dc2626';
+        delBtn.textContent = '刪除';
+        delBtn.onclick = async () => {
+          if (!await uiConfirm(`確定要永久刪除雲端文件「${item.title || item.id}」嗎？`, { danger: true, okText: '刪除' })) return;
+          try {
+            await deleteDoc(doc(db, 'collab_docs', item.id));
+            if (activeDocRoomId === item.id) await switchDocRoom('docs_default', '崇元福利社共用公告');
+            renderCloudDocsList();
+            toast('已刪除雲端共用文件');
+          } catch (err) {
+            toast('刪除失敗：' + (err?.message || err));
+          }
+        };
+        btns.appendChild(delBtn);
+      }
+
+      row.append(info, btns);
+      listEl.appendChild(row);
+    });
+  } catch (err) {
+    listEl.innerHTML = `<div style="padding:12px;text-align:center;color:#dc2626;font-size:12px;">讀取失敗：${String(err?.message || err)}</div>`;
+  }
+}
+
+(() => {
+  const modal = $('doc-cloud-modal');
+  if (!modal) return;
+  const close = () => { modal.style.display = 'none'; };
+  $('doc-cloud-btn')?.addEventListener('click', () => {
+    updateDocTitleBadge();
+    renderCloudDocsList();
+    modal.style.display = 'flex';
+  });
+  $('doc-cloud-modal-x')?.addEventListener('click', close);
+  $('doc-cloud-modal-close')?.addEventListener('click', close);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+
+  $('doc-create-cloud-btn')?.addEventListener('click', async () => {
+    if (!currentUser || !currentUserApproved) return toast('請先登入已核准帳號才能新增雲端共用文件');
+    const rawTitle = $('doc-new-cloud-title')?.value?.trim() || `崇元共用文件_${getTaipeiDateISO()}`;
+    const title = rawTitle.slice(0, 200);
+    const newId = 'doc_' + Date.now();
+    const initial = buildDocSnapshotFromLines(title, [title, '在此直接共同編輯內容（支援即時鼠標、圖片、超連結、目錄大綱、尋找取代、批註與表格）。', ''], { firstBold: true });
+    try {
+      const myName = $('doc-user-label')?.textContent?.split('（')[0] || currentUser.displayName || currentUser.email || '同仁';
+      await setDoc(doc(db, 'collab_docs', newId), {
+        kind: 'doc',
+        title,
+        snapshotJson: JSON.stringify(initial),
+        rev: 1,
+        createdAt: serverTimestamp(),
+        createdBy: currentUser.uid,
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUser.uid,
+        updatedByName: String(myName).slice(0, 100),
+        clientSessionId: (() => {
+          const rawSid = collab?.getSessionId?.() || '';
+          return rawSid.startsWith(currentUser.uid + '_') ? rawSid : `${currentUser.uid}_init`;
+        })()
+      });
+      if ($('doc-new-cloud-title')) $('doc-new-cloud-title').value = '';
+      close();
+      await switchDocRoom(newId, title);
+      toast(`已建立雲端共用文件「${title}」！`);
+    } catch (err) {
+      toast('建立失敗：' + (err?.message || err));
+    }
+  });
+
+  $('doc-rename-cloud-btn')?.addEventListener('click', async () => {
+    if (!currentUser || !currentUserApproved) return toast('請先登入已核准帳號');
+    const nextTitle = await uiPrompt('請輸入新的文件標題', currentDocTitle);
+    if (!nextTitle || !nextTitle.trim()) return;
+    currentDocTitle = nextTitle.trim().slice(0, 200);
+    updateDocTitleBadge();
+    try {
+      const fDoc = univerAPI?.getActiveDocument?.();
+      const snap = normalizeDocSnapshot(fDoc?.save?.() || fDoc?.getSnapshot?.() || buildInitialDocData());
+      snap.title = currentDocTitle;
+      await collab?.pushSnapshot(snap, { title: currentDocTitle });
+      toast(`已重新命名為「${currentDocTitle}」`);
+      renderCloudDocsList();
+    } catch (err) {
+      toast('重新命名失敗：' + (err?.message || err));
+    }
+  });
+})();
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  const lbl = $('doc-user-label');
+  if (!user) {
+    currentUserApproved = false;
+    currentUserIsAdmin = false;
+    if (lbl) lbl.textContent = '訪客模式（登入後跨電腦即時共編）';
+    setDocSyncBadge('⚠ 本機多分頁即時鼠標模式（登入後跨電腦雲端共編）', 'warn');
+    collab?.setAuthContext({ user: null, profile: null, isApproved: false, canEditDoc: false });
+    return;
+  }
+
+  const isBoot = Boolean(user.email && BOOTSTRAP_ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.emailVerified);
+  let profile = { role: isBoot ? 'admin' : 'staff', roles: [isBoot ? 'admin' : 'staff'], status: isBoot ? 'approved' : 'pending', active: isBoot };
+  try {
+    const uSnap = await getDoc(doc(db, 'users', user.uid));
+    if (uSnap.exists()) profile = uSnap.data();
+    if (isBoot) {
+      profile.role = 'admin';
+      profile.roles = Array.from(new Set(['admin', ...(Array.isArray(profile.roles) ? profile.roles : [])]));
+      profile.status = 'approved';
+      profile.active = true;
+    }
+  } catch {}
+
+  const approved = isBoot || (profile.status === 'approved' && profile.active === true);
+  currentUserApproved = approved;
+  currentUserIsAdmin = Boolean(computeEffectiveAccess(profile).isAdmin);
+  if (!approved) {
+    if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
+    setDocSyncBadge('⚠ 帳號待管理員核准', 'warn');
+    collab?.setAuthContext({ user, profile, isApproved: false, canEditDoc: false });
+    return;
+  }
+
+  const nameText = profile.displayName || user.displayName || user.email?.split('@')[0] || '同仁';
+  if (lbl) lbl.textContent = `${nameText}（雲端共編中）`;
+  setDocSyncBadge('🔗 雲端即時共同編輯中', 'ok');
+  collab?.setAuthContext({ user, profile, isApproved: true, canEditDoc: true });
+  await loadCloudDocIntoEditor(activeDocRoomId);
+});
+
 (async () => {
   try {
+    updateDocTitleBadge();
     const cached = await safeLocalLoad(DOCS_CACHE_KEY);
     initUniverDoc(cached ? JSON.parse(cached) : null);
   } catch {

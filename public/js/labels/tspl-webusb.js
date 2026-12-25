@@ -146,6 +146,20 @@ export async function sendRawBytesToUSB(uint8Data) {
   }
 }
 
+export function isSafeLanPrinterUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return false;
+    return /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[a-z0-9-]+(\.[a-z0-9-]+)*\.local)$/i.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeDataImageUrl(val) {
+  return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(String(val || ''));
+}
+
 /**
  * 透過區網 Wi-Fi / 網路印表機 HTTP 端點直傳原始列印指令（例如 Zebra Wi-Fi 內建 http://<IP>/pstprnt 或區網列印橋接器）
  */
@@ -153,6 +167,9 @@ export async function sendRawBytesToWifiHttp(endpointUrl, uint8Data) {
   const url = String(endpointUrl || '').trim();
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('請輸入完整 Wi-Fi 印表機網址（例如 http://192.168.1.100/pstprnt 或 https://...）');
+  }
+  if (!isSafeLanPrinterUrl(url)) {
+    throw new Error('基於資安保護，Wi-Fi 印表機網址僅限店內區網 IP（192.168.x.x / 10.x.x.x / 172.16-31.x.x）、.local 或 localhost');
   }
   await fetch(url, {
     method: 'POST',
@@ -168,7 +185,7 @@ const decodedImageCache = new Map();
  * 預先解碼範本內的圖片／Logo 物件（供 1-bit 點陣圖同步繪製於 TSPL2 / ZPL II / ESC-POS）
  */
 export async function preloadTemplateImages(template) {
-  const imgs = (template?.objects || []).filter(o => !o.doNotPrint && o.type === 'image' && o.dataUrl);
+  const imgs = (template?.objects || []).filter(o => !o.doNotPrint && o.type === 'image' && isSafeDataImageUrl(o.dataUrl));
   if (!imgs.length) return;
   await Promise.all(imgs.map(o => {
     if (decodedImageCache.has(o.dataUrl)) return Promise.resolve();

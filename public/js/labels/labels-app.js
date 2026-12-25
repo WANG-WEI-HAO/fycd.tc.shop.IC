@@ -18,10 +18,12 @@ import {
   onSnapshot,
   query,
   orderBy,
+  increment,
+  serverTimestamp,
   GoogleAuthProvider,
   signInWithPopup
 } from '../firebase.js?v=1.32.2';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.32.2';
+import { fmtTime, toIsoString, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt, escHtml } from '../utils.js?v=1.32.2';
 import { initPWA, triggerViewEnter } from '../pwa.js?v=1.32.2';
 import { renderBarcodeSVG } from './barcode-engine.js?v=1.32.2';
 import { parseBtwFile } from './btw-parser.js?v=1.32.2';
@@ -40,6 +42,8 @@ import {
   getConnectedUSBVendorLangHint,
   sendRawBytesToUSB,
   sendRawBytesToWifiHttp,
+  isSafeLanPrinterUrl,
+  isSafeDataImageUrl,
   preloadTemplateImages,
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
@@ -1654,7 +1658,13 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
       el.style.boxSizing = 'border-box';
       el.style.border = `${Math.max(1, Number(obj.borderMm) * ppm)}px solid ${obj.borderColor || '#000000'}`;
     }
-    el.innerHTML = `<img src="${obj.dataUrl}" alt="" style="width:100%;height:100%;object-fit:${fit};pointer-events:none;display:block;" />`;
+    if (isSafeDataImageUrl(obj.dataUrl)) {
+      const imgEl = document.createElement('img');
+      imgEl.src = obj.dataUrl;
+      imgEl.alt = '';
+      imgEl.style.cssText = `width:100%;height:100%;object-fit:${fit};pointer-events:none;display:block;`;
+      el.appendChild(imgEl);
+    }
   } else {
     // 文字物件 (支援多行、微軟正黑體、Width Scale % 如 69.2%、反白、彩印色彩/外框、Auto-Fit)
     const ptToMm = 25.4 / 72;
@@ -1871,7 +1881,7 @@ function renderCanvas() {
   // 原版 .btw 內嵌預覽底圖對位層
   const refImg = $('bt-ref-backdrop');
   const refWrap = $('tb-ref-wrap');
-  if (template.referencePreview) {
+  if (template.referencePreview && isSafeDataImageUrl(template.referencePreview)) {
     refWrap.classList.remove('hidden');
     refImg.src = template.referencePreview;
     refImg.style.opacity = String((Number($('tb-ref-opacity').value) || 42) / 100);
@@ -3469,7 +3479,7 @@ async function recordPrintJob(channel, packInfo) {
   const lang = ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
   try {
     await addDoc(collection(db, 'label_print_jobs'), {
-      ...(template.id ? { templateId: template.id } : {}),
+      ...(template.id && cloudTemplates.some(t => t.id === template.id) ? { templateId: template.id } : {}),
       templateName: (template.name || '未命名範本').slice(0, 150),
       printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
       printerLang: lang,
@@ -3481,7 +3491,7 @@ async function recordPrintJob(channel, packInfo) {
       records: packInfo.jobSummaryRecords.slice(0, 500),
       operatorName: opName,
       terminalId: localStorage.getItem('fycd_active_terminal') || 'POS-1',
-      createdAt: now,
+      createdAt: serverTimestamp(),
       createdBy: currentUser.uid
     });
 
@@ -3492,8 +3502,9 @@ async function recordPrintJob(channel, packInfo) {
       await Promise.all(activeHandoffBatchIds.map(bid =>
         updateDoc(doc(db, 'batches', bid), {
           printStatus: statusText,
-          printedAt: now,
-          printedCount: packInfo.totalStickers
+          printedAt: serverTimestamp(),
+          printedCount: increment(packInfo.totalStickers),
+          printedBy: currentUser.uid
         }).catch(() => {})
       ));
     }
@@ -3641,8 +3652,11 @@ async function executeBrowserPrint() {
           wrap.style.boxSizing = 'border-box';
           wrap.style.overflow = 'hidden';
           wrap.innerHTML = buildTableHtml(obj, cell.record, true, 1);
-        } else if (obj.type === 'image' && obj.dataUrl) {
-          wrap.innerHTML = `<img src="${obj.dataUrl}" style="width:100%;height:100%;object-fit:contain;" />`;
+        } else if (obj.type === 'image' && isSafeDataImageUrl(obj.dataUrl)) {
+          const imgEl = document.createElement('img');
+          imgEl.src = obj.dataUrl;
+          imgEl.style.cssText = 'width:100%;height:100%;object-fit:contain;';
+          wrap.appendChild(imgEl);
         } else {
           const scaleX = Math.max(0.1, Math.min(2.0, (Number(obj.widthScale) || 100) / 100));
           let fontMm = (Number(obj.fontPt) || 8) * ptToMm;
@@ -3791,7 +3805,7 @@ async function executeRelayQueuePrint() {
       status: 'queued',
       operatorName: opName.slice(0, 100),
       terminalId: (localStorage.getItem('fycd_active_terminal') || 'POS-1').slice(0, 50),
-      createdAt: now,
+      createdAt: serverTimestamp(),
       createdBy: currentUser.uid
     });
     $('modal-print').classList.add('hidden');
@@ -3827,6 +3841,10 @@ async function executeRelayQueuePrint() {
 
 async function toggleRelayHostMode() {
   if (!currentUser) return toast('err', '請先登入系統後再開啟店內列印主機模式');
+  const relayAcc = computeEffectiveAccess(currentUserProfile);
+  if (!relayAcc.isAdmin && !relayAcc.canDesignLabels && !relayAcc.roles.includes('pos')) {
+    return toast('err', '僅管理員、倉管或櫃台收銀帳號可開啟店內列印主機模式');
+  }
   if (relayHostActive) {
     relayHostActive = false;
     if (unsubRelayQueue) { try { unsubRelayQueue(); } catch {} unsubRelayQueue = null; }
@@ -3836,10 +3854,11 @@ async function toggleRelayHostMode() {
     return;
   }
 
-  let savedWifi = template.wifiEndpoint || '';
-  if (!savedWifi) {
-    try { savedWifi = localStorage.getItem(WIFI_URL_CACHE_KEY) || ''; } catch {}
-  }
+  let savedWifi = '';
+  try {
+    const localWifi = (localStorage.getItem(WIFI_URL_CACHE_KEY) || '').trim();
+    if (localWifi && isSafeLanPrinterUrl(localWifi)) savedWifi = localWifi;
+  } catch {}
   if (!isUSBPrinterConnected() && !savedWifi) {
     try {
       const usbName = await connectWebUSBPrinter();
@@ -3861,9 +3880,9 @@ async function toggleRelayHostMode() {
     if (!relayHostActive) return;
     for (const dSnap of snap.docs) {
       if (processedRelayJobIds.has(dSnap.id)) continue;
-      const job = dSnap.data();
+      const job = dSnap.data({ serverTimestamps: 'estimate' });
       if (job.status !== 'queued') continue;
-      const createdMs = Date.parse(job.createdAt || '') || 0;
+      const createdMs = typeof job.createdAt?.toMillis === 'function' ? job.createdAt.toMillis() : (Date.parse(job.createdAt || '') || 0);
       if (createdMs && createdMs < hostStartMs) continue;
 
       processedRelayJobIds.add(dSnap.id);
@@ -3872,7 +3891,8 @@ async function toggleRelayHostMode() {
         await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
           status: 'printing',
           hostName: curHostName,
-          updatedAt: new Date().toISOString()
+          hostUid: currentUser.uid,
+          updatedAt: serverTimestamp()
         });
         const snapTpl = job.templateSnapshot || template;
         await preloadTemplateImages(snapTpl);
@@ -3894,15 +3914,17 @@ async function toggleRelayHostMode() {
         await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
           status: 'printed',
           hostName: curHostName,
-          updatedAt: new Date().toISOString()
+          hostUid: currentUser.uid,
+          updatedAt: serverTimestamp()
         });
         toast('ok', `📡 已為「${job.operatorName}」自動印出 ${job.totalLabels} 張標籤！`);
       } catch (err) {
         await updateDoc(doc(db, 'label_print_queue', dSnap.id), {
           status: 'failed',
           hostName: curHostName,
+          hostUid: currentUser.uid,
           errorMsg: String(err?.message || err).slice(0, 280),
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         }).catch(() => {});
         toast('err', `遠端列印任務出紙失敗：${err?.message || err}`);
       }
@@ -3959,21 +3981,30 @@ async function saveTemplateToCloud() {
   template.categoryMap = $('prop-tpl-cat').value || '';
   const now = new Date().toISOString();
   const lang = ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
+  const isAdm = computeEffectiveAccess(currentUserProfile).isAdmin;
+  const existingCloudTpl = template.id ? cloudTemplates.find(t => t.id === template.id) : null;
+  const rawWifi = String(template.wifiEndpoint || '').trim();
+  const safeCloudWifi = isAdm
+    ? (rawWifi && isSafeLanPrinterUrl(rawWifi) ? rawWifi.slice(0, 250) : '')
+    : String(existingCloudTpl?.wifiEndpoint || '');
+  const safeRefPreview = isSafeDataImageUrl(template.referencePreview)
+    ? template.referencePreview.slice(0, 340000)
+    : '';
   const payload = stripUndefinedDeep({
     name: template.name.slice(0, 150),
     categoryMap: (template.categoryMap || '').slice(0, 100),
     sourceFileName: (template.sourceFileName || '').slice(0, 200),
     printerName: (template.printerName || DEFAULT_PRINTER_NAME).slice(0, 120),
     printerLang: lang,
-    wifiEndpoint: String(template.wifiEndpoint || '').slice(0, 250),
+    wifiEndpoint: safeCloudWifi,
     dpi: Number(template.dpi) || DEFAULT_PRINTER_DPI,
     page: template.page || { labelWidth: 99, labelHeight: 15, cols: 1, rows: 3 },
     objects: serializeObjectsForFirestore(template.objects || []),
     namedSources: template.namedSources || [],
     formFields: template.formFields || [],
     dbConfig: template.dbConfig || {},
-    referencePreview: (template.referencePreview || '').slice(0, 340000),
-    updatedAt: now,
+    referencePreview: safeRefPreview,
+    updatedAt: serverTimestamp(),
     updatedBy: currentUser.uid
   });
   try {
@@ -3984,7 +4015,7 @@ async function saveTemplateToCloud() {
         if (upErr?.code === 'not-found' || /No document to update/i.test(upErr?.message || '')) {
           const ref = await addDoc(collection(db, 'label_templates'), {
             ...payload,
-            createdAt: now,
+            createdAt: serverTimestamp(),
             createdBy: currentUser.uid
           });
           template.id = ref.id;
@@ -3995,7 +4026,7 @@ async function saveTemplateToCloud() {
     } else {
       const ref = await addDoc(collection(db, 'label_templates'), {
         ...payload,
-        createdAt: now,
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       template.id = ref.id;
@@ -4018,10 +4049,10 @@ function renderCloudLibraryModal() {
   const canDel = computeEffectiveAccess(currentUserProfile).isAdmin;
   tb.innerHTML = cloudTemplates.map(t => `
     <tr>
-      <td><strong>${t.name}</strong></td>
-      <td style="color:#64748b;">${t.sourceFileName || '網頁新建'}</td>
-      <td>${t.page?.pageWidth}×${t.page?.pageHeight} (${t.page?.rows || 1}×${t.page?.cols || 1})</td>
-      <td>${t.categoryMap ? `<span style="background:#e0f2fe;color:#0369a1;padding:2px 6px;border-radius:99px;">${t.categoryMap}</span>` : '—'}</td>
+      <td><strong>${escHtml(t.name)}</strong></td>
+      <td style="color:#64748b;">${escHtml(t.sourceFileName || '網頁新建')}</td>
+      <td>${escHtml(t.page?.pageWidth)}×${escHtml(t.page?.pageHeight)} (${escHtml(t.page?.rows || 1)}×${escHtml(t.page?.cols || 1)})</td>
+      <td>${t.categoryMap ? `<span style="background:#e0f2fe;color:#0369a1;padding:2px 6px;border-radius:99px;">${escHtml(t.categoryMap)}</span>` : '—'}</td>
       <td style="color:#64748b;">${fmtTime(t.updatedAt || t.createdAt)}</td>
       <td style="white-space:nowrap;">
         <button type="button" class="bt-btn bt-btn-primary" style="height:22px;font-size:11px;" data-load-tpl="${t.id}">載入</button>
@@ -4062,12 +4093,12 @@ function renderReprintModal() {
   };
   tb.innerHTML = printJobs.map(j => `
     <tr>
-      <td>${fmtTime(j.createdAt)}</td>
-      <td>${j.operatorName || '—'}</td>
-      <td><strong>${j.templateName}</strong></td>
-      <td>${channelLabel(j.channel)} · ${j.printerName || DEFAULT_PRINTER_NAME}${j.printerLang ? ` (${j.printerLang})` : ''}</td>
-      <td><strong>${j.totalLabels} 張</strong> (${j.totalRows || 1} 排)</td>
-      <td>${j.batchReceiptNo || '—'}</td>
+      <td>${escHtml(fmtTime(j.createdAt))}</td>
+      <td>${escHtml(j.operatorName || '—')}</td>
+      <td><strong>${escHtml(j.templateName)}</strong></td>
+      <td>${channelLabel(j.channel)} · ${escHtml(j.printerName || DEFAULT_PRINTER_NAME)}${j.printerLang ? ` (${escHtml(j.printerLang)})` : ''}</td>
+      <td><strong>${escHtml(j.totalLabels)} 張</strong> (${escHtml(j.totalRows || 1)} 排)</td>
+      <td>${escHtml(j.batchReceiptNo || '—')}</td>
       <td><button type="button" class="bt-btn bt-btn-outline" style="height:22px;font-size:11px;" data-reprint-job="${j.id}">原樣重印</button></td>
     </tr>`).join('');
 
@@ -7847,6 +7878,7 @@ function buildStoreStandardTemplates() {
 
 if ($('btn-seed-std-templates')) {
   $('btn-seed-std-templates').onclick = async () => {
+    if (!auth.currentUser) return toast('err', '請先登入管理員或倉管帳號');
     const stdList = buildStoreStandardTemplates();
     const existingNames = new Set(cloudTemplates.map(t => t.name));
     let added = 0;
@@ -7856,8 +7888,10 @@ if ($('btn-seed-std-templates')) {
         if (existingNames.has(tpl.name)) continue;
         await addDoc(collection(db, 'label_templates'), {
           ...tpl,
-          updatedAt: nowIso,
-          updatedBy: auth.currentUser?.email || ''
+          createdAt: serverTimestamp(),
+          createdBy: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+          updatedBy: auth.currentUser.uid
         });
         added++;
       }
@@ -9678,13 +9712,14 @@ onAuthStateChanged(auth, async user => {
 
   if (labelAcc.canManageStock || labelAcc.canAuditFinance) {
     onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
-      sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      sysBatches = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
     }, () => {});
   }
 
   onSnapshot(collection(db, 'label_templates'), snap => {
-    cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+      .sort((a, b) => toIsoString(b.updatedAt).localeCompare(toIsoString(a.updatedAt)));
     cloudTemplatesLoaded = true;
     if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
       template = clone(cloudTemplates[0]);
@@ -9699,6 +9734,7 @@ onAuthStateChanged(auth, async user => {
   });
 
   onSnapshot(query(collection(db, 'label_print_jobs'), orderBy('createdAt', 'desc')), snap => {
-    printJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    printJobs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+      .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
   }, () => {});
 });

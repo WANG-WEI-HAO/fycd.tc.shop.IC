@@ -49,12 +49,14 @@ import {
   increment,
   query,
   orderBy,
+  serverTimestamp,
   getGenerativeModel
 } from './firebase.js?v=1.32.2';
 import {
   $,
   fmtTime,
   fmtMoney,
+  toIsoString,
   getTaipeiDateISO,
   allocateSeqTx,
   calcWeightedAvgCost,
@@ -70,7 +72,8 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt,
-  safeLocalRemove
+  safeLocalRemove,
+  escHtml
 } from './utils.js?v=1.32.2';
 import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.2';
 import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.2';
@@ -135,7 +138,7 @@ async function importOriginalCatalog(silent = false) {
       const b = writeBatch(db);
       pList.slice(i, i + 350).forEach(item => {
         const { docId, ...data } = item;
-        b.set(doc(db, 'products', docId), { ...data, updatedAt: now, updatedBy: currentUser.uid }, { merge: true });
+        b.set(doc(db, 'products', docId), { ...data, updatedAt: serverTimestamp(), updatedBy: currentUser.uid }, { merge: true });
       });
       await b.commit();
     }
@@ -146,7 +149,8 @@ async function importOriginalCatalog(silent = false) {
       const sb = writeBatch(db);
       sList.forEach(item => {
         const { docId, ...data } = item;
-        sb.set(doc(db, 'suppliers', docId), { ...data, createdAt: now, createdBy: currentUser.uid }, { merge: true });
+        const existsSup = suppliers.some(s => s.id === docId);
+        sb.set(doc(db, 'suppliers', docId), existsSup ? { ...data } : { ...data, createdAt: serverTimestamp(), createdBy: currentUser.uid }, { merge: true });
       });
       await sb.commit();
     }
@@ -155,7 +159,7 @@ async function importOriginalCatalog(silent = false) {
     if (terminals.length === 0) {
       const tb = writeBatch(db);
       DEMO_TERMINALS.forEach(item => {
-        tb.set(doc(db, 'terminals', item.code), { ...item, updatedAt: now, updatedBy: currentUser.uid }, { merge: true });
+        tb.set(doc(db, 'terminals', item.code), { ...item, updatedAt: serverTimestamp(), updatedBy: currentUser.uid }, { merge: true });
       });
       await tb.commit();
     }
@@ -268,32 +272,36 @@ function subscribeData() {
 
   if (acc.pos) {
     unsubscribers.push(onSnapshot(query(collection(db, 'held_orders'), orderBy('createdAt', 'desc')), snap => {
-      heldOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      heldOrders = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
       renderHeldOrders();
     }, () => {}));
   }
 
   if (acc.canManageStock || acc.canAuditFinance) {
     unsubscribers.push(onSnapshot(collection(db, 'suppliers'), snap => {
-      suppliers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      suppliers = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
       suppliers.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'zh-Hant'));
       scheduleAdminRender();
     }, () => {}));
 
     unsubscribers.push(onSnapshot(query(collection(db, 'batches'), orderBy('createdAt', 'desc')), snap => {
-      batches = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      batches = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
       scheduleAdminRender();
     }, () => {}));
 
     unsubscribers.push(onSnapshot(query(collection(db, 'inventory_adjustments'), orderBy('createdAt', 'desc')), snap => {
-      adjustments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      adjustments = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
       scheduleAdminRender();
     }, () => {}));
   }
 
   if (acc.canAuditFinance || acc.canProcessReturn) {
     unsubscribers.push(onSnapshot(query(collection(db, 'sales'), orderBy('createdAt', 'desc')), snap => {
-      sales = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      sales = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
       scheduleAdminRender();
     }, () => {}));
   }
@@ -313,8 +321,8 @@ function subscribeData() {
     }, () => {}));
 
     unsubscribers.push(onSnapshot(collection(db, 'preassigned_users'), snap => {
-      preassignedList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      preassignedList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      preassignedList = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
+      preassignedList.sort((a, b) => toIsoString(b.createdAt).localeCompare(toIsoString(a.createdAt)));
       scheduleAdminRender();
     }, () => {}));
   }
@@ -337,7 +345,7 @@ function syncTerminalSelectors() {
     activeTerminalCode = currentUserProfile.terminalId;
   }
 
-  navSel.innerHTML = source.map(t => `<option value="${t.code}">${t.code}（${t.name}）</option>`).join('');
+  navSel.innerHTML = source.map(t => `<option value="${escHtml(t.code)}">${escHtml(t.code)}（${escHtml(t.name)}）</option>`).join('');
   if (mobSel) mobSel.innerHTML = navSel.innerHTML;
   if (source.some(t => t.code === activeTerminalCode)) navSel.value = activeTerminalCode;
   else if (!locked) {
@@ -361,7 +369,7 @@ function syncTerminalSelectors() {
   const filterSel = $('sales-terminal-filter');
   const prevF = filterSel.value;
   const allCodes = Array.from(new Set([...source.map(t => t.code), ...sales.map(s => s.terminalId).filter(Boolean)]));
-  filterSel.innerHTML = `<option value="">全部機台</option>` + allCodes.map(c => `<option value="${c}">${c}</option>`).join('');
+  filterSel.innerHTML = `<option value="">全部機台</option>` + allCodes.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
   if (prevF) filterSel.value = prevF;
 }
 
@@ -408,20 +416,20 @@ async function ensureUserProfile(user) {
           status: 'approved',
           terminalId: invite.terminalId || 'POS-1',
           active: true,
-          createdAt: now
+          createdAt: serverTimestamp()
         });
         batch.delete(preRef);
         await batch.commit();
       } else {
         await setDoc(ref, {
           displayName: bestName,
-          email: emailLower,
+          email: user.emailVerified === true ? emailLower : '',
           role: bootstrap ? 'admin' : 'staff',
           roles: bootstrap ? ['admin'] : ['staff'],
           status: bootstrap ? 'approved' : 'pending',
           terminalId: bootstrap ? 'ADMIN' : 'POS-1',
           active: bootstrap,
-          createdAt: now
+          createdAt: serverTimestamp()
         });
       }
     } else if (bootstrap) {
@@ -433,7 +441,7 @@ async function ensureUserProfile(user) {
           roles: ['admin'],
           status: 'approved',
           active: true,
-          updatedAt: now
+          updatedAt: serverTimestamp()
         });
       }
     } else if (invite && snap.data()?.status === 'pending') {
@@ -448,7 +456,7 @@ async function ensureUserProfile(user) {
         status: 'approved',
         terminalId: invite.terminalId || 'POS-1',
         active: true,
-        updatedAt: now
+        updatedAt: serverTimestamp()
       });
       batch.delete(preRef);
       await batch.commit();
@@ -740,6 +748,10 @@ function applyRoleUI() {
   if ($('cms-batch-del-btn')) $('cms-batch-del-btn').classList.toggle('hidden', !access.isAdmin);
   ['clear-batches-btn', 'clear-sales-btn'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !access.isAdmin); });
   if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
+  if ($('batch-pay-status')) {
+    if (!access.canAuditFinance) $('batch-pay-status').value = 'unpaid';
+    $('batch-pay-status').disabled = !access.canAuditFinance;
+  }
   if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
   if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
   if ($('supplier-form')) $('supplier-form').classList.toggle('hidden', !canStock);
@@ -820,11 +832,12 @@ function renderPOS() {
   const sel = $('product-select');
   if (lastRenderedSelectVer !== productsVersion || lastRenderedSelectFilter !== filter) {
     const prev = sel.value;
+    const activeProducts = products.filter(p => p.active !== false);
     const list = filter
-      ? products.filter(p => (p.name || '').toLowerCase().includes(filter) || (p.barcode || '').toLowerCase().includes(filter))
-      : products;
+      ? activeProducts.filter(p => (p.name || '').toLowerCase().includes(filter) || (p.barcode || '').toLowerCase().includes(filter))
+      : activeProducts;
     sel.innerHTML = list.length
-      ? list.map(p => `<option value="${p.id}">${p.name} — NT$${p.price}</option>`).join('')
+      ? list.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)} — NT$${escHtml(p.price)}</option>`).join('')
       : `<option value="">（尚無商品，請至進銷存管理新增或匯入資料庫）</option>`;
     if (prev && productById.has(prev) && (!filter || list.some(p => p.id === prev))) sel.value = prev;
     lastRenderedSelectVer = productsVersion;
@@ -851,12 +864,12 @@ function renderPOS() {
       subtotal += pr.lineSubtotal;
       itemDiscTotal += pr.lineDiscount;
       const priceLine = pr.hasDisc
-        ? `<span class="text-muted" style="text-decoration:line-through;font-size:0.75rem;">$${pr.origPrice}</span> <span class="text-danger font-weight-bold">NT$ ${pr.unitPrice}</span> × ${item.qty} = <strong>NT$ ${pr.lineSubtotal}</strong>${pr.note ? ` <span class="badge badge-danger py-0 px-1">${pr.note}</span>` : ''}`
+        ? `<span class="text-muted" style="text-decoration:line-through;font-size:0.75rem;">$${pr.origPrice}</span> <span class="text-danger font-weight-bold">NT$ ${pr.unitPrice}</span> × ${item.qty} = <strong>NT$ ${pr.lineSubtotal}</strong>${pr.note ? ` <span class="badge badge-danger py-0 px-1">${escHtml(pr.note)}</span>` : ''}`
         : `NT$ ${pr.unitPrice} × ${item.qty} = <strong>NT$ ${pr.lineSubtotal}</strong>`;
       return `
         <li class="list-group-item d-flex justify-content-between align-items-center">
           <div style="min-width:0;flex:1;" class="mr-2">
-            <div class="font-weight-bold text-truncate">${p.name}</div>
+            <div class="font-weight-bold text-truncate">${escHtml(p.name)}</div>
             <div class="small text-muted tabular-nums">${priceLine}</div>
           </div>
           <div class="d-flex align-items-center flex-shrink-0" style="gap:4px;">
@@ -925,7 +938,7 @@ function renderPOS() {
         return `
           <li class="list-group-item py-2 px-2 d-flex justify-content-between align-items-center" style="gap:6px;">
             <div style="min-width:0;flex:1;">
-              <div class="small font-weight-bold text-truncate">${p.name}</div>
+              <div class="small font-weight-bold text-truncate">${escHtml(p.name)}</div>
               <div class="text-muted tabular-nums" style="font-size:0.74rem;">${pr.hasDisc ? `<span class="text-danger">折後NT$${pr.unitPrice}</span>` : `NT$${pr.unitPrice}`} × ${item.qty} = <strong>NT$${pr.lineSubtotal}</strong></div>
             </div>
             <div class="d-flex align-items-center flex-shrink-0" style="gap:3px;">
@@ -1014,6 +1027,11 @@ async function checkout() {
       showMsg('error', '實收金額格式錯誤');
       return;
     }
+    if (!acc.canDiscountOrCredit && cart.length > 5) {
+      showMsg('error', '機動志工單筆原價結帳上限為 5 項商品，請分單結帳');
+      btn.disabled = cart.length === 0;
+      return;
+    }
     const cartSnapshot = cart.map(ci => ({
       id: ci.id,
       qty: ci.qty,
@@ -1034,8 +1052,11 @@ async function checkout() {
 
       let subtotal = 0, totalCost = 0;
       const items = [];
+      const stockDeltas = {};
       for (const entry of prodSnaps) {
         const pd = entry.snap.data();
+        if (pd.active === false) throw new Error(`商品「${pd.name}」已停用，無法結帳`);
+        stockDeltas[entry.ref.id] = entry.qty;
         const origPrice = Number(pd.price || 0);
         const cost = Number(pd.cost || 0);
         const hasDisc = entry.discountPrice !== null && entry.discountPrice !== origPrice;
@@ -1069,16 +1090,18 @@ async function checkout() {
         change = received - total;
       }
 
-      // 2. 原子寫入：序號 + 扣庫 + 異動流水 + 銷售單
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      // 2. 原子寫入：序號 + 扣庫（綁定 lastSaleId） + 異動流水（綁定 saleId） + 銷售單（含 stockDeltas）
+      const saleRef = doc(collection(db, 'sales'));
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
       for (const entry of prodSnaps) {
         const pd = entry.snap.data();
         const beforeStock = Number(pd.stock || 0);
         const afterStock = beforeStock - entry.qty;
         tx.update(entry.ref, {
           stock: afterStock,
-          updatedAt: now,
-          updatedBy: currentUser.uid
+          updatedAt: serverTimestamp(),
+          updatedBy: currentUser.uid,
+          lastSaleId: saleRef.id
         });
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId: entry.ref.id,
@@ -1089,14 +1112,14 @@ async function checkout() {
           afterStock,
           reason: `${terminalId} 結帳扣庫`,
           refNo: seqInfo.receiptNo,
+          saleId: saleRef.id,
           operatorName: cashierName,
           terminalId,
-          createdAt: now,
+          createdAt: serverTimestamp(),
           createdBy: currentUser.uid
         });
       }
 
-      const saleRef = doc(collection(db, 'sales'));
       const saleData = {
         receiptNo: seqInfo.receiptNo,
         isVoid: false,
@@ -1112,11 +1135,13 @@ async function checkout() {
         terminalId,
         cashierName,
         items,
-        createdAt: now,
+        stockDeltas,
+        productIds: items.map(i => i.productId),
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       };
       tx.set(saleRef, saleData);
-      return { id: saleRef.id, ...saleData };
+      return { id: saleRef.id, ...saleData, createdAt: now };
     });
 
     cart = [];
@@ -1151,22 +1176,39 @@ async function voidSale(saleId) {
   const operatorName = getOperatorName();
   try {
     const res = await runTransaction(db, async tx => {
+      const origRef = doc(db, 'sales', saleId);
+      const origSnap = await tx.get(origRef);
+      if (!origSnap.exists()) throw new Error('找不到原始銷售單');
+      const origDoc = origSnap.data();
+      if (origDoc.isVoid || origDoc.isFullyVoided || Number(origDoc.refundedTotal || 0) > 0) {
+        throw new Error('此單據已沖銷或已有部分退貨，請改用單品「退此項」');
+      }
       const seqInfo = await allocateSeqTx(tx, 'R', now);
+      const qtyByPid = new Map();
+      for (const it of (origDoc.items || [])) {
+        if (!it.productId || !(Number(it.qty) > 0)) continue;
+        const prev = qtyByPid.get(it.productId) || { qty: 0, name: it.name || '' };
+        qtyByPid.set(it.productId, { qty: prev.qty + Number(it.qty), name: prev.name || it.name || '' });
+      }
       const itemSnaps = [];
-      for (const it of (orig.items || [])) {
-        if (!it.productId) continue;
-        const pRef = doc(db, 'products', it.productId);
+      for (const [pid, meta] of qtyByPid.entries()) {
+        const pRef = doc(db, 'products', pid);
         const pSnap = await tx.get(pRef);
-        if (pSnap.exists()) itemSnaps.push({ ref: pRef, snap: pSnap, qty: Number(it.qty || 0), name: it.name });
+        if (pSnap.exists()) itemSnaps.push({ ref: pRef, snap: pSnap, qty: meta.qty, name: meta.name });
       }
 
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      const revRef = doc(collection(db, 'sales'));
+      // 全單沖銷：stockDeltas 必須與原單完全一致（規則比對），含已刪除商品之鍵
+      const stockDeltas = { ...(origDoc.stockDeltas || {}) };
+      const absTotal = Math.abs(Number(origDoc.total || 0));
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
+      tx.update(origRef, { refundedTotal: absTotal, isFullyVoided: true, returnedQty: origDoc.stockDeltas || {}, lastVoidId: revRef.id });
       for (const entry of itemSnaps) {
         const pd = entry.snap.data();
         const beforeStock = Number(pd.stock || 0);
         const afterStock = beforeStock + entry.qty;
         tx.update(entry.ref, {
-          stock: afterStock, updatedAt: now, updatedBy: currentUser.uid
+          stock: afterStock, updatedAt: serverTimestamp(), updatedBy: currentUser.uid, lastSaleId: revRef.id
         });
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId: entry.ref.id,
@@ -1177,28 +1219,29 @@ async function voidSale(saleId) {
           afterStock,
           reason: `沖銷原單 ${noLabel}：${reason || '退貨沖銷'}`,
           refNo: seqInfo.receiptNo,
+          saleId: revRef.id,
           operatorName,
-          terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
-          createdAt: now,
+          terminalId: activeTerminalCode || origDoc.terminalId || 'ADMIN',
+          createdAt: serverTimestamp(),
           createdBy: currentUser.uid
         });
       }
 
-      const revRef = doc(collection(db, 'sales'));
       tx.set(revRef, {
         receiptNo: seqInfo.receiptNo,
         isVoid: true,
         voidOf: saleId,
         voidReason: reason || '退貨沖銷',
-        payment: orig.payment,
-        total: -Math.abs(Number(orig.total || 0)),
-        profit: -Number(orig.profit || 0),
-        received: -Math.abs(Number(orig.received ?? orig.total ?? 0)),
-        change: -Math.abs(Number(orig.change || 0)),
-        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+        payment: origDoc.payment,
+        total: -absTotal,
+        profit: -Number(origDoc.profit || 0),
+        received: -Math.abs(Number(origDoc.received ?? origDoc.total ?? 0)),
+        change: -Math.abs(Number(origDoc.change || 0)),
+        terminalId: activeTerminalCode || origDoc.terminalId || 'ADMIN',
         cashierName: operatorName,
-        items: orig.items || [],
-        createdAt: now,
+        items: origDoc.items || [],
+        stockDeltas,
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       return seqInfo.receiptNo;
@@ -1215,28 +1258,63 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   if (!orig || orig.isVoid) return;
   const item = (orig.items || [])[itemIdx];
   if (!item) return;
-  const raw = await uiPrompt(`部分退貨「${item.name}」（原購 ${maxQty} 件）\n請輸入退貨數量（1～${maxQty}）：`, '1');
+  const alreadyRet = Number((orig.returnedQty || {})[item.productId] || 0);
+  const retLeft = Math.min(Number(maxQty), Number(item.qty || 0) - alreadyRet);
+  if (!(retLeft >= 1)) {
+    return showToast('error', `「${item.name}」已全數退回，無可退數量（原購 ${item.qty} 件，已退 ${alreadyRet} 件）`);
+  }
+  const raw = await uiPrompt(`部分退貨「${item.name}」（原購 ${item.qty} 件，已退 ${alreadyRet} 件，最多可退 ${retLeft} 件）\n請輸入退貨數量（1～${retLeft}）：`, '1');
   if (raw === null) return;
   const rQty = Math.floor(Number(raw));
-  if (!Number.isFinite(rQty) || rQty < 1 || rQty > maxQty) {
-    return showToast('error', `請輸入 1 到 ${maxQty} 之間的整數`);
+  if (!Number.isFinite(rQty) || rQty < 1 || rQty > retLeft) {
+    return showToast('error', `請輸入 1 到 ${retLeft} 之間的整數（此品項最多還可退 ${retLeft} 件）`);
   }
   const now = new Date().toISOString();
   const operatorName = getOperatorName();
   const noLabel = orig.receiptNo || orig.id.slice(0, 8);
-  const retTotal = Number(item.price || 0) * rQty;
-  const retProfit = (Number(item.price || 0) - Number(item.cost || 0)) * rQty;
   try {
     const resNo = await runTransaction(db, async tx => {
+      const origRef = doc(db, 'sales', saleId);
+      const origSnap = await tx.get(origRef);
+      if (!origSnap.exists()) throw new Error('找不到原始銷售單');
+      const origDoc = origSnap.data();
+      if (origDoc.isVoid || origDoc.isFullyVoided) throw new Error('此單據已沖銷或退貨完畢');
+      const origTotal = Math.max(0, Number(origDoc.total || 0));
+      const prevRefunded = Math.max(0, Number(origDoc.refundedTotal || 0));
+      const remaining = Math.max(0, Math.round((origTotal - prevRefunded) * 100) / 100);
+      if (origTotal > 0 && remaining <= 0) throw new Error('此單據可退金額已退滿');
+      const origSub = Number(origDoc.subtotal ?? origTotal) || 0;
+      const ratio = (origSub > 0 && origTotal < origSub) ? (origTotal / origSub) : 1;
+      const rawLineAmt = Number(item.price || 0) * rQty;
+      const retTotal = origTotal > 0 ? Math.min(remaining, Math.round(rawLineAmt * ratio * 100) / 100) : 0;
+      if (origTotal > 0 && retTotal < 0.01) {
+        throw new Error('此品項可退金額為 0（免費品或折扣後金額為 0），無法單項退貨；請改用整單沖銷');
+      }
+      // 規則要求退貨單 profit <= 0（不可藉退貨灌高利潤）
+      const retProfit = Math.max(0, Math.round((retTotal - Number(item.cost || 0) * rQty) * 100) / 100);
+      const nextRefunded = Math.round((prevRefunded + retTotal) * 100) / 100;
+      const fullyReturned = origTotal > 0 ? (nextRefunded >= origTotal - 0.005) : true;
+
       const seqInfo = await allocateSeqTx(tx, 'R', now);
       const pRef = doc(db, 'products', item.productId);
       const pSnap = await tx.get(pRef);
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      const revRef = doc(collection(db, 'sales'));
+      const stockDeltas = pSnap.exists() ? { [item.productId]: rQty } : {};
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
+      const nextReturnedQty = pSnap.exists()
+        ? { ...(origDoc.returnedQty || {}), [item.productId]: Number((origDoc.returnedQty || {})[item.productId] || 0) + rQty }
+        : (origDoc.returnedQty || null);
+      tx.update(origRef, {
+        refundedTotal: nextRefunded,
+        ...(fullyReturned ? { isFullyVoided: true } : {}),
+        ...(nextReturnedQty ? { returnedQty: nextReturnedQty } : {}),
+        lastVoidId: revRef.id
+      });
       if (pSnap.exists()) {
         const pd = pSnap.data();
         const beforeStock = Number(pd.stock || 0);
         const afterStock = beforeStock + rQty;
-        tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+        tx.update(pRef, { stock: afterStock, updatedAt: serverTimestamp(), updatedBy: currentUser.uid, lastSaleId: revRef.id });
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId: pRef.id,
           productName: item.name || pd.name,
@@ -1246,26 +1324,28 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
           afterStock,
           reason: `部分退貨（原單 ${noLabel}）`,
           refNo: seqInfo.receiptNo,
+          saleId: revRef.id,
           operatorName,
-          terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
-          createdAt: now,
+          terminalId: activeTerminalCode || origDoc.terminalId || 'ADMIN',
+          createdAt: serverTimestamp(),
           createdBy: currentUser.uid
         });
       }
-      tx.set(doc(collection(db, 'sales')), {
+      tx.set(revRef, {
         receiptNo: seqInfo.receiptNo,
         isVoid: true,
         voidOf: saleId,
         voidReason: `部分退貨：${item.name} × ${rQty}`,
-        payment: orig.payment,
+        payment: origDoc.payment,
         total: -Math.abs(retTotal),
         profit: -retProfit,
         received: -Math.abs(retTotal),
         change: 0,
-        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN',
+        terminalId: activeTerminalCode || origDoc.terminalId || 'ADMIN',
         cashierName: operatorName,
-        items: [{ productId: item.productId, name: item.name, qty: rQty, price: Number(item.price || 0), cost: Number(item.cost || 0) }],
-        createdAt: now,
+        items: [{ productId: item.productId, name: item.name, qty: rQty, price: Number(item.price || 0), cost: Number(item.cost || 0), lineIdx: itemIdx }],
+        stockDeltas,
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       return seqInfo.receiptNo;
@@ -1305,7 +1385,7 @@ function renderMonthlyAndARAP() {
     topEl.innerHTML = top.length ? top.map((it, idx) => `
       <div>
         <div class="d-flex justify-content-between small mb-1">
-          <span class="font-weight-bold">${idx + 1}. ${it.name}</span>
+          <span class="font-weight-bold">${idx + 1}. ${escHtml(it.name)}</span>
           <span class="tabular-nums text-muted">${it.qty} 件 · <strong class="text-dark">${fmtMoney(it.rev)}</strong></span>
         </div>
         <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${Math.max(4, Math.round((it.rev / maxRev) * 100))}%;"></div></div>
@@ -1324,7 +1404,7 @@ function renderMonthlyAndARAP() {
     });
     const arRows = Array.from(arMap.values()).sort((a, b) => b.sum - a.sum);
     arBody.innerHTML = arRows.length ? arRows.map(r => `
-      <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-danger">${fmtMoney(r.sum)}</td></tr>`).join('')
+      <tr><td class="small font-weight-bold">${escHtml(r.name)}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-danger">${fmtMoney(r.sum)}</td></tr>`).join('')
       : '<tr><td colspan="3" class="text-center text-muted small py-2">無未收記帳</td></tr>';
   }
 
@@ -1340,7 +1420,7 @@ function renderMonthlyAndARAP() {
     });
     const apRows = Array.from(apMap.values()).sort((a, b) => b.sum - a.sum);
     apBody.innerHTML = apRows.length ? apRows.map(r => `
-      <tr><td class="small font-weight-bold">${r.name}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-warning">${fmtMoney(r.sum)}</td></tr>`).join('')
+      <tr><td class="small font-weight-bold">${escHtml(r.name)}</td><td class="text-right tabular-nums small">${r.count}</td><td class="text-right tabular-nums font-weight-bold text-warning">${fmtMoney(r.sum)}</td></tr>`).join('')
       : '<tr><td colspan="3" class="text-center text-muted small py-2">無未付貨款</td></tr>';
   }
 }
@@ -1418,7 +1498,7 @@ function renderAdmin() {
 
   // Supplier datalist
   const supNames = Array.from(new Set([...suppliers.map(s => s.name), ...products.map(p => p.supplier).filter(Boolean)]));
-  $('supplier-datalist').innerHTML = supNames.map(n => `<option value="${n}"></option>`).join('');
+  $('supplier-datalist').innerHTML = supNames.map(n => `<option value="${escHtml(n)}"></option>`).join('');
 
   // 1. Overview
   renderDailyClose();
@@ -1458,8 +1538,8 @@ function renderAdmin() {
   const statRows = Object.values(termStats).sort((a, b) => b.rev - a.rev);
   $('overview-terminals-tbody').innerHTML = statRows.length ? statRows.map(r => `
     <tr>
-      <td><span class="badge badge-dark">${r.code}</span></td>
-      <td>${r.name}</td>
+      <td><span class="badge badge-dark">${escHtml(r.code)}</span></td>
+      <td>${escHtml(r.name)}</td>
       <td class="text-right tabular-nums">${r.count}</td>
       <td class="text-right font-weight-bold tabular-nums">${fmtMoney(r.rev)}</td>
       <td class="text-right text-success tabular-nums">${fmtMoney(r.profit)}</td>
@@ -1468,8 +1548,8 @@ function renderAdmin() {
 
   $('overview-lowstock-tbody').innerHTML = lowList.length ? lowList.map(p => `
     <tr>
-      <td class="font-weight-bold">${p.name}</td>
-      <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : 'stock-low'}">${p.stock}</td>
+      <td class="font-weight-bold">${escHtml(p.name)}</td>
+      <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : 'stock-low'}">${escHtml(p.stock)}</td>
       <td class="text-right tabular-nums text-muted">${p.lowStock ?? 5}</td>
     </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有商品庫存充足</td></tr>`;
 
@@ -1532,14 +1612,14 @@ function renderAdmin() {
     return `
       <tr>
         ${chkCell}
-        <td class="small tabular-nums ${needBc ? 'text-warning' : 'text-muted'}">${p.barcode || '未綁定'}</td>
-        <td class="font-weight-bold">${p.name}</td>
-        <td class="small">${p.category}</td>
-        <td class="small text-muted">${p.supplier || '—'}</td>
-        <td class="text-right tabular-nums">NT${p.cost}</td>
-        <td class="text-right tabular-nums font-weight-bold">NT${p.price}</td>
+        <td class="small tabular-nums ${needBc ? 'text-warning' : 'text-muted'}">${escHtml(p.barcode || '未綁定')}</td>
+        <td class="font-weight-bold">${escHtml(p.name)}</td>
+        <td class="small">${escHtml(p.category)}</td>
+        <td class="small text-muted">${escHtml(p.supplier || '—')}</td>
+        <td class="text-right tabular-nums">NT${escHtml(p.cost)}</td>
+        <td class="text-right tabular-nums font-weight-bold">NT${escHtml(p.price)}</td>
         <td class="text-right tabular-nums text-muted">${m}%</td>
-        <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${p.stock}</td>
+        <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${escHtml(p.stock)}</td>
         <td class="text-right text-nowrap">
           ${(adminAcc.canManageStock && needBc) ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
           <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼／貨架卡工作台套印此商品">印標籤</button>
@@ -1603,7 +1683,7 @@ function renderAdmin() {
   // 3. Purchases & Suppliers
   const bp = $('batch-product');
   const prevBP = bp.value;
-  bp.innerHTML = products.map(p => `<option value="${p.id}">${p.name}（現存 ${p.stock}）</option>`).join('');
+  bp.innerHTML = products.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)}（現存 ${escHtml(p.stock)}）</option>`).join('');
   if (prevBP && products.some(p => p.id === prevBP)) bp.value = prevBP;
   const curBP = products.find(p => p.id === bp.value);
   if (curBP && !$('batch-cost').value) $('batch-cost').value = curBP.cost;
@@ -1629,17 +1709,17 @@ function renderAdmin() {
       ? ` <button type="button" data-voidbatch="${b.id}" class="btn btn-outline-danger btn-sm py-0 px-2">作廢</button>`
       : '';
     const printBadge = b.printStatus
-      ? `<div class="small text-info font-weight-bold">${b.printStatus}</div>`
+      ? `<div class="small text-info font-weight-bold">${escHtml(b.printStatus)}</div>`
       : '';
     return `
     <tr class="${isVoid ? 'table-danger' : hasVoid ? 'text-muted' : ''}">
-      <td class="small text-muted tabular-nums">${fmtTime(b.createdAt)}</td>
-      <td class="font-weight-bold">${b.productName}${b.receiptNo ? `<div class="small text-muted font-weight-normal">${b.receiptNo}</div>` : ''}</td>
-      <td>${b.supplier}</td>
+      <td class="small text-muted tabular-nums">${escHtml(fmtTime(b.createdAt))}</td>
+      <td class="font-weight-bold">${escHtml(b.productName)}${b.receiptNo ? `<div class="small text-muted font-weight-normal">${escHtml(b.receiptNo)}</div>` : ''}</td>
+      <td>${escHtml(b.supplier)}</td>
       <td class="text-right ${isVoid ? 'text-danger' : 'text-success'} font-weight-bold tabular-nums">${qtyNum > 0 ? '+' : ''}${qtyNum}</td>
-      <td class="text-right tabular-nums">NT$${b.cost}</td>
+      <td class="text-right tabular-nums">NT$${escHtml(b.cost)}</td>
       <td class="text-right font-weight-bold tabular-nums">${fmtMoney(qtyNum * Number(b.cost))}</td>
-      <td class="small text-muted">${isVoid ? (b.voidReason || '作廢沖銷') : (b.note || '—')}${printBadge}</td>
+      <td class="small text-muted">${escHtml(isVoid ? (b.voidReason || '作廢沖銷') : (b.note || '—'))}${printBadge}</td>
       <td class="small text-nowrap">${payCell}${printBtn}${voidBtn}</td>
     </tr>`;
   }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無進貨紀錄</td></tr>`;
@@ -1647,7 +1727,7 @@ function renderAdmin() {
     btn.onclick = async () => {
       try {
         await updateDoc(doc(db, 'batches', btn.dataset.paybatch), {
-          payStatus: 'paid', paidAt: new Date().toISOString(), paidBy: currentUser.uid
+          payStatus: 'paid', paidAt: serverTimestamp(), paidBy: currentUser.uid
         });
         showToast('success', '已標記廠商貨款為已付款');
       } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); }
@@ -1686,8 +1766,8 @@ function renderAdmin() {
   $('suppliers-tbody').innerHTML = suppliers.length ? suppliers.map(s => `
     <tr>
       <td>
-        <div class="font-weight-bold small">${s.name}</div>
-        <div class="text-muted" style="font-size:0.75rem;">${[s.contact, s.phone].filter(Boolean).join(' · ') || '—'}</div>
+        <div class="font-weight-bold small">${escHtml(s.name)}</div>
+        <div class="text-muted" style="font-size:0.75rem;">${escHtml([s.contact, s.phone].filter(Boolean).join(' · ') || '—')}</div>
       </td>
       <td class="text-right text-nowrap">
         ${adminAcc.canManageStock ? `<button data-editsup="${s.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
@@ -1724,36 +1804,37 @@ function renderAdmin() {
   $('sales-tbody').innerHTML = slist.length ? slist.map(o => {
     const open = expandedSale === o.id;
     const isVoid = Boolean(o.isVoid);
-    const alreadyVoided = !isVoid && voidedSet.has(o.id);
+    const alreadyVoided = !isVoid && (o.isFullyVoided === true || voidedSet.has(o.id));
+    const fullyRefunded = !isVoid && Number(o.total || 0) > 0 && Number(o.refundedTotal || 0) >= Number(o.total || 0) - 0.005;
     const noLabel = o.receiptNo || o.id.slice(0, 8);
     const badgeHtml = isVoid
       ? ' <span class="badge badge-danger ml-1">沖銷紅字</span>'
-      : alreadyVoided
+      : (alreadyVoided || fullyRefunded)
         ? ' <span class="badge badge-secondary ml-1">已沖銷</span>'
         : '';
-    const canSettleCredit = !isVoid && !alreadyVoided && adminAcc.canAuditFinance && o.payment === '記帳' && o.creditStatus !== 'paid';
-    const canReturnSale = !isVoid && !alreadyVoided && adminAcc.canProcessReturn;
+    const canSettleCredit = !isVoid && !alreadyVoided && !fullyRefunded && adminAcc.canAuditFinance && o.payment === '記帳' && o.creditStatus !== 'paid';
+    const canReturnSale = !isVoid && !alreadyVoided && !fullyRefunded && adminAcc.canProcessReturn;
     return `
       <tr data-sale="${o.id}" style="cursor:pointer;${isVoid ? 'background:#fff1f2;' : ''}">
-        <td class="small font-weight-bold tabular-nums">${noLabel}${badgeHtml}</td>
-        <td class="small text-muted tabular-nums">${fmtTime(o.createdAt)}</td>
-        <td><span class="badge badge-info">${o.terminalId || 'POS-1'}</span></td>
-        <td class="small">${o.cashierName || '—'}</td>
-        <td class="small">${o.payment}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${o.creditCustomer}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : ' <span class="badge badge-warning">未收</span>') : ''}</td>
+        <td class="small font-weight-bold tabular-nums">${escHtml(noLabel)}${badgeHtml}</td>
+        <td class="small text-muted tabular-nums">${escHtml(fmtTime(o.createdAt))}</td>
+        <td><span class="badge badge-info">${escHtml(o.terminalId || 'POS-1')}</span></td>
+        <td class="small">${escHtml(o.cashierName || '—')}</td>
+        <td class="small">${escHtml(o.payment)}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${escHtml(o.creditCustomer)}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : ' <span class="badge badge-warning">未收</span>') : ''}</td>
         <td class="text-right font-weight-bold tabular-nums ${isVoid ? 'text-danger' : ''}">${fmtMoney(o.total)}</td>
         <td class="text-right tabular-nums ${isVoid ? 'text-danger' : 'text-success'}">${adminAcc.canAuditFinance ? fmtMoney(o.profit) : '—'}</td>
         <td class="text-right small text-primary">${open ? '收合 ▲' : '查看 ▼'}</td>
       </tr>
       ${open ? `<tr class="bg-light"><td colspan="8" class="px-4 py-2 small">
         ${(o.items || []).map((i, idx) => `<div class="d-flex justify-content-between align-items-center py-1" style="gap:8px;">
-          <span>${i.name} × ${i.qty}（單價 NT${i.price}）</span>
+          <span>${escHtml(i.name)} × ${escHtml(i.qty)}（單價 NT${escHtml(i.price)}）</span>
           <span class="d-flex align-items-center" style="gap:8px;">
             <span class="tabular-nums">NT${Number(i.price) * i.qty}</span>
             ${(canReturnSale && i.productId)
               ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${i.qty}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項</button>` : ''}
           </span>
         </div>`).join('')}
-        ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${o.voidReason}</div>` : ''}
+        ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${escHtml(o.voidReason)}</div>` : ''}
         <div class="text-right mt-2 pt-2 border-top d-flex flex-wrap justify-content-end" style="gap:8px;">
           <button type="button" data-reprint-sale="${o.id}" class="btn btn-outline-dark btn-sm font-weight-bold">🖨 列印明細（補印）</button>
           ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
@@ -1780,7 +1861,7 @@ function renderAdmin() {
       e.stopPropagation();
       try {
         await updateDoc(doc(db, 'sales', btn.dataset.settleCredit), {
-          creditStatus: 'paid', creditPaidAt: new Date().toISOString(), creditPaidBy: currentUser.uid
+          creditStatus: 'paid', creditPaidAt: serverTimestamp(), creditPaidBy: currentUser.uid
         });
         showToast('success', '記帳已核銷為已收款');
       } catch (err) { showToast('error', '核銷失敗：' + (err?.message || err)); }
@@ -1802,7 +1883,7 @@ function renderAdmin() {
   // 5. Inventory & Adjustments
   const ap = $('adj-product');
   const prevAP = ap.value;
-  ap.innerHTML = products.map(p => `<option value="${p.id}">${p.name}（系統現存 ${p.stock}）</option>`).join('');
+  ap.innerHTML = products.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)}（系統現存 ${escHtml(p.stock)}）</option>`).join('');
   if (prevAP && products.some(p => p.id === prevAP)) ap.value = prevAP;
   updateAdjPreview();
 
@@ -1823,13 +1904,13 @@ function renderAdmin() {
   $('adjustments-tbody').innerHTML = adjustments.length ? adjustments.map(a => `
     <tr>
       <td class="small text-muted tabular-nums">${fmtTime(a.createdAt)}</td>
-      <td><span class="badge ${typeCls[a.type] || 'badge-secondary'}">${a.type}</span></td>
-      <td class="font-weight-bold">${a.productName}</td>
-      <td class="text-right tabular-nums text-muted">${a.beforeStock}</td>
-      <td class="text-right tabular-nums font-weight-bold ${a.delta >= 0 ? 'text-success' : 'text-danger'}">${a.delta >= 0 ? '+' : ''}${a.delta}</td>
-      <td class="text-right tabular-nums font-weight-bold">${a.afterStock}</td>
-      <td class="small">${a.terminalId || '—'} / ${a.operatorName || '—'}</td>
-      <td class="small text-muted">${a.reason || '—'}</td>
+      <td><span class="badge ${typeCls[a.type] || 'badge-secondary'}">${escHtml(a.type)}</span></td>
+      <td class="font-weight-bold">${escHtml(a.productName)}</td>
+      <td class="text-right tabular-nums text-muted">${escHtml(a.beforeStock)}</td>
+      <td class="text-right tabular-nums font-weight-bold ${a.delta >= 0 ? 'text-success' : 'text-danger'}">${a.delta >= 0 ? '+' : ''}${escHtml(a.delta)}</td>
+      <td class="text-right tabular-nums font-weight-bold">${escHtml(a.afterStock)}</td>
+      <td class="small">${escHtml(a.terminalId || '—')} / ${escHtml(a.operatorName || '—')}</td>
+      <td class="small text-muted">${escHtml(a.reason || '—')}</td>
     </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">尚無庫存異動紀錄</td></tr>`;
 
   // 6. Staff / Terminals
@@ -1840,13 +1921,13 @@ function renderAdmin() {
     return `
       <div class="terminal-card ${isActive ? '' : 'is-inactive'}">
         <div class="terminal-card-top">
-          <span class="terminal-code-badge">${t.code}</span>
+          <span class="terminal-code-badge">${escHtml(t.code)}</span>
           <span class="badge ${isActive ? 'badge-success' : 'badge-secondary'} badge-pill px-2 py-1">${isActive ? '啟用中' : '已停用'}</span>
         </div>
         <div>
-          <div class="terminal-name">${t.name}</div>
+          <div class="terminal-name">${escHtml(t.name)}</div>
           <div class="terminal-meta mt-1">
-            <span>指派：<strong>${t.operatorName || '未指派'}</strong></span>
+            <span>指派：<strong>${escHtml(t.operatorName || '未指派')}</strong></span>
             <span class="badge ${r.cls} px-2 py-1">${r.text}</span>
           </div>
         </div>
@@ -1885,7 +1966,7 @@ function renderAdmin() {
   if ($('preassign-form')) $('preassign-form').classList.toggle('hidden', !amAdmin);
   if ($('pre-terminal')) {
     const prevPT = $('pre-terminal').value || 'POS-1';
-    $('pre-terminal').innerHTML = termChoices.map(c => `<option value="${c}">${c}</option>`).join('');
+    $('pre-terminal').innerHTML = termChoices.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
     if (termChoices.includes(prevPT)) $('pre-terminal').value = prevPT;
   }
 
@@ -1919,14 +2000,14 @@ function renderAdmin() {
       return `
         <div class="user-card is-preassigned">
           <div class="user-identity">
-            <div class="user-avatar">${init}</div>
+            <div class="user-avatar">${escHtml(init)}</div>
             <div>
               <div class="user-name-row">
-                <span class="user-display-name">${p.displayName || `${p.email?.split('@')[0]}（預先指派）`}</span>
+                <span class="user-display-name">${escHtml(p.displayName || `${p.email?.split('@')[0]}（預先指派）`)}</span>
                 <span class="badge badge-info badge-pill px-2 py-1">預先指派 · 待首次登入</span>
                 ${renderRoleBadges(p)}
               </div>
-              <div class="user-email">${p.email}</div>
+              <div class="user-email">${escHtml(p.email)}</div>
             </div>
           </div>
           <div class="user-controls" style="flex: 1 1 420px; justify-content: flex-end;">
@@ -1966,7 +2047,7 @@ function renderAdmin() {
           await updateDoc(doc(db, 'preassigned_users', id), {
             role,
             roles,
-            updatedAt: new Date().toISOString()
+            updatedAt: serverTimestamp()
           });
           showToast('success', '已更新預先指派角色');
         } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
@@ -1982,7 +2063,7 @@ function renderAdmin() {
         try {
           await updateDoc(doc(db, 'preassigned_users', id), {
             permissions: nextPerms,
-            updatedAt: new Date().toISOString()
+            updatedAt: serverTimestamp()
           });
           showToast('success', '已更新預先指派細項權限');
         } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
@@ -1993,7 +2074,7 @@ function renderAdmin() {
         try {
           await updateDoc(doc(db, 'preassigned_users', sel.dataset.preterm), {
             terminalId: sel.value,
-            updatedAt: new Date().toISOString()
+            updatedAt: serverTimestamp()
           });
           showToast('success', '已更新預先指派機台');
         } catch (err) { showToast('error', '更新失敗：' + (err?.message || err)); renderAdmin(); }
@@ -2027,15 +2108,15 @@ function renderAdmin() {
     return `
       <div class="user-card ${isPending ? 'is-pending' : ''} ${isDisabled ? 'is-disabled' : ''}">
         <div class="user-identity">
-          <div class="user-avatar">${initial}</div>
+          <div class="user-avatar">${escHtml(initial)}</div>
           <div>
             <div class="user-name-row">
-              <span class="user-display-name">${u.displayName || '—'}</span>
+              <span class="user-display-name">${escHtml(u.displayName || '—')}</span>
               ${stBadge}
               ${renderRoleBadges(u)}
               ${isSelf ? '<span class="badge badge-info badge-pill px-2 py-1">您</span>' : ''}
             </div>
-            <div class="user-email">${u.email || '—'}</div>
+            <div class="user-email">${escHtml(u.email || '—')}</div>
           </div>
         </div>
         <div class="user-controls" style="flex: 1 1 420px; justify-content: flex-end;">
@@ -2082,7 +2163,7 @@ function renderAdmin() {
         await updateDoc(doc(db, 'users', uid), {
           role,
           roles,
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         });
         showToast('success', `已更新角色：${roles.map(x => ROLE_LABEL[x]?.text || x).join(' + ')}`);
       } catch (err) { showToast('error', '更新角色失敗：' + (err.message || err)); renderAdmin(); }
@@ -2098,7 +2179,7 @@ function renderAdmin() {
       try {
         await updateDoc(doc(db, 'users', uid), {
           permissions: nextPerms,
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         });
         showToast('success', '已更新個人細項權限');
       } catch (err) { showToast('error', '更新權限失敗：' + (err.message || err)); renderAdmin(); }
@@ -2109,7 +2190,7 @@ function renderAdmin() {
       try {
         await updateDoc(doc(db, 'users', sel.dataset.uterm), {
           terminalId: sel.value,
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         });
       } catch (err) { showToast('error', '更新機台失敗：' + (err.message || err)); renderAdmin(); }
     };
@@ -2127,7 +2208,7 @@ function renderAdmin() {
           role,
           roles,
           terminalId: termEl ? termEl.value : (target?.terminalId || 'POS-1'),
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         });
         showToast('success', '已核准啟用帳號');
       } catch (err) { showToast('error', '核准失敗：' + (err.message || err)); }
@@ -2140,7 +2221,7 @@ function renderAdmin() {
         await updateDoc(doc(db, 'users', btn.dataset.ureject), {
           status: 'rejected',
           active: false,
-          updatedAt: new Date().toISOString()
+          updatedAt: serverTimestamp()
         });
       } catch (err) { showToast('error', '停用失敗：' + (err.message || err)); }
     };
@@ -2430,7 +2511,7 @@ async function handleDecodedBarcode(decodedText) {
   playScanBeep();
   if (navigator.vibrate) navigator.vibrate(60);
 
-  const p = products.find(x => String(x.barcode || '').trim() === code);
+  const p = products.find(x => (scannerMode !== 'pos' || x.active !== false) && String(x.barcode || '').trim() === code);
 
   // 庫存頁「掃碼補綁」模式：將真實條碼寫入目標商品
   if (scannerMode === 'bind' && bindBarcodeTargetId) {
@@ -2441,7 +2522,7 @@ async function handleDecodedBarcode(decodedText) {
     if (dup && !await uiConfirm(`條碼「${code}」已綁定於「${dup.name}」，確定仍要重複綁定嗎？`)) return;
     try {
       await updateDoc(doc(db, 'products', targetId), {
-        barcode: code, updatedAt: new Date().toISOString(), updatedBy: currentUser.uid
+        barcode: code, updatedAt: serverTimestamp(), updatedBy: currentUser.uid
       });
       showToast('success', `已成功補綁條碼：${code}`);
     } catch (err) {
@@ -2590,6 +2671,7 @@ function findMatchingProducts(rawQuery) {
   const exact = [];
   const partial = [];
   for (const p of products) {
+    if (p.active === false) continue;
     const bc = String(p.barcode || '').toLowerCase();
     const nm = String(p.name || '').toLowerCase();
     if (bc === q) exact.push(p);
@@ -2625,7 +2707,7 @@ function bindQuickSuggest(inputEl, listEl, onPick, afterInput, onNotFound) {
     currentMatches = findMatchingProducts(q).slice(0, 8);
     if (!currentMatches.length) {
       const hint = onNotFound ? '（按 Enter 直接新增為新進貨商品）' : '';
-      listEl.innerHTML = `<li class="quick-suggest-item text-muted" style="cursor:${onNotFound ? 'pointer' : 'default'};" ${onNotFound ? 'data-notfound-create="1"' : ''}>找不到符合「${q}」的商品${hint}</li>`;
+      listEl.innerHTML = `<li class="quick-suggest-item text-muted" style="cursor:${onNotFound ? 'pointer' : 'default'};" ${onNotFound ? 'data-notfound-create="1"' : ''}>找不到符合「${escHtml(q)}」的商品${hint}</li>`;
       listEl.classList.remove('hidden');
       setOpenState(true);
       activeIdx = -1;
@@ -2641,8 +2723,8 @@ function bindQuickSuggest(inputEl, listEl, onPick, afterInput, onNotFound) {
       return `
         <li class="quick-suggest-item ${idx === activeIdx ? 'active' : ''}" data-sidx="${idx}">
           <div style="min-width:0;flex:1;">
-            <div class="font-weight-bold text-truncate">${p.name}</div>
-            <div class="quick-suggest-meta tabular-nums">${p.barcode || '無條碼'} · <span class="${stkCls}">庫存 ${p.stock}</span></div>
+            <div class="font-weight-bold text-truncate">${escHtml(p.name)}</div>
+            <div class="quick-suggest-meta tabular-nums">${escHtml(p.barcode || '無條碼')} · <span class="${stkCls}">庫存 ${escHtml(p.stock)}</span></div>
           </div>
           <div class="font-weight-bold text-primary tabular-nums flex-shrink-0">NT$${p.price}</div>
         </li>`;
@@ -2839,23 +2921,27 @@ function renderHeldOrders() {
     listEl.innerHTML = '<div class="text-center text-muted py-4 small">目前沒有保留中的訂單</div>';
     return;
   }
+  const canCreditHeld = getEffectiveAccess().canDiscountOrCredit;
   listEl.innerHTML = heldOrders.map(h => {
-    const preview = (h.items || []).slice(0, 3).map(i => `${i.name}×${i.qty}`).join('、') + ((h.items || []).length > 3 ? '…' : '');
+    const canActOnHeld = canCreditHeld || h.payment !== '記帳';
+    const preview = (h.items || []).slice(0, 3).map(i => `${escHtml(i.name)}×${escHtml(i.qty)}`).join('、') + ((h.items || []).length > 3 ? '…' : '');
     return `
       <div class="border rounded p-3 bg-white">
         <div class="d-flex justify-content-between align-items-start mb-1" style="gap:8px;">
           <div style="min-width:0;">
-            <strong class="text-dark">${h.note || '未命名保留單'}</strong>
-            <div class="small text-muted tabular-nums">${fmtTime(h.createdAt)} · ${h.operatorName || '—'}</div>
+            <strong class="text-dark">${escHtml(h.note || '未命名保留單')}</strong>
+            <div class="small text-muted tabular-nums">${escHtml(fmtTime(h.createdAt))} · ${escHtml(h.operatorName || '—')}</div>
           </div>
-          <span class="badge badge-info flex-shrink-0">${h.terminalId || 'POS-1'}</span>
+          <span class="badge badge-info flex-shrink-0">${escHtml(h.terminalId || 'POS-1')}</span>
         </div>
         <div class="small text-muted mb-2">${preview}</div>
         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
           <div class="small tabular-nums"><strong>${h.itemCount || 0}</strong> 項 · <strong class="text-primary">NT$ ${Number(h.total || 0).toLocaleString('zh-TW')}</strong></div>
           <div class="d-flex" style="gap:6px;">
-            <button type="button" data-del-held="${h.id}" class="btn btn-outline-danger btn-sm py-1 px-2">刪除</button>
-            <button type="button" data-recall-held="${h.id}" class="btn btn-success btn-sm py-1 px-3 font-weight-bold">叫回結帳</button>
+            ${canActOnHeld
+              ? `<button type="button" data-del-held="${h.id}" class="btn btn-outline-danger btn-sm py-1 px-2">刪除</button>
+                 <button type="button" data-recall-held="${h.id}" class="btn btn-success btn-sm py-1 px-3 font-weight-bold">叫回結帳</button>`
+              : `<span class="small text-muted">記帳掛單（需收銀員權限）</span>`}
           </div>
         </div>
       </div>`;
@@ -2892,7 +2978,7 @@ async function holdCurrentOrder() {
       itemCount,
       terminalId: activeTerminalCode || 'POS-1',
       operatorName: getOperatorName(),
-      createdAt: new Date().toISOString(),
+      createdAt: serverTimestamp(),
       createdBy: currentUser.uid
     });
     cart = [];
@@ -3202,10 +3288,10 @@ if ($('confirm-import-btn')) {
         const existing = row.barcode ? productByBarcode.get(row.barcode) : null;
         if (existing) {
           if (dupMode === 'skip') continue;
-          toWrite.push({ ref: doc(db, 'products', existing.id), data: { ...row, active: true, updatedAt: now, updatedBy: currentUser.uid }, merge: true });
+          toWrite.push({ ref: doc(db, 'products', existing.id), data: { ...row, active: true, updatedAt: serverTimestamp(), updatedBy: currentUser.uid }, merge: true });
           updated++;
         } else {
-          toWrite.push({ ref: doc(collection(db, 'products')), data: { ...row, active: true, updatedAt: now, updatedBy: currentUser.uid }, merge: false });
+          toWrite.push({ ref: doc(collection(db, 'products')), data: { ...row, active: true, updatedAt: serverTimestamp(), updatedBy: currentUser.uid }, merge: false });
           added++;
         }
         if (autoSup && row.supplier) supNames.add(row.supplier);
@@ -3226,7 +3312,7 @@ if ($('confirm-import-btn')) {
         for (let i = 0; i < newSups.length; i += 350) {
           const sb = writeBatch(db);
           newSups.slice(i, i + 350).forEach(name => {
-            sb.set(doc(collection(db, 'suppliers')), { name, contact: '', phone: '', note: '批次匯入自動建立', createdAt: now, createdBy: currentUser.uid });
+            sb.set(doc(collection(db, 'suppliers')), { name, contact: '', phone: '', note: '批次匯入自動建立', createdAt: serverTimestamp(), createdBy: currentUser.uid });
           });
           await sb.commit();
         }
@@ -3501,7 +3587,7 @@ if ($('execute-danger-wipe-btn')) {
               stock: 0,
               lowStock: Math.max(0, Number(p.lowStock ?? 5) || 0),
               active: p.active !== false,
-              updatedAt: nowIso,
+              updatedAt: serverTimestamp(),
               updatedBy: currentUser.uid
             });
           });
@@ -3559,7 +3645,7 @@ $('seed-terminals-btn').onclick = async () => {
   const batch = writeBatch(db);
   const now = new Date().toISOString();
   DEMO_TERMINALS.forEach(item => {
-    batch.set(doc(db, 'terminals', item.code), { ...item, updatedAt: now, updatedBy: currentUser.uid });
+    batch.set(doc(db, 'terminals', item.code), { ...item, updatedAt: serverTimestamp(), updatedBy: currentUser.uid });
   });
   await batch.commit();
   showToast('success', '已匯入預設機台：ADMIN / POS-1 / POS-2 / WH-1');
@@ -3579,7 +3665,7 @@ $('product-form').onsubmit = async e => {
     stock: Number($('edit-stock').value || 0),
     lowStock: Number($('edit-lowstock').value || 5),
     active: true,
-    updatedAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
     updatedBy: currentUser.uid
   };
   const extPayload = {
@@ -3633,11 +3719,14 @@ $('terminal-form').onsubmit = async e => {
     active: $('term-active').value === 'true',
     permissions,
     note: $('term-note').value.trim(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
     updatedBy: currentUser.uid
   };
   try {
-    await setDoc(doc(db, 'terminals', id || code), payload);
+    await setDoc(doc(db, 'terminals', code), payload);
+    if (id && id !== code) {
+      await deleteDoc(doc(db, 'terminals', id));
+    }
     $('terminal-modal').classList.add('hidden');
   } catch (err) { showToast('error', '儲存機台失敗：' + (err.message || err)); }
 };
@@ -3667,7 +3756,7 @@ $('supplier-form').onsubmit = async e => {
         contact,
         phone,
         note: '',
-        createdAt: new Date().toISOString(),
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       showToast('success', `已新增供應商「${name}」`);
@@ -3757,7 +3846,7 @@ $('stockin-form').onsubmit = async e => {
   const cost = Number($('batch-cost').value);
   if (!Number.isFinite(qty) || qty <= 0) return showToast('error', '進貨數量必須大於 0');
   if (!Number.isFinite(cost) || cost < 0) return showToast('error', '單價成本不可為負數');
-  const payStatus = $('batch-pay-status')?.value || 'unpaid';
+  const payStatus = (getEffectiveAccess().canAuditFinance && $('batch-pay-status')?.value === 'paid') ? 'paid' : 'unpaid';
   const supplier = $('batch-supplier').value.trim();
   const note = $('batch-note').value.trim();
   const now = new Date().toISOString();
@@ -3774,16 +3863,16 @@ $('stockin-form').onsubmit = async e => {
       const afterStock = beforeStock + qty;
       const avgCost = calcWeightedAvgCost(beforeStock, oldCost, qty, cost);
 
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
       const bRef = doc(collection(db, 'batches'));
       tx.set(bRef, {
         receiptNo: seqInfo.receiptNo,
         productId: pid, productName: pd.name, supplier, qty, cost, note,
         payStatus,
-        ...(payStatus === 'paid' ? { paidAt: now, paidBy: currentUser.uid } : {}),
-        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+        ...(payStatus === 'paid' ? { paidAt: serverTimestamp(), paidBy: currentUser.uid } : {}),
+        terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
       });
-      const pUpd = { stock: afterStock, cost: avgCost, updatedAt: now, updatedBy: currentUser.uid };
+      const pUpd = { stock: afterStock, cost: avgCost, updatedAt: serverTimestamp(), updatedBy: currentUser.uid };
       if (supplier) pUpd.supplier = supplier;
       tx.update(pRef, pUpd);
       const costNote = oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : '';
@@ -3793,7 +3882,7 @@ $('stockin-form').onsubmit = async e => {
         reason: (note || `供應商：${supplier}`) + costNote,
         refNo: seqInfo.receiptNo,
         operatorName,
-        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+        terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
       });
       return {
         batchId: bRef.id,
@@ -3857,13 +3946,13 @@ $('adjust-form').onsubmit = async e => {
       const delta = afterStock - beforeStock;
       const unitCost = Number(pd.cost || 0);
       const amount = Math.round(delta * unitCost * 100) / 100;
-      tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+      tx.update(pRef, { stock: afterStock, updatedAt: serverTimestamp(), updatedBy: currentUser.uid });
       tx.set(doc(collection(db, 'inventory_adjustments')), {
         productId: pid, productName: pd.name, type, beforeStock, delta, afterStock,
         unitCost, amount,
         reason: reason || type,
         operatorName,
-        terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+        terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
       });
       return { name: pd.name, beforeStock, afterStock };
     });
@@ -3939,7 +4028,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
   if (!purchaseDraft.length || !currentUser) return;
   const supplier = $('batch-supplier').value.trim() || '未指定供應商';
   const note = $('batch-note').value.trim();
-  const payStatus = $('batch-pay-status')?.value || 'unpaid';
+  const payStatus = (getEffectiveAccess().canAuditFinance && $('batch-pay-status')?.value === 'paid') ? 'paid' : 'unpaid';
   const now = new Date().toISOString();
   const opName = getOperatorName();
   const draftCopy = purchaseDraft.map(x => ({ ...x }));
@@ -3953,7 +4042,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
         if (!pSnap.exists()) throw new Error(`找不到商品：${it.name}`);
         snaps.push({ ref: pRef, snap: pSnap, it });
       }
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
       const createdBatchIds = [];
       const handoffItems = [];
       for (const entry of snaps) {
@@ -3977,10 +4066,10 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
           receiptNo: seqInfo.receiptNo,
           productId: entry.ref.id, productName: pd.name, supplier,
           qty: entry.it.qty, cost: entry.it.cost, note, payStatus,
-          ...(payStatus === 'paid' ? { paidAt: now, paidBy: currentUser.uid } : {}),
-          terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+          ...(payStatus === 'paid' ? { paidAt: serverTimestamp(), paidBy: currentUser.uid } : {}),
+          terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
         });
-        const pUpd = { stock: afterStock, cost: avgCost, updatedAt: now, updatedBy: currentUser.uid };
+        const pUpd = { stock: afterStock, cost: avgCost, updatedAt: serverTimestamp(), updatedBy: currentUser.uid };
         if (supplier) pUpd.supplier = supplier;
         tx.update(entry.ref, pUpd);
         tx.set(doc(collection(db, 'inventory_adjustments')), {
@@ -3989,7 +4078,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
           reason: (note || `整批進貨：${supplier}`) + (oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : ''),
           refNo: seqInfo.receiptNo,
           operatorName: opName,
-          terminalId: activeTerminalCode, createdAt: now, createdBy: currentUser.uid
+          terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
         });
       }
       return { receiptNo: seqInfo.receiptNo, batchIds: createdBatchIds, items: handoffItems };
@@ -4039,7 +4128,7 @@ if ($('close-day-btn')) $('close-day-btn').onclick = async () => {
       voidTotal: st.voidAmt,
       normalCount: st.normalCount,
       voidCount: st.voidCount,
-      closedAt: new Date().toISOString(),
+      closedAt: serverTimestamp(),
       closedBy: currentUser.uid
     });
     showToast('success', `${dateStr} 已關帳存檔（長短款：${cashDiff >= 0 ? '+' : ''}${cashDiff}）`);
@@ -4316,14 +4405,14 @@ if ($('ai-result-form')) {
           pRef = doc(db, 'products', matchedId);
           pSnap = await tx.get(pRef);
         }
-        tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
+        tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
         let finalCost = cost;
         if (pSnap && pSnap.exists()) {
           const pd = pSnap.data();
           beforeStock = Number(pd.stock || 0);
           oldCost = Number(pd.cost || 0);
           finalCost = calcWeightedAvgCost(beforeStock, oldCost, qty, cost);
-          const upd = { stock: beforeStock + qty, cost: finalCost, updatedAt: now, updatedBy: currentUser.uid };
+          const upd = { stock: beforeStock + qty, cost: finalCost, updatedAt: serverTimestamp(), updatedBy: currentUser.uid };
           if ($('ai-update-price-check').checked) upd.price = price;
           if (supplier) upd.supplier = supplier;
           tx.update(pRef, upd);
@@ -4333,7 +4422,7 @@ if ($('ai-result-form')) {
           tx.set(newRef, {
             barcode, name, category, supplier, cost: finalCost, price,
             stock: qty, lowStock: 5, active: true,
-            updatedAt: now, updatedBy: currentUser.uid
+            updatedAt: serverTimestamp(), updatedBy: currentUser.uid
           });
         }
         const bRef = doc(collection(db, 'batches'));
@@ -4342,7 +4431,7 @@ if ($('ai-result-form')) {
           productId, productName: name, supplier, qty, cost,
           note: note || 'AI 拍照辨識進貨',
           terminalId: activeTerminalCode,
-          createdAt: now, createdBy: currentUser.uid
+          createdAt: serverTimestamp(), createdBy: currentUser.uid
         });
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId, productName: name, type: '進貨入庫',
@@ -4351,7 +4440,7 @@ if ($('ai-result-form')) {
           refNo: seqInfo.receiptNo,
           operatorName: opName,
           terminalId: activeTerminalCode,
-          createdAt: now, createdBy: currentUser.uid
+          createdAt: serverTimestamp(), createdBy: currentUser.uid
         });
         return { receiptNo: seqInfo.receiptNo, batchId: bRef.id };
       });
@@ -4505,45 +4594,51 @@ async function voidBatch(batchId) {
     const now = new Date().toISOString();
     const opName = getOperatorName();
     await runTransaction(db, async tx => {
+      const origBatchRef = doc(db, 'batches', batchId);
+      const origBatchSnap = await tx.get(origBatchRef);
+      if (!origBatchSnap.exists()) throw new Error('找不到原進貨單');
+      const ob = origBatchSnap.data();
+      if (ob.isVoid || ob.isFullyVoided) throw new Error('此進貨單已作廢沖銷過');
       const seqInfo = await allocateSeqTx(tx, 'P', now);
-      const pRef = doc(db, 'products', orig.productId);
+      const pRef = doc(db, 'products', ob.productId);
       const pSnap = await tx.get(pRef);
       if (!pSnap.exists()) throw new Error('找不到對應商品');
       const pd = pSnap.data();
       const beforeStock = Number(pd.stock || 0);
-      const delta = -Math.abs(Number(orig.qty || 0));
+      const delta = -Math.abs(Number(ob.qty || 0));
       const afterStock = beforeStock + delta;
 
-      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: now });
-      tx.update(pRef, { stock: afterStock, updatedAt: now, updatedBy: currentUser.uid });
+      tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
+      tx.update(origBatchRef, { isFullyVoided: true });
+      tx.update(pRef, { stock: afterStock, updatedAt: serverTimestamp(), updatedBy: currentUser.uid });
       tx.set(doc(collection(db, 'batches')), {
-        productId: orig.productId,
-        productName: orig.productName,
-        supplier: orig.supplier || '未指定',
+        productId: ob.productId,
+        productName: ob.productName,
+        supplier: ob.supplier || '未指定',
         qty: delta,
-        cost: Number(orig.cost || 0),
+        cost: Number(ob.cost || 0),
         isVoid: true,
         voidOf: batchId,
         voidReason: (reason.trim() || '進貨作廢沖銷').slice(0, 300),
         receiptNo: seqInfo.receiptNo,
         terminalId: activeTerminalCode || 'BACKOFFICE',
-        createdAt: now,
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       tx.set(doc(collection(db, 'inventory_adjustments')), {
-        productId: orig.productId,
-        productName: orig.productName,
+        productId: ob.productId,
+        productName: ob.productName,
         type: '盤點調整',
         beforeStock,
         delta,
         afterStock,
-        unitCost: Number(orig.cost || 0),
-        amount: Math.round(delta * Number(orig.cost || 0)),
+        unitCost: Number(ob.cost || 0),
+        amount: Math.round(delta * Number(ob.cost || 0)),
         reason: `進貨單作廢沖銷：${reason.trim() || '進貨誤填'}`.slice(0, 500),
         refNo: seqInfo.receiptNo,
         operatorName: opName,
         terminalId: activeTerminalCode || 'BACKOFFICE',
-        createdAt: now,
+        createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
     });
@@ -4575,9 +4670,9 @@ function renderRestockModal() {
     restockQtyMap.set(p.id, val);
     return `
       <tr>
-        <td class="font-weight-bold small">${p.name}<div class="text-muted font-weight-normal" style="font-size:0.72rem;">${p.barcode || '無條碼'}</div></td>
-        <td class="small">${p.supplier || '未指定'}</td>
-        <td class="text-right tabular-nums small"><span class="${Number(p.stock) <= 0 ? 'text-danger font-weight-bold' : 'text-warning font-weight-bold'}">${p.stock}</span> / ${p.lowStock ?? 5}</td>
+        <td class="font-weight-bold small">${escHtml(p.name)}<div class="text-muted font-weight-normal" style="font-size:0.72rem;">${escHtml(p.barcode || '無條碼')}</div></td>
+        <td class="small">${escHtml(p.supplier || '未指定')}</td>
+        <td class="text-right tabular-nums small"><span class="${Number(p.stock) <= 0 ? 'text-danger font-weight-bold' : 'text-warning font-weight-bold'}">${escHtml(p.stock)}</span> / ${escHtml(p.lowStock ?? 5)}</td>
         <td class="text-right"><input type="number" min="0" data-rqty="${p.id}" value="${val}" class="form-control form-control-sm text-right tabular-nums" style="height:28px;" /></td>
       </tr>`;
   }).join('');
@@ -4640,8 +4735,8 @@ function renderBatchStocktake() {
     const diffHtml = diff === null ? '—' : `<span class="${diff > 0 ? 'text-success' : diff < 0 ? 'text-danger' : 'text-muted'} font-weight-bold">${diff > 0 ? '+' : ''}${diff}</span>`;
     return `
       <tr>
-        <td class="small"><strong>${p.name}</strong><div class="text-muted" style="font-size:0.72rem;">${p.barcode || '無條碼'}</div></td>
-        <td class="text-right small tabular-nums">${p.stock}</td>
+        <td class="small"><strong>${escHtml(p.name)}</strong><div class="text-muted" style="font-size:0.72rem;">${escHtml(p.barcode || '無條碼')}</div></td>
+        <td class="text-right small tabular-nums">${escHtml(p.stock)}</td>
         <td class="text-right"><input type="number" data-bst="${p.id}" value="${val}" placeholder="填實盤" class="form-control form-control-sm text-right tabular-nums" style="height:26px;" /></td>
         <td class="text-right small tabular-nums">${diffHtml}</td>
       </tr>`;
@@ -4704,7 +4799,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
         const delta = entry.actual - beforeStock;
         if (delta === 0) continue;
         const unitCost = Number(pd.cost || 0);
-        tx.update(entry.ref, { stock: entry.actual, updatedAt: now, updatedBy: currentUser.uid });
+        tx.update(entry.ref, { stock: entry.actual, updatedAt: serverTimestamp(), updatedBy: currentUser.uid });
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId: entry.ref.id,
           productName: pd.name,
@@ -4717,7 +4812,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
           reason,
           operatorName: opName,
           terminalId: activeTerminalCode || 'BACKOFFICE',
-          createdAt: now,
+          createdAt: serverTimestamp(),
           createdBy: currentUser.uid
         });
       }
@@ -4875,7 +4970,7 @@ if ($('preassign-form')) {
           terminalId,
           status: 'approved',
           active: true,
-          updatedAt: now
+          updatedAt: serverTimestamp()
         });
         const stalePre = preassignedList.find(p => p.id === emailLower);
         if (stalePre) {
@@ -4895,7 +4990,7 @@ if ($('preassign-form')) {
           roles,
           ...(hasPerms ? { permissions } : ('permissions' in existingPre ? { permissions: {} } : {})),
           terminalId,
-          updatedAt: now
+          updatedAt: serverTimestamp()
         });
         showToast('success', `已更新 ${emailLower} 的預先指派設定`);
       } else {
@@ -4907,8 +5002,8 @@ if ($('preassign-form')) {
           ...(hasPerms ? { permissions } : {}),
           terminalId,
           assignedBy: currentUser.uid,
-          createdAt: now,
-          updatedAt: now
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
         });
         showToast('success', `已預先指派 ${emailLower}（${roles.map(r => ROLE_LABEL[r]?.text || r).join(' + ')}）！首次登入即自動開通`);
       }

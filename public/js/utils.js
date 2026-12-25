@@ -3,10 +3,17 @@ import { db, doc } from './firebase.js?v=1.32.2';
 
 export const $ = id => document.getElementById(id);
 
+export function escHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, ch => (
+    ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
+  ));
+}
+
 export function fmtTime(iso) {
   if (!iso) return '—';
   try {
-    const d = new Date(iso);
+    const d = typeof iso?.toDate === 'function' ? iso.toDate() : new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
     const p = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   } catch {
@@ -18,8 +25,19 @@ export function fmtMoney(n) {
   return 'NT$' + Number(n || 0).toLocaleString('zh-TW');
 }
 
+export function toIsoString(val) {
+  if (!val) return '';
+  if (typeof val?.toDate === 'function') {
+    try { return val.toDate().toISOString(); } catch { return ''; }
+  }
+  return String(val);
+}
+
 export function getTaipeiDateISO(isoStr) {
-  const d = isoStr ? new Date(isoStr) : new Date();
+  const d = !isoStr ? new Date() : (typeof isoStr?.toDate === 'function' ? isoStr.toDate() : new Date(isoStr));
+  if (Number.isNaN(d.getTime())) return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(d); // YYYY-MM-DD

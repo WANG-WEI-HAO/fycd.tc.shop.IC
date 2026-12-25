@@ -46,7 +46,8 @@ const targets = [
   'public/js/labels/tspl-webusb.js',
   'public/js/labels/labels-app.js',
   'public/js/sheets/sheets-app.js',
-  'public/js/docs/docs-app.js'
+  'public/js/docs/docs-app.js',
+  'public/js/collab-engine.js'
 ];
 const escapedOld = oldVer.replace(/\./g, '\\.');
 const re = new RegExp(escapedOld, 'g');

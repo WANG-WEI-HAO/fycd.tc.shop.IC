@@ -47,7 +47,8 @@
       .doc-toolbar { padding: 5px 8px; gap: 4px; }
       .doc-actions { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
       .doc-btn { white-space: nowrap; font-size: 11.5px; padding: 4px 8px; flex-shrink: 0; }
-      .doc-status { display: none; }
+      .doc-status { width: 100%; justify-content: flex-start; }
+      #doc-sync-badge { display: none !important; }
     }
     @keyframes docSpin { to { transform: rotate(360deg); } }
     @keyframes docFadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -67,6 +68,7 @@
         <span class="doc-ver" data-app-version-label>v1.32.2</span>
       </div>
       <nav class="doc-nav">
+        <span id="doc-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
         <a href="/pos" class="doc-pill">POS 收銀</a>
         <a href="/admin/products" class="doc-pill">進銷存管理</a>
         <a href="/labels" class="doc-pill">條碼標籤</a>
@@ -130,9 +132,14 @@
             <button type="button" class="doc-dd-item" id="doc-tool-watermark" role="menuitem">💧 文件浮水印（崇元福利社智慧核）：關</button>
           </div>
         </div>
+        <button type="button" class="doc-btn" id="doc-cloud-btn" style="border-color:#0284c7;color:#0369a1;font-weight:700;">☁ 雲端共用文件庫</button>
         <button type="button" class="doc-btn doc-btn-primary" id="doc-print">🖨 列印 / PDF</button>
+        <span id="doc-cur-title-badge" style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;padding:3px 9px;white-space:nowrap;">📄 崇元福利社共用公告</span>
       </div>
-      <div class="doc-status">適合撰寫公告、會議紀錄、通知單與一般文件；貨架價卡與小標籤建議前往「<a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤</a>」。</div>
+      <div class="doc-status" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div id="doc-collab-bar"></div>
+        <span id="doc-sync-badge" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:99px;padding:2px 8px;">🔗 即時共同編輯就緒</span>
+      </div>
     </div>
 
     <div class="doc-touch-wrap">
@@ -140,6 +147,30 @@
         <div class="doc-fallback">正在載入 Univer Docs 文件引擎…</div>
       </div>
       <div id="doc-touch-shield" class="doc-touch-shield hidden" title="目前為瀏覽模式：點上方「瀏覽模式」即可開啟編輯與鍵盤"></div>
+    </div>
+  </div>
+  <!-- 雲端共用文件庫視窗 -->
+  <div id="doc-cloud-modal" style="position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);">
+    <div role="dialog" aria-modal="true" style="width:100%;max-width:520px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,0.32);overflow:hidden;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#162847;color:#fff;font-size:14px;font-weight:800;">
+        <span>☁ 雲端共用文件庫（多人即時共同編輯）</span>
+        <button type="button" id="doc-cloud-modal-x" style="background:transparent;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="doc-new-cloud-title" type="text" placeholder="輸入新文件標題（例如：2026 年終公告）" style="flex:1;min-width:180px;padding:7px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+          <button type="button" id="doc-create-cloud-btn" class="doc-btn doc-btn-primary" style="white-space:nowrap;">+ 新增雲端共用文件</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 10px;">
+          <span style="font-size:12px;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">目前開啟：<strong id="doc-cloud-cur-label">崇元福利社共用公告</strong></span>
+          <button type="button" id="doc-rename-cloud-btn" class="doc-btn" style="white-space:nowrap;">✏ 重新命名</button>
+        </div>
+        <div id="doc-cloud-list" style="display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+        <span style="font-size:11.5px;color:#64748b;">開啟同一份文件的所有電腦皆可同步看到對方鼠標與最新內容</span>
+        <button type="button" id="doc-cloud-modal-close" class="doc-btn">關閉</button>
+      </div>
     </div>
   </div>
   <!-- Word 風格插入表格自定義彈跳視窗 -->

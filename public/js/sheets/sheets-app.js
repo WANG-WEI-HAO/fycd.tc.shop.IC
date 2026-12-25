@@ -1,11 +1,12 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
 import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.32.2';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
 import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.32.2';
 import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.32.2';
 import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
 import { attachUniverTouchController } from '../office-touch.js?v=1.32.2';
+import { createCollabController } from '../collab-engine.js?v=1.32.2';
 import { initPWA, startNavProgress } from '../pwa.js?v=1.32.2';
 
 initPWA();
@@ -112,12 +113,251 @@ rowProductIds = loadSavedRowPids();
 
 const SMARTCORE_FILES_KEY = 'fycd_smartcore_sheets_files_v1';
 let currentSmartFile = null; // { id, name, ext }
+let currentUserProfile = null;
+let currentUserApproved = false;
+let currentUserIsAdmin = false;
+let collab = null;
+let collabEventDisposables = [];
+let collabPushTimer = 0;
+let pendingRemoteWorkbook = null;
+let lastCollisionToastKey = '';
+let lastCollisionToastAt = 0;
+
+function getSheetRoomIdForCurrent() {
+  return currentSmartFile?.id ? `sheet_${currentSmartFile.id}` : 'sheets_erp_main';
+}
+
+function setSheetRoomUrl(roomId) {
+  try {
+    const u = new URL(window.location.href);
+    if (roomId && roomId !== 'sheets_erp_main') u.searchParams.set('sheet', roomId);
+    else u.searchParams.delete('sheet');
+    window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+  } catch {}
+}
+
+function syncCollabAuthContext() {
+  if (!collab) return;
+  const acc = currentUserProfile ? computeEffectiveAccess(currentUserProfile) : null;
+  const canReadErpCollab = Boolean(acc && (acc.canManageStock || acc.canAuditFinance));
+  collab.setAuthContext({
+    user: currentUser,
+    profile: currentUserProfile,
+    isApproved: currentSmartFile ? currentUserApproved : (currentUserApproved && canReadErpCollab),
+    canEditDoc: currentSmartFile ? currentUserApproved : canSyncErpProducts
+  });
+}
+
+function colToLetters(colIdx) {
+  let n = Math.max(0, Math.floor(Number(colIdx) || 0));
+  let s = '';
+  do {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
+}
+
+function formatA1(r, c, er, ec) {
+  if (!(r >= 0 && c >= 0)) return '';
+  const start = `${colToLetters(c)}${r + 1}`;
+  if (er > r || ec > c) {
+    return `${start}:${colToLetters(Math.max(c, ec))}${Math.max(r, er) + 1}`;
+  }
+  return start;
+}
+
+function findPrimaryUniverCanvas() {
+  const canvases = Array.from(document.querySelectorAll('#univer-container canvas'));
+  if (!canvases.length) return null;
+  let best = canvases[0];
+  let bestArea = best.clientWidth * best.clientHeight;
+  for (let i = 1; i < canvases.length; i++) {
+    const a = canvases[i].clientWidth * canvases[i].clientHeight;
+    if (a > bestArea) {
+      best = canvases[i];
+      bestArea = a;
+    }
+  }
+  return best;
+}
+
+function getCellOverlayRect(peer) {
+  if (!univerAPI || !peer || !(peer.row >= 0 && peer.col >= 0)) return null;
+  try {
+    const wb = univerAPI.getActiveWorkbook?.();
+    const fSheet = wb?.getActiveSheet?.();
+    if (!fSheet || !peer.sheetId || fSheet.getSheetId?.() !== peer.sheetId) return null;
+    const canvas = findPrimaryUniverCanvas();
+    const wrap = document.querySelector('.sh-touch-wrap');
+    if (!canvas || !wrap) return null;
+    const originRect = fSheet.getRange(0, 0).getCellRect();
+    const scroll = fSheet.getScrollState?.() || { offsetX: 0, offsetY: 0, sheetViewStartRow: 0, sheetViewStartColumn: 0 };
+    const tlRect = fSheet.getRange(scroll.sheetViewStartRow || 0, scroll.sheetViewStartColumn || 0).getCellRect();
+    const startRect = fSheet.getRange(peer.row, peer.col).getCellRect();
+    const endRect = (peer.endRow >= peer.row && peer.endCol >= peer.col)
+      ? fSheet.getRange(peer.endRow, peer.endCol).getCellRect()
+      : startRect;
+    const rawZoom = Number(fSheet.getZoom?.()) || 1;
+    const scale = rawZoom > 10 ? rawZoom / 100 : rawZoom;
+    const totalScrollX = (tlRect.left - originRect.left) + (Number(scroll.offsetX) || 0);
+    const totalScrollY = (tlRect.top - originRect.top) + (Number(scroll.offsetY) || 0);
+    let x1 = (startRect.left - totalScrollX) * scale;
+    let y1 = (startRect.top - totalScrollY) * scale;
+    const x2 = (endRect.right - totalScrollX) * scale;
+    const y2 = (endRect.bottom - totalScrollY) * scale;
+    const minX = originRect.left * scale;
+    const minY = originRect.top * scale;
+    if (x2 <= minX || y2 <= minY) return null;
+    if (x1 < minX) x1 = minX;
+    if (y1 < minY) y1 = minY;
+    const cRect = canvas.getBoundingClientRect();
+    const wRect = wrap.getBoundingClientRect();
+    return {
+      left: (cRect.left - wRect.left) + x1,
+      top: (cRect.top - wRect.top) + y1,
+      width: Math.max(16, x2 - x1),
+      height: Math.max(14, y2 - y1)
+    };
+  } catch {
+    return null;
+  }
+}
+
+function handleJumpToPeer(peer) {
+  if (!univerAPI || !peer) return;
+  try {
+    const wb = univerAPI.getActiveWorkbook?.();
+    if (!wb) return;
+    if (peer.sheetId) {
+      const targetSh = wb.getSheetBySheetId?.(peer.sheetId);
+      if (targetSh && typeof wb.setActiveSheet === 'function') {
+        wb.setActiveSheet(targetSh);
+      }
+      if (targetSh && peer.row >= 0 && peer.col >= 0 && typeof targetSh.scrollToCell === 'function') {
+        targetSh.scrollToCell(peer.row, peer.col);
+      }
+    }
+    setTimeout(() => collab?.refreshOverlays(), 90);
+    toast(`已跳轉至「${peer.displayName || '協作者'}」所在的 ${peer.sheetName || ''} ${peer.cellA1 || ''}`);
+  } catch {}
+}
+
+function checkSameCellCollision(sheetId, row, col) {
+  if (!collab || !sheetId || !(row >= 0 && col >= 0)) return;
+  const hit = collab.getPeers().find(p => p.isEditing && p.sheetId === sheetId && p.row === row && p.col === col);
+  if (!hit) return;
+  const key = `${hit.sessionId}:${sheetId}:${row}:${col}`;
+  if (key === lastCollisionToastKey && Date.now() - lastCollisionToastAt < 4000) return;
+  lastCollisionToastKey = key;
+  lastCollisionToastAt = Date.now();
+  toast(`⚠ 「${hit.displayName || '協作者'}」正在編輯 ${formatA1(row, col, row, col)}，請留意避免互相覆蓋！`);
+}
+
+function tryPatchWorkbookSnapshotInPlace(wb, remoteSnap) {
+  try {
+    const curSnap = wb?.save?.();
+    if (!curSnap || !remoteSnap?.sheets) return false;
+    const curOrder = Array.isArray(curSnap.sheetOrder) ? curSnap.sheetOrder : [];
+    const remOrder = Array.isArray(remoteSnap.sheetOrder) ? remoteSnap.sheetOrder : [];
+    if (curOrder.length !== remOrder.length || curOrder.some((id, i) => id !== remOrder[i])) return false;
+    if (Object.keys(curSnap.drawings || {}).length !== Object.keys(remoteSnap.drawings || {}).length) return false;
+    for (const sid of remOrder) {
+      const cSh = curSnap.sheets?.[sid];
+      const rSh = remoteSnap.sheets?.[sid];
+      if (!cSh || !rSh) return false;
+      if ((cSh.mergeData || []).length !== (rSh.mergeData || []).length) return false;
+    }
+    for (const sid of remOrder) {
+      const fSh = wb.getSheetBySheetId?.(sid);
+      if (!fSh || typeof fSh.getRange !== 'function') return false;
+      const curM = extractMatrixFromSheetSnapshot(curSnap.sheets?.[sid]);
+      const remM = extractMatrixFromSheetSnapshot(remoteSnap.sheets?.[sid]);
+      const maxR = Math.max(curM.length, remM.length, 1);
+      const maxC = Math.max(
+        curM.reduce((m, r) => Math.max(m, r.length), 0),
+        remM.reduce((m, r) => Math.max(m, r.length), 0),
+        1
+      );
+      if (maxR > 600 || maxC > 60) return false;
+      const matrix2D = [];
+      for (let r = 0; r < maxR; r++) {
+        const srcRow = remM[r] || [];
+        const padded = [];
+        for (let c = 0; c < maxC; c++) padded.push(srcRow[c] ?? '');
+        matrix2D.push(padded);
+      }
+      fSh.getRange(0, 0, maxR, maxC)?.setValues?.(matrix2D);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function applyRemoteWorkbookSnapshot(remoteSnap, meta = {}) {
+  if (!remoteSnap || typeof remoteSnap !== 'object' || !univerAPI) return;
+  if (isUserActivelyTypingInCell()) {
+    pendingRemoteWorkbook = { snap: remoteSnap, meta };
+    return;
+  }
+  pendingRemoteWorkbook = null;
+  isApplyingRemoteSync = true;
+  try {
+    const wb = univerAPI.getActiveWorkbook?.();
+    const activeSheetId = wb?.getActiveSheet?.()?.getSheetId?.() || remoteSnap.sheetOrder?.[0];
+    const scrollState = wb?.getActiveSheet?.()?.getScrollState?.() || null;
+    const patched = tryPatchWorkbookSnapshotInPlace(wb, remoteSnap);
+    if (!patched) {
+      initUniver(remoteSnap, { activeSheetId, silentToast: true });
+      if (scrollState) {
+        try {
+          univerAPI?.getActiveWorkbook?.()?.getActiveSheet?.()?.scrollToCell?.(
+            scrollState.sheetViewStartRow || 0,
+            scrollState.sheetViewStartColumn || 0
+          );
+        } catch {}
+      }
+    }
+    const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
+    if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
+    const timeTxt = new Date().toTimeString().slice(0, 8);
+    setSyncBadge(`✓ 已同步「${meta.updatedByName || '協作者'}」的編輯（${timeTxt}）`, 'ok');
+    setTimeout(() => collab?.refreshOverlays(), 80);
+  } finally {
+    setTimeout(() => { isApplyingRemoteSync = false; }, 160);
+  }
+}
+
+function scheduleCollabWorkbookPush() {
+  if (isApplyingRemoteSync || !collab) return;
+  clearTimeout(collabPushTimer);
+  collabPushTimer = setTimeout(async () => {
+    if (!univerAPI || isApplyingRemoteSync) return;
+    try {
+      const wb = univerAPI.getActiveWorkbook?.();
+      const snap = wb?.save?.();
+      if (!snap) return;
+      const sheetNames = (snap.sheetOrder || []).map(id => snap.sheets?.[id]?.name).filter(Boolean);
+      const res = await collab.pushSnapshot(snap, {
+        title: currentSmartFile?.name || snap.name || `崇元標籤工作簿_${getTaipeiDateISO()}`,
+        ext: currentSmartFile?.ext || 'xlsx',
+        sheetNames
+      });
+      if (res === 'too_large') {
+        toast('提醒：此工作簿含大型圖片超過雲端單檔上限（900KB），僅同步本機視窗');
+      }
+    } catch (err) {
+      console.debug('[sheets-app] collab push skipped:', err?.message || err);
+    }
+  }, 650);
+}
 
 function updateCurFileBadge() {
   const b = $('sh-cur-file-badge');
   if (!b) return;
   if (currentSmartFile) {
-    b.textContent = `📄 ${currentSmartFile.name}.${currentSmartFile.ext}（智慧核檔案）`;
+    b.textContent = `📄 ${currentSmartFile.name}.${currentSmartFile.ext}（☁ 雲端共同編輯）`;
   } else {
     b.textContent = '📄 進銷存即時連動工作簿';
   }
@@ -322,6 +562,12 @@ function disposeUniver() {
     }
   } catch {}
   cmdDisposable = null;
+  if (Array.isArray(collabEventDisposables)) {
+    collabEventDisposables.forEach(d => {
+      try { if (d && typeof d.dispose === 'function') d.dispose(); } catch {}
+    });
+  }
+  collabEventDisposables = [];
   try {
     if (univerInstance && typeof univerInstance.dispose === 'function') {
       univerInstance.dispose();
@@ -445,6 +691,113 @@ function applySmartErpSheetEnhancements(options = {}) {
   return { dvCount, filterCount, cfCount };
 }
 
+function bindUniverCollabPresenceListeners() {
+  if (!univerAPI || typeof univerAPI.addEvent !== 'function' || !univerAPI.Event) return;
+  const evs = univerAPI.Event;
+  const pushDisp = d => { if (d && typeof d.dispose === 'function') collabEventDisposables.push(d); };
+
+  try {
+    if (evs.SelectionChanged) {
+      pushDisp(univerAPI.addEvent(evs.SelectionChanged, params => {
+        const wb = univerAPI.getActiveWorkbook?.();
+        const ws = params?.worksheet || wb?.getActiveSheet?.();
+        const sheetId = ws?.getSheetId?.() || '';
+        const sheetName = ws?.getSheetName?.() || '';
+        const sel = Array.isArray(params?.selections) ? params.selections[0] : null;
+        const r = Number(sel?.startRow ?? sel?.range?.startRow);
+        const c = Number(sel?.startColumn ?? sel?.range?.startColumn);
+        const er = Number(sel?.endRow ?? sel?.range?.endRow ?? r);
+        const ec = Number(sel?.endColumn ?? sel?.range?.endColumn ?? c);
+        if (Number.isFinite(r) && Number.isFinite(c) && r >= 0 && c >= 0) {
+          const cellA1 = formatA1(r, c, er, ec);
+          collab?.updateLocalState({
+            sheetId,
+            sheetName,
+            row: r,
+            col: c,
+            endRow: Number.isFinite(er) ? er : r,
+            endCol: Number.isFinite(ec) ? ec : c,
+            cellA1,
+            isEditing: false,
+            editingPreview: ''
+          });
+          checkSameCellCollision(sheetId, r, c);
+        }
+        collab?.refreshOverlays();
+      }));
+    }
+  } catch {}
+
+  try {
+    if (evs.SheetEditStarted) {
+      pushDisp(univerAPI.addEvent(evs.SheetEditStarted, params => {
+        const ws = params?.worksheet || univerAPI.getActiveWorkbook?.()?.getActiveSheet?.();
+        const sheetId = ws?.getSheetId?.() || '';
+        const sheetName = ws?.getSheetName?.() || '';
+        const r = Number(params?.row ?? -1);
+        const c = Number(params?.column ?? -1);
+        if (r >= 0 && c >= 0) {
+          collab?.updateLocalState({
+            sheetId,
+            sheetName,
+            row: r,
+            col: c,
+            endRow: r,
+            endCol: c,
+            cellA1: formatA1(r, c, r, c),
+            isEditing: true,
+            editingPreview: ''
+          }, { immediate: true });
+          checkSameCellCollision(sheetId, r, c);
+        }
+      }));
+    }
+  } catch {}
+
+  try {
+    if (evs.SheetEditChanging) {
+      pushDisp(univerAPI.addEvent(evs.SheetEditChanging, params => {
+        const ws = params?.worksheet || univerAPI.getActiveWorkbook?.()?.getActiveSheet?.();
+        const sheetId = ws?.getSheetId?.() || '';
+        const sheetName = ws?.getSheetName?.() || '';
+        const r = Number(params?.row ?? -1);
+        const c = Number(params?.column ?? -1);
+        const rawVal = params?.value;
+        const preview = String(rawVal?.toPlainText?.() ?? (typeof rawVal === 'string' || typeof rawVal === 'number' ? rawVal : '')).slice(0, 80);
+        if (r >= 0 && c >= 0) {
+          collab?.updateLocalState({
+            sheetId,
+            sheetName,
+            row: r,
+            col: c,
+            endRow: r,
+            endCol: c,
+            cellA1: formatA1(r, c, r, c),
+            isEditing: true,
+            editingPreview: preview
+          });
+        }
+      }));
+    }
+  } catch {}
+
+  try {
+    if (evs.SheetEditEnded) {
+      pushDisp(univerAPI.addEvent(evs.SheetEditEnded, () => {
+        collab?.updateLocalState({ isEditing: false, editingPreview: '' }, { immediate: true });
+      }));
+    }
+  } catch {}
+
+  try {
+    if (evs.Scroll) {
+      pushDisp(univerAPI.addEvent(evs.Scroll, () => {
+        collab?.refreshOverlays();
+      }));
+    }
+  } catch {}
+}
+
 function bindUniverEditSyncListener() {
   if (!univerAPI || typeof univerAPI.onCommandExecuted !== 'function') return;
   cmdDisposable = univerAPI.onCommandExecuted(cmd => {
@@ -462,6 +815,18 @@ function bindUniverEditSyncListener() {
       || id.includes('sort-range')
     ) {
       scheduleLocalSheetToErpSync();
+    }
+    if (id.includes('set-worksheet-active') || id.includes('set-zoom-ratio')) {
+      setTimeout(() => {
+        const ws = univerAPI?.getActiveWorkbook?.()?.getActiveSheet?.();
+        if (ws) {
+          collab?.updateLocalState({
+            sheetId: ws.getSheetId?.() || '',
+            sheetName: ws.getSheetName?.() || ''
+          });
+        }
+        collab?.refreshOverlays();
+      }, 60);
     }
   });
 }
@@ -517,12 +882,22 @@ function initUniver(initialData, opts = {}) {
     }, 80);
 
     bindUniverEditSyncListener();
+    bindUniverCollabPresenceListeners();
+    try {
+      const ws = univerAPI.getActiveWorkbook?.()?.getActiveSheet?.();
+      if (ws) {
+        collab?.updateLocalState({
+          sheetId: ws.getSheetId?.() || '',
+          sheetName: ws.getSheetName?.() || ''
+        });
+      }
+    } catch {}
     updateCurFileBadge();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
     if (!opts.silentToast) {
-      toast('試算表 v1.7.0 已就緒（含篩選、排序、下拉驗證、條件格式、圖片與進銷存雙向連動）！');
+      toast('試算表 v1.7.0 已就緒（含即時協作鼠標、篩選、排序、下拉驗證與進銷存雙向連動）！');
     }
   } catch (err) {
     console.error('[sheets-app] init error:', err);
@@ -780,9 +1155,14 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
 }
 
 document.addEventListener('focusout', () => {
-  if (pendingRemoteSync && erpProductsList.length && !isUserActivelyTypingInCell()) {
+  if ((pendingRemoteSync || pendingRemoteWorkbook) && !isUserActivelyTypingInCell()) {
     setTimeout(() => {
-      if (pendingRemoteSync && !isUserActivelyTypingInCell()) {
+      if (isUserActivelyTypingInCell()) return;
+      if (pendingRemoteWorkbook) {
+        const p = pendingRemoteWorkbook;
+        pendingRemoteWorkbook = null;
+        applyRemoteWorkbookSnapshot(p.snap, p.meta);
+      } else if (pendingRemoteSync && erpProductsList.length) {
         applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
       }
     }, 180);
@@ -808,6 +1188,7 @@ function parseSheetObjectRows(sheetSnap) {
 
 function scheduleLocalSheetToErpSync() {
   if (isApplyingRemoteSync) return;
+  scheduleCollabWorkbookPush();
   clearTimeout(localEditSyncTimer);
   setSyncBadge('⏳ 偵測到儲存格修改，準備同步…', 'busy');
   localEditSyncTimer = setTimeout(() => {
@@ -998,7 +1379,7 @@ async function syncActiveWorkbookToErp({ manual = false } = {}) {
       for (let i = 0; i < firestoreWrites.length; i += 350) {
         const b = writeBatch(db);
         firestoreWrites.slice(i, i + 350).forEach(item => {
-          b.set(doc(db, 'products', item.id), item.payload);
+          b.set(doc(db, 'products', item.id), { ...item.payload, updatedAt: serverTimestamp() });
         });
         await b.commit();
       }
@@ -1048,6 +1429,9 @@ $('sh-load-products').onclick = async () => {
     erpProductsById = new Map(products.map(p => [p.id, p]));
     try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products)); } catch {}
     currentSmartFile = null;
+    setSheetRoomUrl('sheets_erp_main');
+    collab?.setRoom('sheets_erp_main');
+    syncCollabAuthContext();
     applyErpProductsToWorkbook(products, { forceReload: true, silent: false });
   } catch (err) {
     toast('匯入失敗（請確認已登入）：' + (err?.message || err));
@@ -1139,6 +1523,25 @@ if ($('sh-upload-gsheets')) {
   };
 }
 
+const initialSheetRoom = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('sheet');
+    return (q && /^(sheets_erp_main|sheet_[a-zA-Z0-9_-]{1,70})$/.test(q)) ? q : 'sheets_erp_main';
+  } catch {
+    return 'sheets_erp_main';
+  }
+})();
+
+collab = createCollabController({
+  kind: 'sheet',
+  initialRoomId: initialSheetRoom,
+  overlayHostEl: document.querySelector('.sh-touch-wrap'),
+  barEl: $('sh-collab-bar'),
+  getCellOverlayRect,
+  onJumpToPeer: handleJumpToPeer,
+  onRemoteSnapshot: applyRemoteWorkbookSnapshot
+});
+
 let unsubProductsSnap = null;
 onAuthStateChanged(auth, async user => {
   currentUser = user;
@@ -1149,6 +1552,10 @@ onAuthStateChanged(auth, async user => {
   const lbl = $('sh-user-label');
   if (!user) {
     canSyncErpProducts = false;
+    currentUserProfile = null;
+    currentUserApproved = false;
+    currentUserIsAdmin = false;
+    syncCollabAuthContext();
     if (lbl) lbl.textContent = '訪客模式（登入後與進銷存雙向雲端同步）';
     setSyncBadge('⚠ 尚未登入（登入後自動與進銷存商品主檔雙向同步）', 'warn');
     return;
@@ -1167,16 +1574,46 @@ onAuthStateChanged(auth, async user => {
     }
   } catch {}
 
-  if (!isBoot && (profile.status !== 'approved' || profile.active !== true)) {
+  currentUserProfile = profile;
+  const approved = isBoot || (profile.status === 'approved' && profile.active === true);
+  currentUserApproved = approved;
+  const acc = computeEffectiveAccess(profile);
+  currentUserIsAdmin = Boolean(acc.isAdmin);
+
+  if (!approved) {
     canSyncErpProducts = false;
+    syncCollabAuthContext();
     if (lbl) lbl.textContent = `${user.email || '帳號'}（待審核）`;
     setSyncBadge('⚠ 帳號待管理員審核開通', 'warn');
     return;
   }
 
-  const acc = computeEffectiveAccess(profile);
   canSyncErpProducts = Boolean(acc.canManageStock);
   if (lbl) lbl.textContent = `${profile.displayName || user.displayName || user.email || '已登入'}${canSyncErpProducts ? '（雙向同步）' : '（檢視）'}`;
+  syncCollabAuthContext();
+
+  // 若網址指定雲端共用試算表（?sheet=sheet_...），自動載入該雲端活頁簿共同編輯
+  if (initialSheetRoom && initialSheetRoom !== 'sheets_erp_main' && !currentSmartFile) {
+    try {
+      const cSnap = await getDoc(doc(db, 'collab_docs', initialSheetRoom));
+      if (cSnap.exists()) {
+        const cData = cSnap.data() || {};
+        if (cData.snapshotJson) {
+          const parsed = JSON.parse(cData.snapshotJson);
+          const cleanId = initialSheetRoom.replace(/^sheet_/, '');
+          currentSmartFile = { id: cleanId, name: cData.title || parsed.name || '共用試算表', ext: cData.ext || 'xlsx' };
+          syncCollabAuthContext();
+          isApplyingRemoteSync = true;
+          try {
+            initUniver(parsed, { silentToast: true });
+          } finally {
+            setTimeout(() => { isApplyingRemoteSync = false; }, 160);
+          }
+          setSyncBadge(`✓ 已載入雲端共用試算表「${currentSmartFile.name}」`, 'ok');
+        }
+      }
+    } catch {}
+  }
 
   unsubProductsSnap = onSnapshot(collection(db, 'products'), snap => {
     const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -1439,6 +1876,9 @@ if ($('sh-reset-tabs')) {
   $('sh-reset-tabs').onclick = async () => {
     if (!await uiConfirm('確定要重置為預設三頁簽（🏷 條碼標籤、💲 貨價標籤、📦 商品主檔）嗎？')) return;
     currentSmartFile = null;
+    setSheetRoomUrl('sheets_erp_main');
+    collab?.setRoom('sheets_erp_main');
+    syncCollabAuthContext();
     if (currentUser || localStorage.getItem(PRODUCTS_CACHE_KEY) !== null) {
       const { rows, nextPids } = convertErpProductsToRows(erpProductsList);
       saveRowPids(nextPids);
@@ -1500,23 +1940,31 @@ async function performSave({ fileName, ext, loc, asNew = false }) {
     const list = await loadSmartCoreFiles();
     const sheetNames = (snap.sheetOrder || []).map(id => snap.sheets?.[id]?.name).filter(Boolean);
     const now = new Date().toISOString();
-    if (!asNew && currentSmartFile?.id) {
-      const idx = list.findIndex(f => f.id === currentSmartFile.id);
-      if (idx >= 0) {
-        list[idx] = { ...list[idx], name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap };
-        await saveSmartCoreFiles(list);
-        currentSmartFile = { id: list[idx].id, name: cleanName, ext: cleanExt };
-        updateCurFileBadge();
-        toast(`已存檔「${cleanName}.${cleanExt}」至智慧核！`);
-        return;
+    let targetId = (!asNew && currentSmartFile?.id) ? currentSmartFile.id : ('sc_sh_' + Date.now());
+    const idx = list.findIndex(f => f.id === targetId);
+    if (!asNew && idx >= 0) {
+      list[idx] = { ...list[idx], name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap };
+    } else {
+      list.unshift({ id: targetId, name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap });
+    }
+    await saveSmartCoreFiles(list);
+    currentSmartFile = { id: targetId, name: cleanName, ext: cleanExt };
+    const nextRoomId = `sheet_${targetId}`;
+    setSheetRoomUrl(nextRoomId);
+    collab?.setRoom(nextRoomId);
+    syncCollabAuthContext();
+    let cloudMsg = '';
+    if (currentUser && currentUserApproved && collab) {
+      try {
+        const res = await collab.pushSnapshot(snap, { title: cleanName, ext: cleanExt, sheetNames });
+        if (res === 'ok') cloudMsg = '（已同步至雲端，其他電腦可開啟共同編輯）';
+        else if (res === 'too_large') cloudMsg = '（檔案含大型圖片超過 900KB，僅存於本機）';
+      } catch (err) {
+        console.warn('[sheets-app] cloud save warning:', err);
       }
     }
-    const id = 'sc_sh_' + Date.now();
-    list.unshift({ id, name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap });
-    await saveSmartCoreFiles(list);
-    currentSmartFile = { id, name: cleanName, ext: cleanExt };
     updateCurFileBadge();
-    toast(`已儲存「${cleanName}.${cleanExt}」至智慧核（下次可於「開啟舊檔」點開）！`);
+    toast(`已儲存「${cleanName}.${cleanExt}」至智慧核${cloudMsg}！`);
     return;
   }
 
@@ -1626,47 +2074,115 @@ if ($('sh-save-as-file')) {
 async function renderSmartCoreFileList() {
   const listEl = $('sh-smartcore-file-list');
   if (!listEl) return;
-  const files = await loadSmartCoreFiles();
+  const localFiles = await loadSmartCoreFiles();
+  const merged = new Map();
+  localFiles.forEach(f => {
+    if (!f?.id) return;
+    merged.set(f.id, { ...f, source: 'local', roomId: `sheet_${f.id}` });
+  });
+
+  if (currentUser && currentUserApproved) {
+    try {
+      const q = query(collection(db, 'collab_docs'), where('kind', '==', 'sheet'), limit(40));
+      const snap = await getDocs(q);
+      snap.docs.forEach(d => {
+        if (d.id === 'sheets_erp_main') return;
+        const data = d.data() || {};
+        const shortId = d.id.replace(/^sheet_/, '');
+        let parsedSnap = null;
+        try { if (data.snapshotJson) parsedSnap = JSON.parse(data.snapshotJson); } catch {}
+        const prev = merged.get(shortId);
+        const cloudIso = typeof data.updatedAt?.toDate === 'function'
+          ? data.updatedAt.toDate().toISOString()
+          : String(data.updatedAt || '');
+        merged.set(shortId, {
+          id: shortId,
+          roomId: d.id,
+          name: data.title || prev?.name || shortId,
+          ext: data.ext || prev?.ext || 'xlsx',
+          sheetNames: Array.isArray(data.sheetNames) ? data.sheetNames : (prev?.sheetNames || []),
+          updatedAt: cloudIso || prev?.updatedAt || '',
+          updatedByName: data.updatedByName || '',
+          createdBy: data.createdBy || '',
+          snapshot: parsedSnap || prev?.snapshot || null,
+          source: 'cloud'
+        });
+      });
+    } catch (err) {
+      console.warn('[sheets-app] load cloud sheets warning:', err);
+    }
+  }
+
+  const files = Array.from(merged.values()).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   if (!files.length) {
     listEl.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12.5px;background:#f8fafc;border-radius:8px;">尚無儲存於智慧核的檔案，可按「📁 檔案 → 💾 存檔」建立。</div>';
     return;
   }
-  listEl.innerHTML = files.map(f => {
-    const dt = (f.updatedAt || '').slice(0, 16).replace('T', ' ');
-    const tabs = (f.sheetNames || []).join('、') || '試算表';
-    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
-      <div style="min-width:0;flex:1;">
-        <div style="font-size:13px;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📄 ${f.name}.${f.ext || 'xlsx'}</div>
-        <div style="font-size:11px;color:#64748b;">頁簽：${tabs} · 更新：${dt}</div>
-      </div>
-      <div style="display:flex;gap:5px;flex-shrink:0;">
-        <button type="button" class="sh-btn sh-btn-primary" data-sc-open="${f.id}">開啟</button>
-        <button type="button" class="sh-btn" style="color:#dc2626;" data-sc-del="${f.id}">刪除</button>
-      </div>
-    </div>`;
-  }).join('');
 
-  listEl.querySelectorAll('[data-sc-open]').forEach(btn => {
-    btn.onclick = () => {
-      const f = files.find(x => x.id === btn.dataset.scOpen);
-      if (!f || !f.snapshot) return;
+  listEl.innerHTML = '';
+  files.forEach(f => {
+    const isoStr = typeof f.updatedAt?.toDate === 'function' ? f.updatedAt.toDate().toISOString() : String(f.updatedAt || '');
+    const dt = isoStr.slice(0, 16).replace('T', ' ');
+    const tabs = (f.sheetNames || []).join('、') || '試算表';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;';
+    const info = document.createElement('div');
+    info.style.cssText = 'min-width:0;flex:1;';
+    const titleEl = document.createElement('div');
+    titleEl.style.cssText = 'font-size:13px;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    titleEl.textContent = `${f.source === 'cloud' ? '☁ ' : '📄 '}${f.name}.${f.ext || 'xlsx'}`;
+    const metaEl = document.createElement('div');
+    metaEl.style.cssText = 'font-size:11px;color:#64748b;';
+    metaEl.textContent = `${f.source === 'cloud' ? '雲端共同編輯 · ' : '本機檔案 · '}頁簽：${tabs} · 更新：${dt}${f.updatedByName ? ` (${f.updatedByName})` : ''}`;
+    info.append(titleEl, metaEl);
+
+    const btns = document.createElement('div');
+    btns.style.cssText = 'display:flex;gap:5px;flex-shrink:0;';
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sh-btn sh-btn-primary';
+    openBtn.textContent = '開啟';
+    openBtn.onclick = () => {
+      if (!f.snapshot) return toast('無法讀取此檔案內容');
       currentSmartFile = { id: f.id, name: f.name, ext: f.ext || 'xlsx' };
+      const rId = f.roomId || `sheet_${f.id}`;
+      setSheetRoomUrl(rId);
+      collab?.setRoom(rId);
+      syncCollabAuthContext();
       initUniver(f.snapshot);
       $('sh-open-modal').style.display = 'none';
-      toast(`已開啟智慧核檔案「${f.name}.${f.ext || 'xlsx'}」！`);
+      toast(`已開啟「${f.name}.${f.ext || 'xlsx'}」${f.source === 'cloud' ? '（雲端共同編輯中）' : ''}！`);
     };
-  });
-  listEl.querySelectorAll('[data-sc-del]').forEach(btn => {
-    btn.onclick = async () => {
-      if (!await uiConfirm('確定要從智慧核刪除這個檔案嗎？', { danger: true, okText: '刪除' })) return;
-      const next = files.filter(x => x.id !== btn.dataset.scDel);
-      await saveSmartCoreFiles(next);
-      if (currentSmartFile?.id === btn.dataset.scDel) {
-        currentSmartFile = null;
-        updateCurFileBadge();
-      }
-      renderSmartCoreFileList();
-    };
+    btns.appendChild(openBtn);
+
+    const canDel = f.source === 'local' || currentUserIsAdmin || (f.createdBy && f.createdBy === currentUser?.uid);
+    if (canDel) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'sh-btn';
+      delBtn.style.color = '#dc2626';
+      delBtn.textContent = '刪除';
+      delBtn.onclick = async () => {
+        if (!await uiConfirm(`確定要從智慧核刪除「${f.name}.${f.ext || 'xlsx'}」嗎？`, { danger: true, okText: '刪除' })) return;
+        const nextLocal = localFiles.filter(x => x.id !== f.id);
+        await saveSmartCoreFiles(nextLocal);
+        if (f.source === 'cloud' && currentUser && currentUserApproved) {
+          try { await deleteDoc(doc(db, 'collab_docs', f.roomId || `sheet_${f.id}`)); } catch {}
+        }
+        if (currentSmartFile?.id === f.id) {
+          currentSmartFile = null;
+          setSheetRoomUrl('sheets_erp_main');
+          collab?.setRoom('sheets_erp_main');
+          syncCollabAuthContext();
+          updateCurFileBadge();
+        }
+        renderSmartCoreFileList();
+      };
+      btns.appendChild(delBtn);
+    }
+
+    row.append(info, btns);
+    listEl.appendChild(row);
   });
 }
 

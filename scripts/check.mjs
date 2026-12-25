@@ -44,7 +44,8 @@ const esmFiles = [
   'public/js/labels/tspl-webusb.js',
   'public/js/labels/labels-app.js',
   'public/js/sheets/sheets-app.js',
-  'public/js/docs/docs-app.js'
+  'public/js/docs/docs-app.js',
+  'public/js/collab-engine.js'
 ];
 for (const rel of esmFiles) {
   try {

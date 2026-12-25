@@ -12,7 +12,7 @@ export const FIREBASE_CONFIG = {
 
 export const RECAPTCHA_SITE_KEY = '6LffUUwuAAAAAJcfB5dp8wdwsVCd0vOzSXRiW1mW';
 export const PRODUCTS_CACHE_KEY = 'fycd_products_cache_v1';
-export const BOOTSTRAP_ADMIN_EMAILS = ['wayne0909133601@gmail.com', 'fycd.tc.shop@gmail.com'];
+export const BOOTSTRAP_ADMIN_EMAILS = ['wayne0909133601@gmail.com'];
 
 export const ROLE_ORDER = ['admin', 'accountant', 'warehouse', 'pos', 'staff'];
 

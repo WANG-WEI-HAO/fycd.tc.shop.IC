@@ -23,6 +23,7 @@ const STATIC_ASSETS = [
   '/js/labels/docx-export.js?v=1.32.2',
   '/js/office-export.js?v=1.32.2',
   '/js/office-touch.js?v=1.32.2',
+  '/js/collab-engine.js?v=1.32.2',
   '/js/labels/tspl-webusb.js?v=1.32.2',
   '/js/labels/labels-app.js?v=1.32.2',
   '/icons/icon-192.png?v=3',

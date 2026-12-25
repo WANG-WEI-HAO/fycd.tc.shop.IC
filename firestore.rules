@@ -18,6 +18,8 @@ rules_version = '2';
 //
 // Collection: products/{productId}
 // Document ID: string (product ID / SKU / auto-ID)
+// Read by all approved roles (intentionally readable by POS roles so serverless checkout transactions can compute
+// authoritative cost/profit and validate catalog prices without a backend proxy).
 // Fields:
 //   - barcode: string (required, 0..100 chars) - product barcode
 //   - name: string (required, 1..200 chars) - product display name
@@ -28,8 +30,9 @@ rules_version = '2';
 //   - stock: number (required, >= -1000000, <= 100000000) - inventory count
 //   - lowStock: number (optional, >= 0, <= 100000000) - low stock alert threshold
 //   - active: bool (optional) - whether product is active for sale
-//   - updatedAt: timestamp | ISO date string (optional) - last update time
-//   - updatedBy: string (optional, 1..128 chars) - actor identifier
+//   - lastSaleId: string (optional, 1..128 chars; required on POS/return stock updates, bound atomically to a newly created sales/{lastSaleId} doc owned by caller with matching stockDeltas[productId])
+//   - updatedAt: timestamp (required == request.time on create/update) - server update timestamp
+//   - updatedBy: string (required on create/update, 1..128 chars, must equal request.auth.uid) - actor UID
 //
 // Collection: suppliers/{supplierId}
 // Document ID: string (auto-ID or supplier ID)
@@ -39,16 +42,19 @@ rules_version = '2';
 //   - contact: string (optional, 0..100 chars) - contact person
 //   - phone: string (optional, 0..50 chars) - contact phone number
 //   - note: string (optional, 0..500 chars) - optional remarks
-//   - createdAt: timestamp | ISO date string (optional, immutable) - creation time
-//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid on create, immutable) - creator UID
+//   - createdAt: timestamp (required == request.time on create; timestamp or calendar-valid ISO on legacy update, immutable)
+//   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid, immutable) - creator UID
 //
 // Collection: batches/{batchId} (進貨單)
 // Document ID: string (auto-ID or batch ID)
-// Audit trail (read by admin/warehouse/accountant; normal batch create by admin/warehouse;
-// admin-only void/reversal batch create; admin/accountant supplier payment status update;
-// admin/warehouse barcode label print status update; delete by admin only for database reset)
+// Audit trail (read by admin/warehouse/accountant; normal batch create by admin/warehouse forbidding voidOf/voidReason
+// and verifying product stock increased by qty via get/getAfter (or == qty for new product); admin-only void/reversal batch
+// create referencing an existing non-void/non-fully-voided batch atomically marked isFullyVoided: true with matching
+// productId and qty == -orig.qty; print metadata & isFullyVoided forbidden on create; separation of duties on payStatus;
+// one-way unpaid -> paid finance update on non-void/non-fully-voided batches; strictly increasing printCount (delta <= 10000)
+// + printedAt == request.time + printedBy == caller UID; admin-only isFullyVoided: true update; delete admin only)
 // Fields:
-//   - productId: string (required, 1..128 chars) - referenced product ID
+//   - productId: string (required, 1..128 chars; must exist after create) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
 //   - supplier: string (required, 0..200 chars) - supplier name
 //   - qty: number (required, > 0 for normal batch or -10000000..10000000 and != 0 for void batch, <= 10000000) - quantity received/reversed
@@ -57,90 +63,105 @@ rules_version = '2';
 //   - terminalId: string (optional, 0..50 chars) - terminal code (e.g. 'POS-1', 'BACKOFFICE')
 //   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'P-20261220-001')
 //   - isVoid: bool (optional, default false) - true for admin-only red reversal/void batches
-//   - voidOf: string (optional, 0..128 chars) - original batch document ID or receipt reference
-//   - voidReason: string (optional, 0..300 chars) - reason for void/reversal batch
-//   - payStatus: string (optional, enum: ['unpaid', 'paid']) - supplier payment status
-//   - paidAt: timestamp | ISO date string (optional) - supplier payment timestamp
-//   - paidBy: string (optional, 1..128 chars) - admin/accountant UID who marked batch paid/unpaid
-//   - printStatus: string (optional, 0..120 chars) - barcode label print status summary
-//   - printedAt: timestamp | ISO date string (optional) - last barcode label print timestamp
-//   - printedCount: number (optional, 0..1000000) - cumulative printed barcode label count
-//   - createdAt: timestamp | ISO date string (optional) - creation time
-//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
+//   - isFullyVoided: bool (optional; forbidden on create, admin-only false -> true on update) - marks original batch voided
+//   - voidOf: string (optional, 0..128 chars; forbidden on normal create, required existing non-void batch ID on void create)
+//   - voidReason: string (optional, 0..300 chars; forbidden on normal create) - reason for void/reversal batch
+//   - payStatus: string (optional, enum: ['unpaid', 'paid']; one-way unpaid -> paid on finance update) - supplier payment status
+//   - paidAt: timestamp (required == request.time on paid create & finance update) - server payment timestamp
+//   - paidBy: string (optional, 1..128 chars; required == request.auth.uid on paid create & finance update) - admin/accountant UID
+//   - printStatus: string (optional, 0..120 chars; forbidden on create) - barcode label print status summary
+//   - printedAt: timestamp (required == request.time on print update; forbidden on create) - server print timestamp
+//   - printedCount: number (optional, 0..1000000; forbidden on create, strictly increasing +1..10000 on update) - cumulative printed label count
+//   - printedBy: string (optional, 1..128 chars; forbidden on create, required == request.auth.uid on print update) - printer operator UID
+//   - createdAt: timestamp (required == request.time on create) - server creation timestamp
+//   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid) - creator UID
 //
 // Collection: sales/{saleId} (銷售單)
 // Document ID: string (auto-ID or sale ID)
-// POS sales ledger (read by admin/accountant or return-authorized staff; create normal sales by POS roles with
-// volunteer original-price cash/transfer safeguard; create void/return sales by admin or allowReturn;
-// admin/accountant credit settlement update on '記帳' sales; delete by admin only for database reset)
+// POS sales ledger (intentionally readable by admin/accountant and users granted allowReturn so return/void workflows can
+// locate original receipts in this serverless POS app; normal sales require subtotal, enforce |subtotal - orderDiscount - total| < 0.05
+// with no total==0 shortcut, orderDiscount <= subtotal, profit <= total + 0.05, cash received/change math, and stockDeltas map;
+// volunteer 'staff' original-price cash/transfer safeguard up to 5 line items verifying every item's price/origPrice/cost/active
+// against live products/{productId}, exact stockDeltas[productId] == qty, zero discount/discountNote, exact subtotal & profit;
+// void/return sales by admin or allowReturn atomically update original sale's refundedTotal/isFullyVoided with cumulative
+// refunds <= orig.total + 0.01; credit settlement one-way unpaid -> paid with creditPaidAt == request.time; delete admin only)
 // Fields:
 //   - payment: string (required, enum: ['現金', '轉帳', '記帳']) - payment method
-//   - total: number (required, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - sale total amount
-//   - profit: number (required, >= -100000000, <= 100000000) - net profit
-//   - subtotal: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - pre-discount subtotal
-//   - orderDiscount: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - order-level discount amount
-//   - discountReason: string (optional, 0..200 chars) - reason for order-level discount
-//   - received: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - cash received
-//   - change: number (optional, >= 0 for normal sale or >= -100000000 for void sale, <= 100000000) - change returned
+//   - total: number (required, >= 0 for normal sale or -100000000..0 for void sale, <= 100000000) - sale total amount
+//   - profit: number (required, >= -100000000, <= 100000000; <= total + 0.05 on normal sale) - net profit
+//   - subtotal: number (required on normal sale, 0..100000000; == total for volunteer 'staff') - pre-discount subtotal
+//   - orderDiscount: number (optional, 0..subtotal on normal sale; == 0 for volunteer 'staff') - order-level discount amount
+//   - discountReason: string (optional, 0..200 chars; empty/absent for volunteer 'staff') - reason for order-level discount
+//   - received: number (optional; required >= total for volunteer 'staff' and cash sales) - cash received
+//   - change: number (optional; cash sales verify received - total == change) - change returned
 //   - terminalId: string (optional, 0..50 chars) - terminal code
 //   - cashierName: string (optional, 0..100 chars) - cashier display name
 //   - receiptNo: string (optional, 0..60 chars) - sequential receipt number (e.g. 'S-20261220-001')
 //   - isVoid: bool (optional, default false) - true for void/return reversal sales
-//   - voidOf: string (optional, 0..128 chars) - original sale document ID or receipt reference
+//   - isFullyVoided: bool (optional; forbidden on create, set atomically by void/return) - marks original sale fully refunded
+//   - refundedTotal: number (optional, 0..100000000; forbidden on create, monotonically updated by void/return) - cumulative refunded amount
+//   - voidOf: string (optional, 0..128 chars; required 1..128 existing non-void/non-fully-voided sale ID for void sales)
 //   - voidReason: string (optional, 0..300 chars) - reason for void/return reversal
-//   - creditCustomer: string (optional, 0..100 chars) - customer name for '記帳' credit sales
-//   - creditStatus: string (optional, enum: ['unpaid', 'paid']) - settlement status for '記帳' credit sales
-//   - creditPaidAt: timestamp | ISO date string (optional) - settlement timestamp
-//   - creditPaidBy: string (optional, 1..128 chars) - admin/accountant UID who settled credit sale
-//   - items: list (required, 1..200 entries, first element must be a map) - sold line items
-//   - createdAt: timestamp | ISO date string (optional) - sale timestamp
-//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - cashier UID
+//   - creditCustomer: string (optional, 0..100 chars; '記帳' sales only) - customer name for '記帳' credit sales
+//   - creditStatus: string (optional, enum: ['unpaid', 'paid']; '記帳' only, 'unpaid' on create, 'paid' on finance settle)
+//   - creditPaidAt: timestamp (required == request.time on settle; forbidden on create) - server settlement timestamp
+//   - creditPaidBy: string (optional, 1..128 chars; forbidden on create, required == request.auth.uid on settle) - settler UID
+//   - stockDeltas: map<string, number> (required on create, size <= items.size() and <= 200; exact match for volunteer 'staff')
+//   - productIds: list<string> (required on non-void non-volunteer create, size == items.size() <= 30; productIds[i] == items[i].productId; stockDeltas keys == productIds, delta == item qty)
+//   - returnedQty: map<string, int> (optional; set only atomically by void/return on the original sale; cumulative returned qty per product <= original stockDeltas)
+//   - lastVoidId: string (optional, 1..128 chars; set only with a matching newly created void sale whose total == -(refundedTotal delta))
+//   - items: list (required, 1..200 entries; <= 5 for volunteer 'staff' with live catalog price/cost/active/subtotal/profit check)
+//   - createdAt: timestamp (required == request.time on create) - server sale timestamp
+//   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid) - cashier UID
 //
 // Collection: inventory_adjustments/{adjId} (盤點與庫存異動流水帳)
 // Document ID: string (auto-ID or adjustment ID)
-// Immutable audit trail (read by admin/warehouse/accountant; create by admin/warehouse, POS checkout deduction,
-// or return stock restoration; update denied; delete by admin only for database reset)
+// Immutable audit trail (read by admin/warehouse/accountant; create enforces createdAt == request.time, beforeStock vs live
+// product doc (or 0 for new product '進貨入庫'/'期初入帳' by admin/warehouse), and afterStock via getAfter for all roles;
+// POS checkout ('銷售扣庫', delta in [-200, 0)) and return ('銷售退回', delta in (0, 200]) require atomic saleId coupling
+// to newly created sales/{saleId} matching createdBy, receiptNo == refNo, and stockDeltas[productId] == |delta|; update denied)
 // Fields:
 //   - productId: string (required, 1..128 chars) - referenced product ID
 //   - productName: string (required, 1..200 chars) - snapshot of product name
 //   - type: string (required, enum: ['盤點調整', '報廢耗損', '內部領用', '期初入帳', '進貨入庫', '銷售扣庫', '銷售退回'])
-//   - beforeStock: number (required, >= -1000000, <= 100000000) - stock before change
+//   - beforeStock: number (required, >= -1000000, <= 100000000; matches pre-write product stock) - stock before change
 //   - delta: number (required, >= -10000000, <= 10000000) - stock change delta
-//   - afterStock: number (required, >= -1000000, <= 100000000) - stock after change
+//   - afterStock: number (required, >= -1000000, <= 100000000; |beforeStock + delta - afterStock| < 0.001 & matches getAfter) - stock after change
 //   - unitCost: number (optional, >= 0, <= 100000000) - unit cost snapshot for adjustment valuation
 //   - amount: number (optional, >= -100000000, <= 100000000) - total cost/loss amount
 //   - reason: string (optional, 0..500 chars) - adjustment reason
 //   - operatorName: string (optional, 0..100 chars) - operator display name
 //   - terminalId: string (optional, 0..50 chars) - terminal code
 //   - refNo: string (optional, 0..60 chars) - referenced receipt/order number
-//   - createdAt: timestamp | ISO date string (optional) - adjustment timestamp
-//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present) - creator UID
+//   - saleId: string (optional, 1..128 chars; required on POS/return adjustments) - linked sales/{saleId} document ID
+//   - createdAt: timestamp (required == request.time on create) - server adjustment timestamp
+//   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid) - creator UID
 //
 // Collection: users/{userId} (人員與帳號權限管理)
 // Document ID: Firebase Auth UID
 // Fields:
 //   - displayName: string (required, 1..100 chars) - user display name
-//   - email: string (optional, 0..200 chars; empty or valid email format) - user email (owner/admin read only)
+//   - email: string (optional, 0..200 chars; uninvited self-create requires empty or verified matching token email) - user email (owner/admin read only)
 //   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']; self-create locked to 'staff' unless matching preassigned_users invite)
 //   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`; self-create locked to ['staff'] unless matching preassigned_users invite)
 //   - status: string (required, enum: ['pending', 'approved', 'rejected']; self-create locked to 'pending' unless matching preassigned_users invite)
-//   - terminalId: string (optional, 0..50 chars) - assigned terminal code (e.g. 'POS-1', 'POS-2', 'BACKOFFICE')
+//   - terminalId: string (optional, 0..50 chars; locked to '' or 'POS-1' on uninvited self-create) - assigned terminal code
 //   - active: bool (required; self-create locked to false unless matching preassigned_users invite) - whether account is active
-//   - permissions: map (optional, max 30 keys, boolean flags) - per-user fine-grained permission flags
+//   - permissions: map (optional, max 8 allowed boolean keys only) - per-user fine-grained permission flags
 //   - createdAt: timestamp | ISO date string (optional, immutable) - account creation time
 //   - updatedAt: timestamp | ISO date string (optional) - last update time
 //
 // Collection: preassigned_users/{emailId} (管理員預先指派人員白名單)
 // Document ID: normalized lowercase email string (emailId == data.email && data.email == data.email.lower())
 // Admin creates/updates/lists/deletes; verified matching email owner may get (no non-admin list to prevent email enumeration)
-// and delete once users/{request.auth.uid} exists.
+// and delete once users/{request.auth.uid} exists with status == 'approved' and active == true.
 // Fields:
 //   - email: string (required, 3..200 chars, valid lowercase email equal to emailId, immutable) - pre-assigned user email
 //   - displayName: string (optional, 0..100 chars) - pre-assigned display name
 //   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']) - pre-assigned primary role
 //   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`) - pre-assigned multi-role list
 //   - terminalId: string (required, 1..50 chars) - pre-assigned default terminal code
-//   - permissions: map (optional, max 30 keys, boolean flags) - pre-assigned fine-grained permission flags
+//   - permissions: map (optional, max 8 allowed boolean keys only) - pre-assigned fine-grained permission flags
 //   - note: string (optional, 0..200 chars) - optional admin remark
 //   - assignedBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - admin UID
 //   - createdAt: timestamp | ISO date string (required, immutable) - creation timestamp
@@ -155,13 +176,16 @@ rules_version = '2';
 //   - role: string (required, enum: ['admin', 'accountant', 'warehouse', 'pos', 'staff']) - terminal primary role
 //   - roles: list<string> (optional, 1..5 valid role codes, must include primary `role`) - terminal multi-role list
 //   - active: bool (required) - whether terminal is enabled
-//   - permissions: map (optional, max 30 keys, boolean flags) - terminal permission flags
+//   - permissions: map (optional, max 8 allowed boolean keys only) - terminal permission flags
 //   - note: string (optional, 0..300 chars) - optional remarks
 //   - updatedAt: timestamp | ISO date string (optional) - last update time
-//   - updatedBy: string (optional, 1..128 chars) - actor identifier
+//   - updatedBy: string (required on create/update, 1..128 chars, must equal request.auth.uid) - actor UID
 //
 // Collection: counters/{counterId} (每日單號交易序號計數器)
-// Document ID: string (e.g. 'S_20261220', 'P_20261220')
+// Document ID: role-bound pattern:
+//   - ^S_[0-9]{8}$ : canPos()
+//   - ^P_[0-9]{8}$ : canManageStock()
+//   - ^R_[0-9]{8}$ : canProcessReturn()
 // Atomic sequential counter incremented via runTransaction (create at 1, update +1 only; delete by admin only for database reset)
 // Fields:
 //   - seq: int (required; == 1 on create, == resource.data.seq + 1 on update) - sequential counter value
@@ -169,7 +193,8 @@ rules_version = '2';
 //
 // Collection: held_orders/{holdId} (POS 保留訂單／暫存掛單)
 // Document ID: string (auto-ID or hold ID)
-// Shared across concurrent POS terminals (create/read/delete by POS roles; update denied)
+// Shared across concurrent POS terminals (read by POS roles; create/delete restrict non-discount/credit roles to
+// '現金'/'轉帳'; update denied)
 // Fields:
 //   - items: list (required, 1..200 entries, first element must be a map) - parked cart line items
 //   - note: string (optional, 0..200 chars) - optional hold note
@@ -182,10 +207,10 @@ rules_version = '2';
 //   - createdBy: string (required, must equal request.auth.uid) - creator UID
 //
 // Collection: daily_closes/{dateId} (每日日結／關帳紀錄)
-// Document ID: date string (e.g. '2026-12-21')
-// Admin/accountant create/read/update; delete by admin only for database reset
+// Document ID: strict calendar date string ^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ matching data.date
+// Read by admin/accountant; create by admin/accountant; update/delete by admin only; enforces |actualCash - cashExpected - cashDiff| < 0.02
 // Fields:
-//   - date: string (required, 1..20 chars) - business date
+//   - date: string (required, 1..20 chars, must equal dateId) - business date
 //   - netRev: number (required, -100000000..100000000) - net revenue
 //   - netProfit: number (required, -100000000..100000000) - net profit
 //   - cashExpected: number (required, -100000000..100000000) - expected cash in drawer
@@ -203,31 +228,32 @@ rules_version = '2';
 //
 // Collection: label_templates/{templateId} (條碼標籤排版範本庫)
 // Document ID: string (auto-ID or template ID)
-// Read by all approved users; create/update by admin/warehouse or designLabels permission with immutable creation metadata; delete admin only
+// Read by all approved users; create/update by admin/warehouse or designLabels permission with required UID provenance
+// and immutable creation metadata; only admins may set/modify wifiEndpoint; delete admin only
 // Fields:
 //   - name: string (required, 1..150 chars) - template display name
 //   - categoryMap: string (optional, 0..100 chars) - mapped product category for auto-matching
 //   - sourceFileName: string (optional, 0..200 chars) - imported source file name (e.g. '.btw')
 //   - printerName: string (optional, 0..120 chars) - target label printer name (default 'TSC TTP-345')
 //   - printerLang: string (optional, enum: ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER']) - printer command language / driver mode
-//   - wifiEndpoint: string (optional, 0..250 chars) - optional Wi-Fi / HTTP direct print endpoint URL or host
+//   - wifiEndpoint: string (optional, 0..250 chars; strict LAN HTTP(S) allowlist, admin-only to set/modify)
 //   - dpi: number (required, 100..1200) - printer resolution in DPI
-//   - page: map (required, 1..35 keys) - page & grid layout geometry settings
-//   - objects: list (required, 0..200 entries) - canvas design objects
+//   - page: map (required, 1..45 keys) - page & grid layout geometry settings
+//   - objects: list (required, 0..200 entries; first element must be a map when non-empty) - canvas design objects
 //   - namedSources: list (optional, 0..100 entries) - named data sources / variable bindings
 //   - formFields: list (optional, 0..100 entries) - print-time operator prompt fields
 //   - dbConfig: map (optional, 0..25 keys) - database field mapping configuration
-//   - referencePreview: string (optional, 0..350000 chars) - reference preview image / data URI
+//   - referencePreview: string (optional, 0..350000 chars; empty or strict base64 data:image/* URI) - reference preview image
 //   - createdAt: timestamp | ISO date string (optional, immutable) - creation timestamp
-//   - createdBy: string (optional, 1..128 chars, must equal request.auth.uid if present on create, immutable) - creator UID
+//   - createdBy: string (required on create, 1..128 chars, must equal request.auth.uid, immutable) - creator UID
 //   - updatedAt: timestamp | ISO date string (optional) - last update timestamp
-//   - updatedBy: string (optional, 1..128 chars) - last editor UID or identifier
+//   - updatedBy: string (required on create/update, 1..128 chars, must equal request.auth.uid) - last editor UID
 //
 // Collection: label_print_jobs/{jobId} (條碼標籤列印紀錄流水帳)
 // Document ID: string (auto-ID or print job ID)
-// Read/create by approved users; update/delete by admin only
+// Read/create by approved users (non-empty templateId must exist in label_templates); update/delete by admin only
 // Fields:
-//   - templateId: string (optional, 0..128 chars) - referenced label template ID
+//   - templateId: string (optional, 0..128 chars; if non-empty must exist in label_templates) - referenced label template ID
 //   - templateName: string (required, 1..150 chars) - snapshot of label template name
 //   - printerName: string (optional, 0..120 chars) - target printer name
 //   - printerLang: string (optional, enum: ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER']) - printer command language / driver mode
@@ -244,8 +270,9 @@ rules_version = '2';
 //
 // Collection: label_print_queue/{queueId} (Wi-Fi／雲端遠端列印佇列中繼站)
 // Document ID: string (auto-ID or queue job ID)
-// Read by approved users; create by approved users (status locked to 'queued' & createdBy == request.auth.uid);
-// update by approved relay host / operator (only ['status', 'errorMsg', 'hostName', 'updatedAt'] mutable; payload immutable);
+// Read by approved users; create by approved users (status locked to 'queued', hostUid forbidden, createdBy == request.auth.uid);
+// update by relay-capable roles (admin/warehouse/pos/designLabels) with hostUid == request.auth.uid and forward state machine
+// (queued -> printing/failed, printing -> printed/failed restricted to original hostUid or admin);
 // delete by admin or original approved creator
 // Fields:
 //   - templateName: string (required, 1..150 chars, immutable) - snapshot of label template name
@@ -261,11 +288,74 @@ rules_version = '2';
 //   - status: string (required, enum: ['queued', 'printing', 'printed', 'failed']) - relay execution status
 //   - errorMsg: string (optional, 0..300 chars) - failure diagnostic message from relay host
 //   - hostName: string (optional, 0..100 chars) - relay host workstation / terminal display name
+//   - hostUid: string (optional, 1..128 chars; forbidden on create, required == request.auth.uid on update) - relay host UID
 //   - operatorName: string (required, 1..100 chars, immutable) - sender operator display name
 //   - terminalId: string (optional, 0..50 chars, immutable) - sender terminal code
 //   - createdAt: timestamp | ISO date string (required, immutable) - enqueue timestamp
 //   - createdBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - sender UID
 //   - updatedAt: timestamp | ISO date string (optional) - last relay status update timestamp
+//
+// Collection: collab_docs/{docId} (即時協作試算表／文件雲端工作區)
+// Document ID: strict room-kind binding:
+//   - kind == 'erp_sheet': 'sheets_erp_main'
+//   - kind == 'sheet'    : ^sheet_[a-zA-Z0-9_-]{1,70}$
+//   - kind == 'doc'      : 'docs_default' or ^doc_[a-zA-Z0-9_-]{1,70}$
+// Get/list: 'erp_sheet' ('sheets_erp_main') restricted to admin/warehouse/accountant; 'sheet'/'doc' readable by approved users.
+// Create/update: approved users (restricted to admin/warehouse for 'sheets_erp_main');
+// create enforces rev == 1 & createdAt == request.time & updatedAt == request.time;
+// update enforces monotonic rev == resource.data.rev + 1 & updatedAt == request.time & immutable kind/createdAt/createdBy;
+// delete by admin only for 'sheets_erp_main'/'docs_default', or by admin/original creator for other docs
+// Fields:
+//   - kind: string (required, enum: ['erp_sheet', 'sheet', 'doc'], bound to docId, immutable) - workspace document type
+//   - title: string (required, 1..200 chars) - document title
+//   - ext: string (optional, enum: ['', 'xlsx', 'xls', 'xlsm', 'csv', 'tsv', 'json', 'ods', 'txt', 'dat', 'docx'])
+//   - sheetNames: list<string> (optional, max 20 entries, each string 1..120 chars) - worksheet tab names
+//   - snapshotJson: string (required, 2..850000 chars) - serialized document/workbook JSON snapshot
+//   - rev: int (required, 1..1000000000; == 1 on create, == resource.data.rev + 1 on update) - revision counter
+//   - createdAt: timestamp (required, == request.time on create, immutable) - server creation timestamp
+//   - createdBy: string (required, 1..128 chars, must equal request.auth.uid on create, immutable) - creator UID
+//   - updatedAt: timestamp (required, == request.time) - server update timestamp
+//   - updatedBy: string (required, 1..128 chars, must equal request.auth.uid) - last editor UID
+//   - updatedByName: string (required, 1..100 chars) - last editor display name
+//   - clientSessionId: string (required, 6..128 chars, UID-prefixed matching ^[a-zA-Z0-9_-]{6,128}$) - client session ID
+//
+// Subcollection: collab_docs/{docId}/presence/{sessionId} (協作即時遊標與在線狀態)
+// Document ID: UID-prefixed session ID matching ^[a-zA-Z0-9_-]{6,128}$ and starting with '<uid>_' (length > uid.size() + 3)
+// Mirrors parent room ACL (canAccessCollabRoom(docId)): read/create/update/owner-delete require parent access; admin can delete.
+// Fields:
+//   - uid: string (required, 1..128 chars, must equal request.auth.uid, immutable) - collaborator UID
+//   - sessionId: string (required, 6..128 chars, UID-prefixed, must equal path sessionId, immutable) - session ID
+//   - displayName: string (required, 1..100 chars) - collaborator display name
+//   - roleText: string (optional, enum: ['', '協作編輯', '檢視中', '本機檢視']) - collaborator role label
+//   - color: string (required, strict #RRGGBB hex) - presence cursor/badge color
+//   - kind: string (required, enum: ['erp_sheet', 'sheet', 'doc'], bound to parent docId, immutable) - workspace document type
+//   - active: bool (required) - whether session is currently active
+//   - isEditing: bool (optional) - whether collaborator is actively editing
+//   - sheetId: string (optional, 0..120 chars) - active worksheet ID
+//   - sheetName: string (optional, 0..120 chars) - active worksheet name
+//   - row: number (optional, -1..100000) - active cell row index
+//   - col: number (optional, -1..10000) - active cell column index
+//   - endRow: number (optional, -1..100000) - selection end row index
+//   - endCol: number (optional, -1..10000) - selection end column index
+//   - cellA1: string (optional, 0..40 chars) - active cell A1 notation
+//   - editingPreview: string (optional, 0..200 chars) - live editing preview snippet
+//   - cursorXRatio: number (optional, 0..1) - normalized pointer X coordinate
+//   - cursorYRatio: number (optional, 0..1) - normalized pointer Y coordinate
+//   - cursorVisible: bool (optional) - whether pointer cursor is visible
+//   - scrollTop: number (optional, 0..10000000) - viewport vertical scroll offset
+//   - scrollLeft: number (optional, 0..10000000) - viewport horizontal scroll offset
+//   - updatedAtMs: number (required, 0..9999999999999) - client heartbeat timestamp in milliseconds
+//   - updatedAt: timestamp (required, == request.time) - server heartbeat timestamp
+//
+// Collection: fycd_tc_sites (FYCD TC 組織網站 CMS 內容 — preserved from live ruleset)
+// Documents:
+//   - fycd_tc_sites/published : public single-doc get; no list/delete; CMS editor write (min 1 page, strict popup allowlists)
+//   - fycd_tc_sites/draft     : CMS editor single-doc get/write (min 0 pages, strict popup allowlists); no list/delete
+//   - fycd_tc_sites/editors   : Super Admin/Admin get; Super Admin write (max 20 validated lowercase emails); no list/delete
+//
+// Collection: fycd_tc_site_history/{historyId} (FYCD TC 網站發佈歷史版本快照 — preserved from live ruleset)
+// Immutable audit trail: CMS editor get/list/create (strict snapshot keys, pageCount == snapshot.pages.size(),
+// theme/notice/footer/popup validated, publishedByEmail empty or verified matching caller email); update/delete denied
 //
 // ===============================================================
 
@@ -292,76 +382,89 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    function isBootstrapEmail() {
+      let email = request.auth.token.get('email', '');
+      return request.auth.token.get('email_verified', false) == true &&
+        email is string &&
+        email.lower() == 'wayne0909133601@gmail.com';
+    }
+
     function isBootstrapAdmin() {
-      return isAuthenticated() &&
-        request.auth.token.email in ['wayne0909133601@gmail.com', 'fycd.tc.shop@gmail.com'] &&
-        request.auth.token.email_verified == true;
+      return isAuthenticated() && isBootstrapEmail();
+    }
+
+    function isDocApproved(u) {
+      return u.status == 'approved' && u.active == true;
+    }
+
+    function isDocWithAnyRoleOrPerm(roles, perm) {
+      let u = myUserDoc();
+      return isDocApproved(u) && (
+        u.role in roles ||
+        ('roles' in u && u.roles is list && u.roles.hasAny(roles)) ||
+        (perm != '' && 'permissions' in u && u.permissions is map && u.permissions.get(perm, false) == true)
+      );
     }
 
     function isApproved() {
       return isBootstrapAdmin() ||
-        (isAuthenticated() &&
-          myUserExists() &&
-          myUserDoc().status == 'approved' &&
-          myUserDoc().active == true);
+        (isAuthenticated() && myUserExists() && isDocApproved(myUserDoc()));
     }
 
     // Multi-Role RBAC & Per-User Fine-Grained Permission Predicates
-    function hasRole(r) {
-      return isBootstrapAdmin()
-        ? (r == 'admin')
-        : (isApproved() && (
-            myUserDoc().role == r ||
-            ('roles' in myUserDoc() && myUserDoc().roles is list && r in myUserDoc().roles)
-          ));
+    // Uses a single myUserDoc() lookup per predicate to stay well below Firestore's 1,000-expression limit.
+    function hasAnyRoleOrPerm(roles, perm) {
+      return isBootstrapAdmin() ||
+        (isAuthenticated() && myUserExists() && isDocWithAnyRoleOrPerm(roles, perm));
     }
 
     function isAdmin() {
-      return isBootstrapAdmin() || hasRole('admin');
-    }
-
-    function hasUserPerm(k) {
-      return isAdmin() || (
-        isApproved() &&
-        'permissions' in myUserDoc() &&
-        myUserDoc().permissions is map &&
-        myUserDoc().permissions.get(k, false) == true
-      );
+      return hasAnyRoleOrPerm(['admin'], '');
     }
 
     function canAuditFinance() {
-      return isAdmin() || hasRole('accountant');
+      return hasAnyRoleOrPerm(['admin', 'accountant'], '');
     }
 
     function canManageStock() {
-      return isAdmin() || hasRole('warehouse');
+      return hasAnyRoleOrPerm(['admin', 'warehouse'], '');
     }
 
     function canPos() {
-      return isAdmin() || hasRole('pos') || hasRole('staff') || hasUserPerm('checkout');
+      return hasAnyRoleOrPerm(['admin', 'pos', 'staff'], 'checkout');
     }
 
     function canDiscountOrCredit() {
-      return isAdmin() || hasRole('pos') || hasUserPerm('editPrice');
+      return hasAnyRoleOrPerm(['admin', 'pos'], 'editPrice');
     }
 
     function canProcessReturn() {
-      return isAdmin() || hasUserPerm('allowReturn');
+      return hasAnyRoleOrPerm(['admin'], 'allowReturn');
     }
 
     function canDesignLabels() {
-      return isAdmin() || hasRole('warehouse') || hasUserPerm('designLabels');
+      return hasAnyRoleOrPerm(['admin', 'warehouse'], 'designLabels');
+    }
+
+    function canRunPrintRelay() {
+      return hasAnyRoleOrPerm(['admin', 'warehouse', 'pos'], 'designLabels');
+    }
+
+    function hasVerifiedTokenEmail() {
+      let email = request.auth.token.get('email', '');
+      return email is string &&
+        email != '' &&
+        request.auth.token.get('email_verified', false) == true;
     }
 
     function hasPreassignedInvite() {
       return isAuthenticated() &&
-        request.auth.token.email is string &&
-        request.auth.token.email_verified == true &&
-        exists(/databases/$(database)/documents/preassigned_users/$(request.auth.token.email.lower()));
+        hasVerifiedTokenEmail() &&
+        exists(/databases/$(database)/documents/preassigned_users/$(request.auth.token.get('email', '').lower()));
     }
 
     function myPreassignedInvite() {
-      return get(/databases/$(database)/documents/preassigned_users/$(request.auth.token.email.lower())).data;
+      return get(/databases/$(database)/documents/preassigned_users/$(request.auth.token.get('email', '').lower())).data;
     }
 
     function hasRequiredFields(fields) {
@@ -430,7 +533,11 @@ service cloud.firestore {
 
     function isValidPermissionsMap(perms) {
       return perms is map &&
-        perms.size() <= 30 &&
+        perms.size() <= 8 &&
+        perms.keys().hasOnly([
+          'checkout', 'editPrice', 'allowReturn', 'designLabels',
+          'purchase', 'stocktake', 'viewProfit', 'manageStaff'
+        ]) &&
         (!('checkout' in perms) || perms.checkout is bool) &&
         (!('editPrice' in perms) || perms.editPrice is bool) &&
         (!('allowReturn' in perms) || perms.allowReturn is bool) &&
@@ -442,25 +549,88 @@ service cloud.firestore {
     }
 
     function isValidOptionalPermissions(data) {
-      return isValidOptionalMap(data, 'permissions', 30) &&
+      return isValidOptionalMap(data, 'permissions', 8) &&
         (!('permissions' in data) || isValidPermissionsMap(data.permissions));
     }
 
-    function hasNoLineItemDiscountAt(items, idx) {
-      return items.size() <= idx || (
-        items[idx] is map &&
-        items[idx].get('discount', 0) == 0 &&
-        !('discountNote' in items[idx]) &&
-        (!('origPrice' in items[idx]) || !('price' in items[idx]) || items[idx].price == items[idx].origPrice)
+    // Authoritative catalog-price, cost, active status, stockDeltas, subtotal & profit check for volunteer 'staff' (<= 5 items).
+    function isVolCatalogItem(x, p, deltas) {
+      return p.get('active', true) == true &&
+        x.qty is int && x.qty > 0 && x.qty <= 200 &&
+        x.origPrice == p.price &&
+        x.cost == p.cost &&
+        x.price == x.origPrice &&
+        deltas[x.productId] == x.qty &&
+        x.get('discount', 0) == 0 &&
+        !('discountNote' in x);
+    }
+
+    function isVol5Totals(a, b, c, e0, e1, sub, prof) {
+      return math.abs((a.qty * a.origPrice + b.qty * b.origPrice + c.qty * c.origPrice + e0.qty * e0.origPrice + e1.qty * e1.origPrice) - sub) < 0.05 &&
+        math.abs((sub - (a.qty * a.cost + b.qty * b.cost + c.qty * c.cost + e0.qty * e0.cost + e1.qty * e1.cost)) - prof) < 0.05;
+    }
+
+    function checkVolTotals(it, sz, sub, tot, prof) {
+      return (sz == 5 && isVol5Totals(it[0], it[1], it[2], it[3], it[4], sub, prof)) ||
+        (sz == 4 &&
+          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice + it[2].qty * it[2].origPrice + it[3].qty * it[3].origPrice - sub) < 0.05 &&
+          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost + it[2].qty * it[2].cost + it[3].qty * it[3].cost)) - prof) < 0.05) ||
+        (sz == 3 &&
+          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice + it[2].qty * it[2].origPrice - sub) < 0.05 &&
+          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost + it[2].qty * it[2].cost)) - prof) < 0.05) ||
+        (sz == 2 &&
+          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice - sub) < 0.05 &&
+          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost)) - prof) < 0.05) ||
+        (sz == 1 &&
+          math.abs(it[0].qty * it[0].origPrice - sub) < 0.05 &&
+          math.abs((tot - it[0].qty * it[0].cost) - prof) < 0.05);
+    }
+
+    // Volunteer productIds mirror (client always sends it): list, size == items.size(), productIds[i] == items[i].productId (unrolled to the cap of 5).
+    function isVolPidsOk(d, it, sz) {
+      return !('productIds' in d) || (
+        d.productIds is list && d.productIds.size() == sz &&
+        d.productIds[0] == it[0].productId &&
+        (sz < 2 || d.productIds[1] == it[1].productId) &&
+        (sz < 3 || d.productIds[2] == it[2].productId) &&
+        (sz < 4 || d.productIds[3] == it[3].productId) &&
+        (sz < 5 || d.productIds[4] == it[4].productId)
       );
     }
 
-    function hasNoLineItemDiscounts(items) {
-      return hasNoLineItemDiscountAt(items, 0) &&
-        hasNoLineItemDiscountAt(items, 1) &&
-        hasNoLineItemDiscountAt(items, 2) &&
-        hasNoLineItemDiscountAt(items, 3) &&
-        hasNoLineItemDiscountAt(items, 4);
+    function isValidVolunteerSale(d) {
+      let it = d.items;
+      let sz = it.size();
+      let deltas = d.stockDeltas;
+      return d.keys().hasAll(['payment', 'subtotal', 'total', 'profit', 'received', 'items', 'stockDeltas', 'createdAt', 'createdBy']) &&
+        d.keys().hasOnly([
+          'payment', 'total', 'profit', 'subtotal', 'orderDiscount',
+          'discountReason', 'received', 'change', 'terminalId', 'cashierName',
+          'receiptNo', 'isVoid', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy'
+        ]) &&
+        d.payment in ['現金', '轉帳'] &&
+        (!('isVoid' in d) || d.isVoid == false) &&
+        d.get('orderDiscount', 0) == 0 &&
+        d.get('discountReason', '') == '' &&
+        d.total is number && d.total >= 0 && d.total <= 100000000 &&
+        d.subtotal == d.total &&
+        d.profit is number && d.profit >= -100000000 && d.profit <= d.total + 0.05 &&
+        d.received is number && d.received >= d.total && d.received <= 100000000 &&
+        math.abs((d.received - d.total) - d.get('change', 0)) < 0.05 &&
+        (!('terminalId' in d) || (d.terminalId is string && d.terminalId.size() <= 50)) &&
+        (!('cashierName' in d) || (d.cashierName is string && d.cashierName.size() <= 100)) &&
+        (!('receiptNo' in d) || (d.receiptNo is string && d.receiptNo.size() <= 60)) &&
+        d.createdAt == request.time &&
+        d.createdBy == request.auth.uid &&
+        it is list && sz >= 1 && sz <= 5 &&
+        deltas is map && deltas.size() == sz &&
+        isVolPidsOk(d, it, sz) &&
+        isVolCatalogItem(it[0], get(/databases/$(database)/documents/products/$(it[0].productId)).data, deltas) &&
+        (sz < 2 || isVolCatalogItem(it[1], get(/databases/$(database)/documents/products/$(it[1].productId)).data, deltas)) &&
+        (sz < 3 || isVolCatalogItem(it[2], get(/databases/$(database)/documents/products/$(it[2].productId)).data, deltas)) &&
+        (sz < 4 || isVolCatalogItem(it[3], get(/databases/$(database)/documents/products/$(it[3].productId)).data, deltas)) &&
+        (sz < 5 || isVolCatalogItem(it[4], get(/databases/$(database)/documents/products/$(it[4].productId)).data, deltas)) &&
+        checkVolTotals(it, sz, d.subtotal, d.total, d.profit);
     }
 
     function isValidEmail(email) {
@@ -476,12 +646,12 @@ service cloud.firestore {
           (data[field].size() == 0 || isValidEmail(data[field])));
     }
 
-    // Validates ISO 8601 date string format only (not calendar validity).
+    // Calendar-valid ISO 8601 timestamp string check (used for untouched legacy createdAt fields on update).
     function isValidDateString(dateStr) {
       return dateStr is string &&
-        dateStr.size() >= 19 &&
+        dateStr.size() >= 20 &&
         dateStr.size() <= 64 &&
-        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+        dateStr.matches("^\\d{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.\\d{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$");
     }
 
     function isValidOptionalTimestampOrDateString(data, field) {
@@ -490,9 +660,24 @@ service cloud.firestore {
         isValidDateString(data[field]);
     }
 
-    function isValidCreatedBy(data) {
-      return !('createdBy' in data) ||
-        (data.createdBy is string && data.createdBy == request.auth.uid);
+    function isSafeHttpUrl(url) {
+      return url is string &&
+        url.matches("^https?://[a-zA-Z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+$");
+    }
+
+    function isSafeHttpsUrl(url) {
+      return url is string &&
+        url.matches("^https://[a-zA-Z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+$");
+    }
+
+    function isSafeLanPrinterEndpoint(url) {
+      return url is string &&
+        url.matches("^https?://(localhost|127\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|10\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|192\\.168\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|172\\.(1[6-9]|2[0-9]|3[01])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)*\\.local)(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[a-zA-Z0-9._~/-]*)?$");
+    }
+
+    function isSafeDataImageUri(val) {
+      return val is string &&
+        val.matches("^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\\s]+$");
     }
 
     // ===============================================================
@@ -503,7 +688,7 @@ service cloud.firestore {
       let requiredFields = ['barcode', 'name', 'category', 'cost', 'price', 'stock'];
       let allowedFields = [
         'barcode', 'name', 'category', 'supplier', 'cost', 'price', 'stock',
-        'lowStock', 'active', 'updatedAt', 'updatedBy'
+        'lowStock', 'active', 'lastSaleId', 'updatedAt', 'updatedBy'
       ];
       return hasRequiredFields(requiredFields) &&
         hasOnlyAllowedFields(allowedFields) &&
@@ -516,6 +701,7 @@ service cloud.firestore {
         data.stock is number && data.stock >= -1000000 && data.stock <= 100000000 &&
         isValidOptionalNonNegativeNumber(data, 'lowStock', 100000000) &&
         (!('active' in data) || data.active is bool) &&
+        isValidOptionalString(data, 'lastSaleId', 1, 128) &&
         isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
         isValidOptionalString(data, 'updatedBy', 1, 128);
     }
@@ -537,8 +723,8 @@ service cloud.firestore {
       let requiredFields = ['productId', 'productName', 'supplier', 'qty', 'cost'];
       let allowedFields = [
         'productId', 'productName', 'supplier', 'qty', 'cost',
-        'note', 'terminalId', 'receiptNo', 'isVoid', 'voidOf', 'voidReason',
-        'payStatus', 'paidAt', 'paidBy', 'printStatus', 'printedAt', 'printedCount',
+        'note', 'terminalId', 'receiptNo', 'isVoid', 'isFullyVoided', 'voidOf', 'voidReason',
+        'payStatus', 'paidAt', 'paidBy', 'printStatus', 'printedAt', 'printedCount', 'printedBy',
         'createdAt', 'createdBy'
       ];
       let isVoidBatch = data.get('isVoid', false) == true;
@@ -548,6 +734,7 @@ service cloud.firestore {
         isValidString(data.productName, 1, 200) &&
         isValidString(data.supplier, 0, 200) &&
         (!('isVoid' in data) || data.isVoid is bool) &&
+        (!('isFullyVoided' in data) || data.isFullyVoided is bool) &&
         data.qty is number && (
           (isVoidBatch && data.qty >= -10000000 && data.qty <= 10000000 && data.qty != 0) ||
           (!isVoidBatch && data.qty > 0 && data.qty <= 10000000)
@@ -564,53 +751,318 @@ service cloud.firestore {
         isValidOptionalString(data, 'printStatus', 0, 120) &&
         isValidOptionalTimestampOrDateString(data, 'printedAt') &&
         isValidOptionalNumberRange(data, 'printedCount', 0, 1000000) &&
+        isValidOptionalString(data, 'printedBy', 1, 128) &&
         isValidOptionalTimestampOrDateString(data, 'createdAt') &&
         isValidOptionalString(data, 'createdBy', 1, 128);
     }
 
-    function isValidSale(data) {
-      let requiredFields = ['payment', 'total', 'profit', 'items'];
-      let allowedFields = [
-        'payment', 'total', 'profit', 'subtotal', 'orderDiscount',
-        'discountReason', 'received', 'change', 'terminalId', 'cashierName',
-        'receiptNo', 'isVoid', 'voidOf', 'voidReason', 'creditCustomer',
-        'creditStatus', 'creditPaidAt', 'creditPaidBy', 'items', 'createdAt',
-        'createdBy'
-      ];
-      let isVoidSale = data.get('isVoid', false) == true;
-      return hasRequiredFields(requiredFields) &&
-        hasOnlyAllowedFields(allowedFields) &&
-        data.payment is string && data.payment in ['現金', '轉帳', '記帳'] &&
-        (!('isVoid' in data) || data.isVoid is bool) &&
-        data.total is number &&
-          data.total >= (isVoidSale ? -100000000 : 0) &&
-          data.total <= 100000000 &&
-        data.profit is number && data.profit >= -100000000 && data.profit <= 100000000 &&
-        isValidOptionalNumberRange(data, 'subtotal', isVoidSale ? -100000000 : 0, 100000000) &&
-        isValidOptionalNumberRange(data, 'orderDiscount', isVoidSale ? -100000000 : 0, 100000000) &&
-        isValidOptionalString(data, 'discountReason', 0, 200) &&
-        isValidOptionalNumberRange(data, 'received', isVoidSale ? -100000000 : 0, 100000000) &&
-        isValidOptionalNumberRange(data, 'change', isVoidSale ? -100000000 : 0, 100000000) &&
-        isValidOptionalString(data, 'terminalId', 0, 50) &&
-        isValidOptionalString(data, 'cashierName', 0, 100) &&
-        isValidOptionalString(data, 'receiptNo', 0, 60) &&
-        isValidOptionalString(data, 'voidOf', 0, 128) &&
-        isValidOptionalString(data, 'voidReason', 0, 300) &&
-        isValidOptionalString(data, 'creditCustomer', 0, 100) &&
-        (!('creditStatus' in data) || (data.creditStatus is string && data.creditStatus in ['unpaid', 'paid'])) &&
-        isValidOptionalTimestampOrDateString(data, 'creditPaidAt') &&
-        isValidOptionalString(data, 'creditPaidBy', 1, 128) &&
-        data.items is list && data.items.size() > 0 && data.items.size() <= 200 &&
-        data.items[0] is map &&
-        isValidOptionalTimestampOrDateString(data, 'createdAt') &&
-        isValidOptionalString(data, 'createdBy', 1, 128);
+    // Streamlined inline field checks keep sales validation well under Firestore's 1,000-expression cap.
+    function isValidSale(d) {
+      let isV = d.get('isVoid', false) == true;
+      return d.keys().hasAll(['payment', 'total', 'profit', 'items']) &&
+        d.keys().hasOnly([
+          'payment', 'total', 'profit', 'subtotal', 'orderDiscount',
+          'discountReason', 'received', 'change', 'terminalId', 'cashierName',
+          'receiptNo', 'isVoid', 'isFullyVoided', 'refundedTotal', 'voidOf', 'voidReason',
+          'creditCustomer', 'creditStatus', 'creditPaidAt', 'creditPaidBy',
+          'items', 'stockDeltas', 'productIds', 'returnedQty', 'lastVoidId', 'createdAt', 'createdBy'
+        ]) &&
+        d.payment in ['現金', '轉帳', '記帳'] &&
+        (!('isVoid' in d) || d.isVoid is bool) &&
+        (!('isFullyVoided' in d) || d.isFullyVoided is bool) &&
+        (!('refundedTotal' in d) || (d.refundedTotal is number && d.refundedTotal >= 0 && d.refundedTotal <= 100000000)) &&
+        d.total is number && d.total <= 100000000 && (d.total >= 0 || (isV && d.total >= -100000000)) &&
+        d.profit is number && d.profit >= -100000000 && d.profit <= 100000000 &&
+        d.items is list && d.items.size() > 0 && d.items.size() <= 200 && d.items[0] is map &&
+        (!('stockDeltas' in d) || (d.stockDeltas is map && d.stockDeltas.size() <= d.items.size() && d.stockDeltas.size() <= 200)) &&
+        (!('subtotal' in d) || (d.subtotal is number && d.subtotal <= 100000000 && (d.subtotal >= 0 || (isV && d.subtotal >= -100000000)))) &&
+        (!('orderDiscount' in d) || (d.orderDiscount is number && d.orderDiscount <= 100000000 && (d.orderDiscount >= 0 || (isV && d.orderDiscount >= -100000000)))) &&
+        (!('received' in d) || (d.received is number && d.received <= 100000000 && (d.received >= 0 || (isV && d.received >= -100000000)))) &&
+        (!('change' in d) || (d.change is number && d.change <= 100000000 && (d.change >= 0 || (isV && d.change >= -100000000)))) &&
+        (isV || (
+          'subtotal' in d &&
+          d.subtotal >= 0 &&
+          d.get('orderDiscount', 0) >= 0 &&
+          d.get('orderDiscount', 0) <= d.subtotal &&
+          math.abs((d.subtotal - d.get('orderDiscount', 0)) - d.total) < 0.05 &&
+          d.profit <= d.total + 0.05 &&
+          (!('received' in d) || d.payment != '現金' ||
+            (d.received >= d.total && math.abs((d.received - d.total) - d.get('change', 0)) < 0.05))
+        )) &&
+        (!('productIds' in d) || (d.productIds is list && d.productIds.size() <= 30)) &&
+        (!('returnedQty' in d) || (d.returnedQty is map && d.returnedQty.size() <= 200)) &&
+        (!('lastVoidId' in d) || (d.lastVoidId is string && d.lastVoidId.size() >= 1 && d.lastVoidId.size() <= 128)) &&
+        (!('creditStatus' in d) || d.creditStatus in ['unpaid', 'paid']) &&
+        (!('discountReason' in d) || (d.discountReason is string && d.discountReason.size() <= 200)) &&
+        (!('terminalId' in d) || (d.terminalId is string && d.terminalId.size() <= 50)) &&
+        (!('cashierName' in d) || (d.cashierName is string && d.cashierName.size() <= 100)) &&
+        (!('receiptNo' in d) || (d.receiptNo is string && d.receiptNo.size() <= 60)) &&
+        (!('voidOf' in d) || (d.voidOf is string && d.voidOf.size() <= 128)) &&
+        (!('voidReason' in d) || (d.voidReason is string && d.voidReason.size() <= 300)) &&
+        (!('creditCustomer' in d) || (d.creditCustomer is string && d.creditCustomer.size() <= 100)) &&
+        (!('creditPaidBy' in d) || (d.creditPaidBy is string && d.creditPaidBy.size() >= 1 && d.creditPaidBy.size() <= 128)) &&
+        (!('creditPaidAt' in d) || d.creditPaidAt is timestamp || isValidDateString(d.creditPaidAt)) &&
+        (!('createdAt' in d) || d.createdAt is timestamp || isValidDateString(d.createdAt)) &&
+        (!('createdBy' in d) || (d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128));
+    }
+
+    // Partial-return line bound: the void line carries lineIdx pointing at the original line (same productId); refund is
+    // capped by that line's price*qty and, when stock is returned, floored by the prorated (order-discount) line amount.
+    function isPartialVoidLineOk(ob, d, pid, hasStock) {
+      let li = d.items[0].get('lineIdx', -1);
+      let q = d.items[0].get('qty', 0);
+      let sub = ob.get('subtotal', ob.total);
+      return li is int && li >= 0 && li < ob.items.size() &&
+        ob.items[li] is map &&
+        ob.items[li].get('productId', '') == pid &&
+        ob.items[li].get('price', -1) is number && ob.items[li].get('price', -1) >= 0 &&
+        ob.items[li].get('qty', 0) is int &&
+        q is int && q >= 1 && q <= ob.items[li].get('qty', 0) &&
+        (-d.total) <= ob.items[li].price * q + 0.01 &&
+        (!hasStock || (sub is number && (
+          (sub > 0 && ob.total < sub &&
+            (-d.total) * sub >= ob.items[li].price * q * ob.total - 0.05 * sub) ||
+          ((sub <= 0 || ob.total >= sub) &&
+            (-d.total) >= ob.items[li].price * q - 0.05)
+        )));
+    }
+
+    // Void stock bound (no loops in rules): either a full reversal (stockDeltas == original stockDeltas, nothing refunded
+    // before, returnedQty == stockDeltas, profit == -original profit) or a single-product partial return whose cumulative
+    // returnedQty[pid] never exceeds the original stockDeltas[pid] (void keys are therefore always a subset of the original
+    // keys), refund bounded to the original line and profit <= 0.
+    function isValidVoidStock(ob, oa, d) {
+      let ds = d.stockDeltas;
+      let obd = ob.get('stockDeltas', {});
+      let rb = ob.get('returnedQty', {});
+      let ra = oa.get('returnedQty', {});
+      let pid = d.items[0].get('productId', '');
+      return (
+        ob.get('refundedTotal', 0) == 0 &&
+        ds == obd &&
+        ra == obd &&
+        oa.get('isFullyVoided', false) == true &&
+        math.abs(oa.get('refundedTotal', -1) - ob.total) < 0.02 &&
+        ob.get('profit', null) is number &&
+        math.abs(d.profit + ob.profit) < 0.02
+      ) || (
+        d.items.size() == 1 &&
+        pid is string && pid != '' &&
+        ds.size() <= 1 &&
+        d.profit <= 0 &&
+        (ds.size() == 0 || (
+          pid in ds && pid in obd &&
+          ds[pid] is int && ds[pid] > 0 && ds[pid] <= 200 &&
+          obd[pid] is int &&
+          rb.get(pid, 0) + ds[pid] <= obd[pid] &&
+          ra.get(pid, -1) == rb.get(pid, 0) + ds[pid] &&
+          d.items[0].get('qty', 0) == ds[pid]
+        )) &&
+        isPartialVoidLineOk(ob, d, pid, ds.size() == 1) &&
+        ra.diff(rb).affectedKeys().hasOnly(ds.keys())
+      );
+    }
+
+    function isValidVoidTargetDoc(origBefore, origAfter, d) {
+      return origBefore.get('isVoid', false) == false &&
+        origBefore.get('isFullyVoided', false) == false &&
+        d.payment == origBefore.payment &&
+        d.total <= 0 &&
+        (-d.total >= 0.01 || origBefore.total == 0) &&
+        (-d.total) <= origBefore.total + 0.01 &&
+        math.abs((origAfter.get('refundedTotal', -1) - origBefore.get('refundedTotal', 0)) - (-d.total)) < 0.02 &&
+        origAfter.refundedTotal <= origBefore.total + 0.01 &&
+        (origBefore.total > 0 || origAfter.get('isFullyVoided', false) == true) &&
+        isValidVoidStock(origBefore, origAfter, d);
+    }
+
+    // Lean per-line check (x = items[k], pid = productIds[k]); kept cheap so carts fit the 1,000-expression budget.
+    // Ordered comparisons (>=, <=) raise an evaluation error (=> deny) for non-numbers, so they double as type checks.
+    function isStdLine(x, pid, ds) {
+      return x.productId == pid &&
+        x.qty is int && x.qty > 0 && x.qty <= 200 &&
+        ds[pid] == x.qty &&
+        x.name is string && x.name.size() <= 200 &&
+        x.price is number && x.price >= 0 &&
+        x.cost is number && x.cost >= 0;
+    }
+
+    // Non-volunteer normal sales: <= 30 lines, one line per product; productIds mirrors items[].productId so that
+    // stockDeltas keys == item product IDs and each delta == item qty (no extra/phantom stock keys).
+    // Lines are guarded in groups of 5 so small carts short-circuit quickly.
+    function isValidStdLines(d) {
+      let it = d.items;
+      let sz = it.size();
+      let pids = d.productIds;
+      let ds = d.stockDeltas;
+      return pids is list && pids.size() == sz && sz <= 30 &&
+        ds.size() == sz && ds.keys().hasOnly(pids) &&
+        isStdLine(it[0], pids[0], ds) &&
+        (sz <= 1 || isStdLine(it[1], pids[1], ds)) &&
+        (sz <= 2 || isStdLine(it[2], pids[2], ds)) &&
+        (sz <= 3 || isStdLine(it[3], pids[3], ds)) &&
+        (sz <= 4 || isStdLine(it[4], pids[4], ds)) &&
+        (sz <= 5 || (
+          isStdLine(it[5], pids[5], ds) &&
+          (sz <= 6 || isStdLine(it[6], pids[6], ds)) &&
+          (sz <= 7 || isStdLine(it[7], pids[7], ds)) &&
+          (sz <= 8 || isStdLine(it[8], pids[8], ds)) &&
+          (sz <= 9 || isStdLine(it[9], pids[9], ds)) &&
+          (sz <= 10 || (
+            isStdLine(it[10], pids[10], ds) &&
+            (sz <= 11 || isStdLine(it[11], pids[11], ds)) &&
+            (sz <= 12 || isStdLine(it[12], pids[12], ds)) &&
+            (sz <= 13 || isStdLine(it[13], pids[13], ds)) &&
+            (sz <= 14 || isStdLine(it[14], pids[14], ds)) &&
+            (sz <= 15 || (
+              isStdLine(it[15], pids[15], ds) &&
+              (sz <= 16 || isStdLine(it[16], pids[16], ds)) &&
+              (sz <= 17 || isStdLine(it[17], pids[17], ds)) &&
+              (sz <= 18 || isStdLine(it[18], pids[18], ds)) &&
+              (sz <= 19 || isStdLine(it[19], pids[19], ds)) &&
+              (sz <= 20 || (
+                isStdLine(it[20], pids[20], ds) &&
+                (sz <= 21 || isStdLine(it[21], pids[21], ds)) &&
+                (sz <= 22 || isStdLine(it[22], pids[22], ds)) &&
+                (sz <= 23 || isStdLine(it[23], pids[23], ds)) &&
+                (sz <= 24 || isStdLine(it[24], pids[24], ds)) &&
+                (sz <= 25 || (
+                  isStdLine(it[25], pids[25], ds) &&
+                  (sz <= 26 || isStdLine(it[26], pids[26], ds)) &&
+                  (sz <= 27 || isStdLine(it[27], pids[27], ds)) &&
+                  (sz <= 28 || isStdLine(it[28], pids[28], ds)) &&
+                  (sz <= 29 || isStdLine(it[29], pids[29], ds))
+                ))
+              ))
+            ))
+          ))
+        ));
+    }
+
+    // Lean create-time field validation for normal (non-void) sales. hasOnly forbids refund/void/settlement fields
+    // (isFullyVoided, refundedTotal, voidOf, voidReason, returnedQty, lastVoidId, creditPaidAt, creditPaidBy) outright.
+    function isValidNormalSaleBase(d) {
+      let od = d.get('orderDiscount', 0);
+      let rc = d.get('received', 0);
+      let ch = d.get('change', 0);
+      return d.keys().hasAll(['payment', 'total', 'profit', 'subtotal', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy']) &&
+        d.keys().hasOnly([
+          'payment', 'total', 'profit', 'subtotal', 'orderDiscount', 'discountReason', 'received', 'change',
+          'terminalId', 'cashierName', 'receiptNo', 'isVoid', 'creditCustomer', 'creditStatus',
+          'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy'
+        ]) &&
+        d.payment in ['現金', '轉帳', '記帳'] &&
+        d.get('isVoid', false) == false &&
+        d.total is number && d.total >= 0 && d.total <= 100000000 &&
+        d.subtotal is number && d.subtotal >= 0 && d.subtotal <= 100000000 &&
+        d.profit is number && d.profit >= -100000000 && d.profit <= d.total + 0.05 &&
+        od is number && od >= 0 && od <= d.subtotal &&
+        math.abs((d.subtotal - od) - d.total) < 0.05 &&
+        rc is number && rc >= 0 && rc <= 100000000 &&
+        ch is number && ch >= 0 && ch <= 100000000 &&
+        (!('received' in d) || d.payment != '現金' ||
+          (rc >= d.total && math.abs((rc - d.total) - ch) < 0.05)) &&
+        (!('discountReason' in d) || (d.discountReason is string && d.discountReason.size() <= 200)) &&
+        (!('creditCustomer' in d) || (d.creditCustomer is string && d.creditCustomer.size() <= 100)) &&
+        d.terminalId is string && d.terminalId.size() <= 50 &&
+        d.cashierName is string && d.cashierName.size() <= 100 &&
+        d.receiptNo is string && d.receiptNo.size() <= 60 &&
+        (d.payment == '記帳' || (!('creditStatus' in d) && !('creditCustomer' in d))) &&
+        d.get('creditStatus', 'unpaid') == 'unpaid' &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 30 &&
+        d.stockDeltas is map &&
+        d.createdAt == request.time &&
+        d.createdBy == request.auth.uid;
+    }
+
+    function isValidNormalSaleCreate(d) {
+      return isValidNormalSaleBase(d) && isValidStdLines(d);
+    }
+
+    // Lean create-time validation for void/return sales (full set of void fields only; no productIds/returnedQty/lastVoidId).
+    function isValidVoidSaleBase(d) {
+      return d.keys().hasAll(['payment', 'total', 'profit', 'items', 'stockDeltas', 'isVoid', 'voidOf', 'createdAt', 'createdBy']) &&
+        d.keys().hasOnly([
+          'payment', 'total', 'profit', 'received', 'change', 'terminalId', 'cashierName', 'receiptNo',
+          'isVoid', 'voidOf', 'voidReason', 'items', 'stockDeltas', 'createdAt', 'createdBy'
+        ]) &&
+        d.isVoid == true &&
+        d.payment in ['現金', '轉帳', '記帳'] &&
+        d.total is number && d.total >= -100000000 && d.total <= 0 &&
+        d.profit is number && d.profit >= -100000000 && d.profit <= 100000000 &&
+        d.get('received', 0) is number && d.get('received', 0) >= -100000000 && d.get('received', 0) <= 100000000 &&
+        d.get('change', 0) is number && d.get('change', 0) >= -100000000 && d.get('change', 0) <= 100000000 &&
+        d.get('terminalId', '') is string && d.get('terminalId', '').size() <= 50 &&
+        d.get('cashierName', '') is string && d.get('cashierName', '').size() <= 100 &&
+        d.get('receiptNo', '') is string && d.get('receiptNo', '').size() <= 60 &&
+        d.get('voidReason', '') is string && d.get('voidReason', '').size() <= 300 &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 200 && d.items[0] is map &&
+        d.stockDeltas is map && d.stockDeltas.size() <= d.items.size() && d.stockDeltas.size() <= 200 &&
+        d.createdAt == request.time &&
+        d.createdBy == request.auth.uid;
+    }
+
+    function isValidVoidSaleCreate(d) {
+      return isValidVoidSaleBase(d) &&
+        d.voidOf is string && d.voidOf.size() >= 1 && d.voidOf.size() <= 128 &&
+        exists(/databases/$(database)/documents/sales/$(d.voidOf)) &&
+        existsAfter(/databases/$(database)/documents/sales/$(d.voidOf)) &&
+        isValidVoidTargetDoc(
+          get(/databases/$(database)/documents/sales/$(d.voidOf)).data,
+          getAfter(/databases/$(database)/documents/sales/$(d.voidOf)).data,
+          d
+        );
+    }
+
+    function isValidSaleStockDelta(productId, delta, lastSaleId, expectVoid) {
+      let sa = getAfter(/databases/$(database)/documents/sales/$(lastSaleId)).data;
+      return sa.get('isVoid', false) == expectVoid &&
+        sa.createdBy == request.auth.uid &&
+        productId in sa.stockDeltas &&
+        sa.stockDeltas[productId] is number &&
+        delta == sa.stockDeltas[productId] &&
+        delta > 0 &&
+        delta <= 200;
+    }
+
+    function isValidAdjSaleCoupling(d, saleId, expectVoid) {
+      let sa = getAfter(/databases/$(database)/documents/sales/$(saleId)).data;
+      return sa.get('isVoid', false) == expectVoid &&
+        sa.createdBy == request.auth.uid &&
+        sa.get('receiptNo', '') == d.get('refNo', '__missing__') &&
+        d.productId in sa.stockDeltas &&
+        sa.stockDeltas[d.productId] == math.abs(d.delta);
+    }
+
+    function canUserCreateSale(u, d) {
+      let roles = u.get('roles', []);
+      let perms = u.get('permissions', {});
+      let isAdm = u.role == 'admin' || 'admin' in roles;
+      let isPos = isAdm || u.role == 'pos' || 'pos' in roles;
+      let canDisc = isPos || perms.get('editPrice', false) == true;
+      let canP = isPos || u.role == 'staff' || 'staff' in roles || perms.get('checkout', false) == true;
+      let canR = isAdm || perms.get('allowReturn', false) == true;
+      let isV = d.get('isVoid', false) == true;
+      return isDocApproved(u) && (
+        (!isV && canP && !canDisc && isValidVolunteerSale(d)) ||
+        (!isV && canDisc && isValidNormalSaleCreate(d)) ||
+        (isV && (isAdm || canR) && isValidVoidSaleCreate(d))
+      );
+    }
+
+    function canCreateSale(d) {
+      return (isBootstrapAdmin() && (
+          (d.get('isVoid', false) == false && isValidNormalSaleCreate(d)) ||
+          (d.get('isVoid', false) == true && isValidVoidSaleCreate(d))
+        )) ||
+        (isAuthenticated() && myUserExists() && canUserCreateSale(myUserDoc(), d));
     }
 
     function isValidInventoryAdjustment(data) {
       let requiredFields = ['productId', 'productName', 'type', 'beforeStock', 'delta', 'afterStock'];
       let allowedFields = [
         'productId', 'productName', 'type', 'beforeStock', 'delta', 'afterStock',
-        'unitCost', 'amount', 'reason', 'operatorName', 'terminalId', 'refNo',
+        'unitCost', 'amount', 'reason', 'operatorName', 'terminalId', 'refNo', 'saleId',
         'createdAt', 'createdBy'
       ];
       let validTypes = ['盤點調整', '報廢耗損', '內部領用', '期初入帳', '進貨入庫', '銷售扣庫', '銷售退回'];
@@ -622,12 +1074,14 @@ service cloud.firestore {
         data.beforeStock is number && data.beforeStock >= -1000000 && data.beforeStock <= 100000000 &&
         data.delta is number && data.delta >= -10000000 && data.delta <= 10000000 &&
         data.afterStock is number && data.afterStock >= -1000000 && data.afterStock <= 100000000 &&
+        math.abs((data.beforeStock + data.delta) - data.afterStock) < 0.001 &&
         isValidOptionalNonNegativeNumber(data, 'unitCost', 100000000) &&
         isValidOptionalNumberRange(data, 'amount', -100000000, 100000000) &&
         isValidOptionalString(data, 'reason', 0, 500) &&
         isValidOptionalString(data, 'operatorName', 0, 100) &&
         isValidOptionalString(data, 'terminalId', 0, 50) &&
         isValidOptionalString(data, 'refNo', 0, 60) &&
+        isValidOptionalString(data, 'saleId', 1, 128) &&
         isValidOptionalTimestampOrDateString(data, 'createdAt') &&
         isValidOptionalString(data, 'createdBy', 1, 128);
     }
@@ -763,13 +1217,16 @@ service cloud.firestore {
         isValidOptionalString(data, 'printerName', 0, 120) &&
         (!('printerLang' in data) || (data.printerLang is string && data.printerLang in ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'])) &&
         isValidOptionalString(data, 'wifiEndpoint', 0, 250) &&
+        (!('wifiEndpoint' in data) || data.wifiEndpoint == '' || isSafeLanPrinterEndpoint(data.wifiEndpoint)) &&
         isValidNumberRange(data.dpi, 100, 1200) &&
-        data.page is map && data.page.size() >= 1 && data.page.size() <= 35 &&
+        data.page is map && data.page.size() >= 1 && data.page.size() <= 45 &&
         data.objects is list && data.objects.size() <= 200 &&
+        (data.objects.size() == 0 || data.objects[0] is map) &&
         isValidOptionalList(data, 'namedSources', 100) &&
         isValidOptionalList(data, 'formFields', 100) &&
         isValidOptionalMap(data, 'dbConfig', 25) &&
         isValidOptionalString(data, 'referencePreview', 0, 350000) &&
+        (!('referencePreview' in data) || data.referencePreview == '' || isSafeDataImageUri(data.referencePreview)) &&
         isValidOptionalTimestampOrDateString(data, 'createdAt') &&
         isValidOptionalString(data, 'createdBy', 1, 128) &&
         isValidOptionalTimestampOrDateString(data, 'updatedAt') &&
@@ -814,7 +1271,7 @@ service cloud.firestore {
       let allowedFields = [
         'templateName', 'printerName', 'printerLang', 'dpi', 'totalLabels',
         'totalRows', 'startCell', 'batchReceiptNo', 'templateSnapshot',
-        'rowsData', 'status', 'errorMsg', 'hostName', 'operatorName',
+        'rowsData', 'status', 'errorMsg', 'hostName', 'hostUid', 'operatorName',
         'terminalId', 'createdAt', 'createdBy', 'updatedAt'
       ];
       return hasRequiredFields(requiredFields) &&
@@ -833,11 +1290,324 @@ service cloud.firestore {
         data.status is string && data.status in ['queued', 'printing', 'printed', 'failed'] &&
         isValidOptionalString(data, 'errorMsg', 0, 300) &&
         isValidOptionalString(data, 'hostName', 0, 100) &&
+        isValidOptionalString(data, 'hostUid', 1, 128) &&
         isValidString(data.operatorName, 1, 100) &&
         isValidOptionalString(data, 'terminalId', 0, 50) &&
         (data.createdAt is timestamp || isValidDateString(data.createdAt)) &&
         isValidString(data.createdBy, 1, 128) &&
         isValidOptionalTimestampOrDateString(data, 'updatedAt');
+    }
+
+    function isValidCollabSheetDocId(docId) {
+      return docId.matches('^sheet_[a-zA-Z0-9_-]{1,70}$');
+    }
+
+    function isValidCollabTextDocId(docId) {
+      return docId == 'docs_default' || docId.matches('^doc_[a-zA-Z0-9_-]{1,70}$');
+    }
+
+    function isValidCollabRoomKind(docId, kind) {
+      return (kind == 'erp_sheet' && docId == 'sheets_erp_main') ||
+        (kind == 'sheet' && isValidCollabSheetDocId(docId)) ||
+        (kind == 'doc' && isValidCollabTextDocId(docId));
+    }
+
+    function canAccessCollabRoom(docId) {
+      return (docId == 'sheets_erp_main' && (canManageStock() || canAuditFinance())) ||
+        (docId != 'sheets_erp_main' && isApproved());
+    }
+
+    // Validates every element of sheetNames inline (capped at 20 to stay safely below Firestore's 1,000-expression cap).
+    function isValidOptionalSheetNames(data) {
+      return !('sheetNames' in data) || (
+        data.sheetNames is list &&
+        data.sheetNames.size() <= 20 &&
+        hasValidSheetNames(data.sheetNames)
+      );
+    }
+
+    function hasValidSheetNames(sn) {
+      let sz = sn.size();
+      return (sz <= 0 || (sn[0] is string && sn[0].size() >= 1 && sn[0].size() <= 120)) &&
+        (sz <= 1 || (sn[1] is string && sn[1].size() >= 1 && sn[1].size() <= 120)) &&
+        (sz <= 2 || (sn[2] is string && sn[2].size() >= 1 && sn[2].size() <= 120)) &&
+        (sz <= 3 || (sn[3] is string && sn[3].size() >= 1 && sn[3].size() <= 120)) &&
+        (sz <= 4 || (sn[4] is string && sn[4].size() >= 1 && sn[4].size() <= 120)) &&
+        (sz <= 5 || (sn[5] is string && sn[5].size() >= 1 && sn[5].size() <= 120)) &&
+        (sz <= 6 || (sn[6] is string && sn[6].size() >= 1 && sn[6].size() <= 120)) &&
+        (sz <= 7 || (sn[7] is string && sn[7].size() >= 1 && sn[7].size() <= 120)) &&
+        (sz <= 8 || (sn[8] is string && sn[8].size() >= 1 && sn[8].size() <= 120)) &&
+        (sz <= 9 || (sn[9] is string && sn[9].size() >= 1 && sn[9].size() <= 120)) &&
+        (sz <= 10 || (sn[10] is string && sn[10].size() >= 1 && sn[10].size() <= 120)) &&
+        (sz <= 11 || (sn[11] is string && sn[11].size() >= 1 && sn[11].size() <= 120)) &&
+        (sz <= 12 || (sn[12] is string && sn[12].size() >= 1 && sn[12].size() <= 120)) &&
+        (sz <= 13 || (sn[13] is string && sn[13].size() >= 1 && sn[13].size() <= 120)) &&
+        (sz <= 14 || (sn[14] is string && sn[14].size() >= 1 && sn[14].size() <= 120)) &&
+        (sz <= 15 || (sn[15] is string && sn[15].size() >= 1 && sn[15].size() <= 120)) &&
+        (sz <= 16 || (sn[16] is string && sn[16].size() >= 1 && sn[16].size() <= 120)) &&
+        (sz <= 17 || (sn[17] is string && sn[17].size() >= 1 && sn[17].size() <= 120)) &&
+        (sz <= 18 || (sn[18] is string && sn[18].size() >= 1 && sn[18].size() <= 120)) &&
+        (sz <= 19 || (sn[19] is string && sn[19].size() >= 1 && sn[19].size() <= 120));
+    }
+
+    function isValidCollabDoc(d) {
+      return d.keys().hasAll([
+          'kind', 'title', 'snapshotJson', 'rev', 'createdAt', 'createdBy',
+          'updatedAt', 'updatedBy', 'updatedByName', 'clientSessionId'
+        ]) &&
+        d.keys().hasOnly([
+          'kind', 'title', 'ext', 'sheetNames', 'snapshotJson', 'rev', 'createdAt',
+          'createdBy', 'updatedAt', 'updatedBy', 'updatedByName', 'clientSessionId'
+        ]) &&
+        d.kind in ['erp_sheet', 'sheet', 'doc'] &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 200 &&
+        (!('ext' in d) || d.ext in ['', 'xlsx', 'xls', 'xlsm', 'csv', 'tsv', 'json', 'ods', 'txt', 'dat', 'docx']) &&
+        isValidOptionalSheetNames(d) &&
+        d.snapshotJson is string && d.snapshotJson.size() >= 2 && d.snapshotJson.size() <= 850000 &&
+        d.rev is int && d.rev >= 1 && d.rev <= 1000000000 &&
+        d.createdAt is timestamp &&
+        d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128 &&
+        d.updatedAt is timestamp && d.updatedAt == request.time &&
+        d.updatedBy == request.auth.uid &&
+        d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 100 &&
+        d.clientSessionId is string &&
+        d.clientSessionId.size() > request.auth.uid.size() + 3 &&
+        d.clientSessionId.size() <= 128 &&
+        d.clientSessionId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_') &&
+        d.clientSessionId.matches('^[a-zA-Z0-9_-]{6,128}$');
+    }
+
+    function isValidCollabPresence(data) {
+      let requiredFields = [
+        'uid', 'sessionId', 'displayName', 'color', 'kind', 'active',
+        'updatedAtMs', 'updatedAt'
+      ];
+      let allowedFields = [
+        'uid', 'sessionId', 'displayName', 'roleText', 'color', 'kind', 'active',
+        'isEditing', 'sheetId', 'sheetName', 'row', 'col', 'endRow', 'endCol',
+        'cellA1', 'editingPreview', 'cursorXRatio', 'cursorYRatio',
+        'cursorVisible', 'scrollTop', 'scrollLeft', 'updatedAtMs', 'updatedAt'
+      ];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        isValidString(data.uid, 1, 128) &&
+        isValidString(data.sessionId, 6, 128) &&
+        isValidString(data.displayName, 1, 100) &&
+        data.get('roleText', '') in ['', '協作編輯', '檢視中', '本機檢視'] &&
+        data.color is string && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+        data.kind is string && data.kind in ['erp_sheet', 'sheet', 'doc'] &&
+        data.active is bool &&
+        (!('isEditing' in data) || data.isEditing is bool) &&
+        isValidOptionalString(data, 'sheetId', 0, 120) &&
+        isValidOptionalString(data, 'sheetName', 0, 120) &&
+        isValidOptionalNumberRange(data, 'row', -1, 100000) &&
+        isValidOptionalNumberRange(data, 'col', -1, 10000) &&
+        isValidOptionalNumberRange(data, 'endRow', -1, 100000) &&
+        isValidOptionalNumberRange(data, 'endCol', -1, 10000) &&
+        isValidOptionalString(data, 'cellA1', 0, 40) &&
+        isValidOptionalString(data, 'editingPreview', 0, 200) &&
+        isValidOptionalNumberRange(data, 'cursorXRatio', 0, 1) &&
+        isValidOptionalNumberRange(data, 'cursorYRatio', 0, 1) &&
+        (!('cursorVisible' in data) || data.cursorVisible is bool) &&
+        isValidOptionalNumberRange(data, 'scrollTop', 0, 10000000) &&
+        isValidOptionalNumberRange(data, 'scrollLeft', 0, 10000000) &&
+        isValidNumberRange(data.updatedAtMs, 0, 9999999999999) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // ----- FYCD TC site (CMS) helpers -----
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    function isSuperAdminEmail() {
+      let email = request.auth.token.get('email', '');
+      return request.auth.token.get('email_verified', false) == true &&
+        email is string &&
+        email.lower() == 'wayne0909133601@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && isSuperAdminEmail();
+    }
+
+    function isValidSiteTheme(theme) {
+      return theme is map &&
+        theme.keys().hasAll(['id', 'font']) &&
+        theme.keys().hasOnly(['id', 'font']) &&
+        theme.id is string && theme.id.size() >= 1 && theme.id.size() <= 40 &&
+        theme.font in ['serif', 'sans'];
+    }
+
+    function isValidSiteNotice(notice) {
+      return notice is map &&
+        notice.keys().hasAll(['enabled', 'text']) &&
+        notice.keys().hasOnly(['enabled', 'text']) &&
+        notice.enabled is bool &&
+        notice.text is string && notice.text.size() <= 1000;
+    }
+
+    function isValidSiteFooter(footer) {
+      return footer is map &&
+        footer.keys().hasAll(['note', 'address', 'phone', 'email', 'copyright']) &&
+        footer.keys().hasOnly(['note', 'address', 'phone', 'email', 'copyright']) &&
+        footer.note is string && footer.note.size() <= 2000 &&
+        footer.address is string && footer.address.size() <= 500 &&
+        footer.phone is string && footer.phone.size() <= 120 &&
+        footer.email is string && footer.email.size() <= 254 &&
+        footer.copyright is string && footer.copyright.size() <= 300;
+    }
+
+    function isValidSitePopup(popup) {
+      return popup is map &&
+        popup.keys().hasOnly([
+          'accentColor', 'body', 'buttonLabel', 'buttonUrl', 'contentType',
+          'customHtml', 'embedHeight', 'embedUrl', 'enabled', 'frequency',
+          'image', 'size', 'style', 'title'
+        ]) &&
+        (!('enabled' in popup) || popup.enabled is bool) &&
+        (!('title' in popup) || (popup.title is string && popup.title.size() <= 200)) &&
+        (!('body' in popup) || (popup.body is string && popup.body.size() <= 4000)) &&
+        (!('accentColor' in popup) || (popup.accentColor is string && popup.accentColor.size() <= 60)) &&
+        (!('contentType' in popup) || (popup.contentType is string && popup.contentType.size() <= 60)) &&
+        (!('frequency' in popup) || (popup.frequency is string && popup.frequency.size() <= 60)) &&
+        (!('size' in popup) || (popup.size is string && popup.size.size() <= 60)) &&
+        (!('style' in popup) || (popup.style is string && popup.style.size() <= 60)) &&
+        (!('buttonLabel' in popup) || (popup.buttonLabel is string && popup.buttonLabel.size() <= 100)) &&
+        (!('embedHeight' in popup) || (popup.embedHeight is number && popup.embedHeight >= 0 && popup.embedHeight <= 4000)) &&
+        (!('buttonUrl' in popup) || (
+          popup.buttonUrl is string && popup.buttonUrl.size() <= 1000 && (
+            popup.buttonUrl == '' ||
+            popup.buttonUrl == '#' ||
+            isSafeHttpUrl(popup.buttonUrl) ||
+            popup.buttonUrl.matches("^/([^/][a-zA-Z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]*)?$")
+          )
+        )) &&
+        (!('embedUrl' in popup) || (
+          popup.embedUrl is string && popup.embedUrl.size() <= 1000 &&
+          (popup.embedUrl == '' || isSafeHttpsUrl(popup.embedUrl))
+        )) &&
+        (!('image' in popup) || (
+          popup.image is string && popup.image.size() <= 350000 &&
+          (popup.image == '' || isSafeHttpUrl(popup.image) || isSafeDataImageUri(popup.image))
+        )) &&
+        (!('customHtml' in popup) || (
+          popup.customHtml is string && popup.customHtml.size() <= 12000 && (
+            popup.customHtml == '' || (
+              isSuperAdmin() &&
+              !popup.customHtml.lower().matches("[\\s\\S]*(<\\s*(script|iframe|object|embed)|javascript:|vbscript:|on[a-z]+\\s*=)[\\s\\S]*")
+            )
+          )
+        ));
+    }
+
+    function isValidSiteDocument(data, minPages) {
+      return data.keys().hasAll(['siteName', 'pages', 'theme', 'notice', 'footer', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['version', 'siteName', 'pages', 'theme', 'notice', 'footer', 'popup', 'updatedBy', 'updatedAt']) &&
+        (!('version' in data) || (data.version is number && data.version >= 1 && data.version <= 100)) &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120 &&
+        data.pages is list && data.pages.size() >= minPages && data.pages.size() <= 40 &&
+        (data.pages.size() == 0 || (data.pages[0] is map && data.pages[0].keys().hasAll(['id', 'slug', 'title']))) &&
+        isValidSiteTheme(data.theme) &&
+        isValidSiteNotice(data.notice) &&
+        isValidSiteFooter(data.footer) &&
+        (!('popup' in data) || isValidSitePopup(data.popup)) &&
+        data.updatedBy == request.auth.uid &&
+        isRecent(data.updatedAt);
+    }
+
+    function hasValidSiteEditorEmails(e) {
+      let sz = e.size();
+      return (sz <= 0 || (isValidEmail(e[0]) && e[0] == e[0].lower())) &&
+        (sz <= 1 || (isValidEmail(e[1]) && e[1] == e[1].lower())) &&
+        (sz <= 2 || (isValidEmail(e[2]) && e[2] == e[2].lower())) &&
+        (sz <= 3 || (isValidEmail(e[3]) && e[3] == e[3].lower())) &&
+        (sz <= 4 || (isValidEmail(e[4]) && e[4] == e[4].lower())) &&
+        (sz <= 5 || (isValidEmail(e[5]) && e[5] == e[5].lower())) &&
+        (sz <= 6 || (isValidEmail(e[6]) && e[6] == e[6].lower())) &&
+        (sz <= 7 || (isValidEmail(e[7]) && e[7] == e[7].lower())) &&
+        (sz <= 8 || (isValidEmail(e[8]) && e[8] == e[8].lower())) &&
+        (sz <= 9 || (isValidEmail(e[9]) && e[9] == e[9].lower())) &&
+        (sz <= 10 || (isValidEmail(e[10]) && e[10] == e[10].lower())) &&
+        (sz <= 11 || (isValidEmail(e[11]) && e[11] == e[11].lower())) &&
+        (sz <= 12 || (isValidEmail(e[12]) && e[12] == e[12].lower())) &&
+        (sz <= 13 || (isValidEmail(e[13]) && e[13] == e[13].lower())) &&
+        (sz <= 14 || (isValidEmail(e[14]) && e[14] == e[14].lower())) &&
+        (sz <= 15 || (isValidEmail(e[15]) && e[15] == e[15].lower())) &&
+        (sz <= 16 || (isValidEmail(e[16]) && e[16] == e[16].lower())) &&
+        (sz <= 17 || (isValidEmail(e[17]) && e[17] == e[17].lower())) &&
+        (sz <= 18 || (isValidEmail(e[18]) && e[18] == e[18].lower())) &&
+        (sz <= 19 || (isValidEmail(e[19]) && e[19] == e[19].lower()));
+    }
+
+    function isValidSiteEditors(data) {
+      return data is map &&
+        data.keys().hasAll(['emails', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['emails', 'updatedBy', 'updatedAt']) &&
+        data.emails is list &&
+        data.emails.size() <= 20 &&
+        hasValidSiteEditorEmails(data.emails) &&
+        data.updatedBy is string &&
+        data.updatedBy == request.auth.uid &&
+        isRecent(data.updatedAt);
+    }
+
+    function isValidSiteHistory(data) {
+      return data.keys().hasAll(['action', 'siteName', 'pageCount', 'publishedBy', 'publishedByEmail', 'publishedAt', 'snapshot']) &&
+        data.keys().hasOnly(['action', 'note', 'siteName', 'pageCount', 'publishedBy', 'publishedByEmail', 'publishedAt', 'snapshot']) &&
+        data.action in ['publish', 'restore'] &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120 &&
+        data.pageCount is number && data.pageCount >= 1 && data.pageCount <= 40 &&
+        data.publishedBy == request.auth.uid &&
+        data.publishedByEmail is string && data.publishedByEmail.size() <= 254 &&
+        (data.publishedByEmail == '' ||
+          (hasVerifiedTokenEmail() &&
+            data.publishedByEmail.lower() == request.auth.token.get('email', '').lower())) &&
+        isRecent(data.publishedAt) &&
+        data.snapshot is map &&
+        data.snapshot.keys().hasAll(['siteName', 'pages', 'theme', 'notice', 'footer']) &&
+        data.snapshot.keys().hasOnly([
+          'version', 'siteName', 'pages', 'theme', 'notice', 'footer', 'popup', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.snapshot.siteName is string && data.snapshot.siteName.size() >= 1 && data.snapshot.siteName.size() <= 120 &&
+        data.snapshot.pages is list &&
+        data.snapshot.pages.size() >= 1 &&
+        data.snapshot.pages.size() <= 40 &&
+        data.snapshot.pages[0] is map &&
+        data.snapshot.pages[0].keys().hasAll(['id', 'slug', 'title']) &&
+        (!('version' in data.snapshot) || (data.snapshot.version is number && data.snapshot.version >= 1 && data.snapshot.version <= 100)) &&
+        (!('updatedBy' in data.snapshot) || (data.snapshot.updatedBy is string && data.snapshot.updatedBy.size() >= 1 && data.snapshot.updatedBy.size() <= 128)) &&
+        (!('updatedAt' in data.snapshot) || data.snapshot.updatedAt is timestamp) &&
+        data.pageCount == data.snapshot.pages.size() &&
+        isValidSiteTheme(data.snapshot.theme) &&
+        isValidSiteNotice(data.snapshot.notice) &&
+        isValidSiteFooter(data.snapshot.footer) &&
+        (!('popup' in data.snapshot) || isValidSitePopup(data.snapshot.popup));
+    }
+
+    function isEmailInSiteEditors(email) {
+      let editors = get(/databases/$(database)/documents/fycd_tc_sites/editors).data;
+      return editors.emails is list &&
+        (email in editors.emails || email.lower() in editors.emails);
+    }
+
+    function isListedSiteEditor() {
+      let email = request.auth.token.get('email', '');
+      return email is string &&
+        email != '' &&
+        exists(/databases/$(database)/documents/fycd_tc_sites/editors) &&
+        isEmailInSiteEditors(email);
+    }
+
+    function canEditFycdSite() {
+      return isSuperAdmin() || isAdmin() || (
+        isAuthenticated() &&
+        request.auth.token.get('email_verified', false) == true &&
+        isListedSiteEditor()
+      );
     }
 
     // ===============================================================
@@ -852,28 +1622,49 @@ service cloud.firestore {
     // - delete: admin only.
     match /products/{productId} {
       allow read: if isApproved();
-      allow create: if canManageStock() && isValidProduct(request.resource.data);
-      allow update: if isValidProduct(request.resource.data) && (
-        canManageStock() ||
-        (canPos() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy']) &&
-          request.resource.data.stock < resource.data.stock) ||
-        (canProcessReturn() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy']) &&
-          request.resource.data.stock > resource.data.stock)
-      );
+      allow create: if canManageStock() &&
+        isValidProduct(request.resource.data) &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isValidProduct(request.resource.data) &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time && (
+          canManageStock() ||
+          (canPos() &&
+            resource.data.get('active', true) == true &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy', 'lastSaleId']) &&
+            'lastSaleId' in request.resource.data &&
+            !exists(/databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)) &&
+            existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)) &&
+            isValidSaleStockDelta(productId, resource.data.stock - request.resource.data.stock, request.resource.data.lastSaleId, false) &&
+            request.resource.data.stock >= -50) ||
+          (canProcessReturn() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy', 'lastSaleId']) &&
+            'lastSaleId' in request.resource.data &&
+            !exists(/databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)) &&
+            existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)) &&
+            isValidSaleStockDelta(productId, request.resource.data.stock - resource.data.stock, request.resource.data.lastSaleId, true))
+        );
       allow delete: if isAdmin();
     }
 
     // Suppliers directory:
     // - read: admin/warehouse/accountant (accountant has read-only audit access).
-    // - create/update: admin/warehouse with immutable creation metadata.
+    // - create/update: admin/warehouse with serverTimestamp() provenance on create and immutable creation metadata
+    //   (seed supplier merge updates omit createdAt/createdBy and preserve existing values cleanly).
     // - delete: admin only.
     match /suppliers/{supplierId} {
       allow read: if canManageStock() || canAuditFinance();
       allow create: if canManageStock() &&
         isValidSupplier(request.resource.data) &&
-        isValidCreatedBy(request.resource.data);
+        'createdBy' in request.resource.data &&
+        request.resource.data.createdBy == request.auth.uid &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time;
       allow update: if canManageStock() &&
         isValidSupplier(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
@@ -882,27 +1673,82 @@ service cloud.firestore {
 
     // Stock-in batches: audit trail
     // - read: admin/warehouse/accountant.
-    // - create: normal batches by admin/warehouse; red reversal/void batches by admin only.
-    // - update: supplier payment status by admin/accountant; barcode label print status by admin/warehouse.
+    // - create: normal batches by admin/warehouse (stock delta verified via get/getAfter); admin-only void batches
+    //   referencing non-void/non-fully-voided batch atomically marked isFullyVoided: true with matching productId & -qty.
+    // - update: finance one-way unpaid -> paid; warehouse strictly increasing printCount (+1..10000) & printedAt == request.time;
+    //   admin-only isFullyVoided: true transition.
     // - delete: admin only (database reset).
     match /batches/{batchId} {
       allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidBatch(request.resource.data) &&
-        isValidCreatedBy(request.resource.data) && (
-          (request.resource.data.get('isVoid', false) == false && canManageStock()) ||
-          (request.resource.data.get('isVoid', false) == true && isAdmin())
+        'createdBy' in request.resource.data &&
+        request.resource.data.createdBy == request.auth.uid &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time &&
+        !('isFullyVoided' in request.resource.data) &&
+        !('printStatus' in request.resource.data) &&
+        !('printedAt' in request.resource.data) &&
+        !('printedCount' in request.resource.data) &&
+        !('printedBy' in request.resource.data) &&
+        existsAfter(/databases/$(database)/documents/products/$(request.resource.data.productId)) && (
+          (request.resource.data.get('payStatus', 'unpaid') == 'unpaid' &&
+            !('paidAt' in request.resource.data) &&
+            !('paidBy' in request.resource.data)) ||
+          (request.resource.data.get('payStatus', 'unpaid') == 'paid' &&
+            canAuditFinance() &&
+            request.resource.data.get('isVoid', false) == false &&
+            'paidAt' in request.resource.data &&
+            request.resource.data.paidAt == request.time &&
+            'paidBy' in request.resource.data &&
+            request.resource.data.paidBy == request.auth.uid)
+        ) && (
+          (request.resource.data.get('isVoid', false) == false &&
+            canManageStock() &&
+            !('voidOf' in request.resource.data) &&
+            !('voidReason' in request.resource.data) &&
+            ((!exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+                getAfter(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock == request.resource.data.qty) ||
+              (exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+                math.abs((getAfter(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock - get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock) - request.resource.data.qty) < 0.001))) ||
+          (request.resource.data.get('isVoid', false) == true &&
+            isAdmin() &&
+            'voidOf' in request.resource.data &&
+            request.resource.data.voidOf.size() >= 1 &&
+            exists(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)) &&
+            existsAfter(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)) &&
+            get(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)).data.get('isVoid', false) == false &&
+            get(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)).data.get('isFullyVoided', false) == false &&
+            getAfter(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)).data.get('isFullyVoided', false) == true &&
+            request.resource.data.productId == get(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)).data.productId &&
+            request.resource.data.qty == -get(/databases/$(database)/documents/batches/$(request.resource.data.voidOf)).data.qty)
         );
       allow update: if isValidBatch(request.resource.data) && (
         (canAuditFinance() &&
+          resource.data.get('isVoid', false) == false &&
+          resource.data.get('isFullyVoided', false) == false &&
+          resource.data.get('payStatus', 'unpaid') == 'unpaid' &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payStatus', 'paidAt', 'paidBy']) &&
-          request.resource.data.payStatus in ['unpaid', 'paid'] &&
-          isValidOptionalTimestampOrDateString(request.resource.data, 'paidAt') &&
-          isValidOptionalString(request.resource.data, 'paidBy', 1, 128) &&
-          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paidBy']) ||
-            !('paidBy' in request.resource.data) ||
-            request.resource.data.paidBy == request.auth.uid)) ||
+          request.resource.data.payStatus == 'paid' &&
+          'paidAt' in request.resource.data &&
+          request.resource.data.paidAt == request.time &&
+          'paidBy' in request.resource.data &&
+          request.resource.data.paidBy == request.auth.uid) ||
         (canManageStock() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printStatus', 'printedAt', 'printedCount']))
+          resource.data.get('isVoid', false) == false &&
+          resource.data.get('isFullyVoided', false) == false &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['printStatus', 'printedAt', 'printedCount', 'printedBy']) &&
+          'printedAt' in request.resource.data &&
+          request.resource.data.printedAt == request.time &&
+          'printedBy' in request.resource.data &&
+          request.resource.data.printedBy == request.auth.uid &&
+          'printedCount' in request.resource.data &&
+          request.resource.data.printedCount > resource.data.get('printedCount', 0) &&
+          (request.resource.data.printedCount - resource.data.get('printedCount', 0)) <= 10000) ||
+        (isAdmin() &&
+          resource.data.get('isVoid', false) == false &&
+          resource.data.get('isFullyVoided', false) == false &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isFullyVoided']) &&
+          request.resource.data.isFullyVoided == true)
       );
       allow delete: if isAdmin();
     }
@@ -910,85 +1756,125 @@ service cloud.firestore {
     // POS sales ledger:
     // - read: admin/accountant or users authorized for returns (allowReturn).
     // - create: normal sales by POS roles (volunteer 'staff' without pos/admin/editPrice restricted to
-    //   original-price '現金'/'轉帳' with zero discount); void/return reversal sales by admin or allowReturn.
-    // - update: admin/accountant settling '記帳' credit sales as paid.
+    //   original-price '現金'/'轉帳' with <= 5 items, live product price/cost/active, exact stockDeltas, subtotal & profit);
+    //   void/return reversal sales by admin or allowReturn atomically updating original sale refundedTotal/isFullyVoided.
+    // - update: finance one-way unpaid -> paid credit settlement (creditPaidAt == request.time);
+    //   return-authorized atomic refund tracking (refundedTotal/isFullyVoided).
     // - delete: admin only (database reset).
     match /sales/{saleId} {
       allow read: if canAuditFinance() || canProcessReturn();
-      allow create: if isValidSale(request.resource.data) &&
-        isValidCreatedBy(request.resource.data) && (
-          (request.resource.data.get('isVoid', false) == false &&
-            canPos() &&
-            (canDiscountOrCredit() ||
-              (request.resource.data.payment in ['現金', '轉帳'] &&
-                request.resource.data.get('orderDiscount', 0) == 0 &&
-                hasNoLineItemDiscounts(request.resource.data.items)))) ||
-          (request.resource.data.get('isVoid', false) == true && canProcessReturn())
-        );
-      allow update: if canAuditFinance() &&
-        isValidSale(request.resource.data) &&
-        resource.data.payment == '記帳' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditStatus', 'creditPaidAt', 'creditPaidBy']) &&
-        request.resource.data.creditStatus == 'paid' &&
-        isValidOptionalTimestampOrDateString(request.resource.data, 'creditPaidAt') &&
-        isValidOptionalString(request.resource.data, 'creditPaidBy', 1, 128) &&
-        (!('creditPaidBy' in request.resource.data) || request.resource.data.creditPaidBy == request.auth.uid);
+      allow create: if canCreateSale(request.resource.data);
+      allow update: if isValidSale(request.resource.data) && (
+        (canAuditFinance() &&
+          resource.data.get('isVoid', false) == false &&
+          resource.data.get('isFullyVoided', false) == false &&
+          resource.data.payment == '記帳' &&
+          resource.data.get('creditStatus', 'unpaid') == 'unpaid' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditStatus', 'creditPaidAt', 'creditPaidBy']) &&
+          request.resource.data.creditStatus == 'paid' &&
+          'creditPaidAt' in request.resource.data &&
+          request.resource.data.creditPaidAt == request.time &&
+          'creditPaidBy' in request.resource.data &&
+          request.resource.data.creditPaidBy == request.auth.uid) ||
+        (canProcessReturn() &&
+          resource.data.get('isVoid', false) == false &&
+          resource.data.get('isFullyVoided', false) == false &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refundedTotal', 'isFullyVoided', 'returnedQty', 'lastVoidId']) &&
+          'lastVoidId' in request.resource.data &&
+          request.resource.data.lastVoidId != resource.data.get('lastVoidId', '') &&
+          !exists(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)) &&
+          existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)) &&
+          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.get('isVoid', false) == true &&
+          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.voidOf == saleId &&
+          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.createdBy == request.auth.uid &&
+          math.abs((request.resource.data.refundedTotal - resource.data.get('refundedTotal', 0)) +
+            getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.total) < 0.02 &&
+          'refundedTotal' in request.resource.data &&
+          request.resource.data.refundedTotal is number &&
+          request.resource.data.refundedTotal >= resource.data.get('refundedTotal', 0) &&
+          request.resource.data.refundedTotal <= resource.data.total + 0.01 &&
+          ((resource.data.total > 0 && request.resource.data.refundedTotal > resource.data.get('refundedTotal', 0)) ||
+            (resource.data.total == 0 && request.resource.data.get('isFullyVoided', false) == true)))
+      );
       allow delete: if isAdmin();
     }
 
     // Inventory adjustments & movement ledger: immutable audit trail.
     // - read: admin/warehouse/accountant.
-    // - create: admin/warehouse for any valid type; POS roles for '銷售扣庫' with negative delta;
-    //   return-authorized roles (admin or allowReturn) for '銷售退回' with positive delta.
+    // - create: enforces createdAt == request.time, pre-write beforeStock & post-write afterStock checks;
+    //   POS/return branches require atomic saleId coupling matching createdBy, refNo == receiptNo, and stockDeltas[productId] == |delta|.
     // - update: denied; delete: admin only (database reset).
     match /inventory_adjustments/{adjId} {
       allow read: if canManageStock() || canAuditFinance();
       allow create: if isValidInventoryAdjustment(request.resource.data) &&
-        isValidCreatedBy(request.resource.data) && (
-          canManageStock() ||
+        'createdBy' in request.resource.data &&
+        request.resource.data.createdBy == request.auth.uid &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+        getAfter(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock == request.resource.data.afterStock && (
+          (canManageStock() && (
+            (exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+              get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock == request.resource.data.beforeStock) ||
+            (!exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+              request.resource.data.type in ['進貨入庫', '期初入帳'] &&
+              request.resource.data.beforeStock == 0)
+          )) ||
           (canPos() &&
             request.resource.data.type == '銷售扣庫' &&
-            request.resource.data.delta < 0) ||
+            request.resource.data.delta < 0 &&
+            request.resource.data.delta >= -200 &&
+            'saleId' in request.resource.data &&
+            !exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId)) &&
+            existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)) &&
+            isValidAdjSaleCoupling(request.resource.data, request.resource.data.saleId, false) &&
+            exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+            get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock == request.resource.data.beforeStock) ||
           (canProcessReturn() &&
             request.resource.data.type == '銷售退回' &&
-            request.resource.data.delta > 0)
+            request.resource.data.delta > 0 &&
+            request.resource.data.delta <= 200 &&
+            'saleId' in request.resource.data &&
+            !exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId)) &&
+            existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)) &&
+            isValidAdjSaleCoupling(request.resource.data, request.resource.data.saleId, true) &&
+            exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+            get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.stock == request.resource.data.beforeStock)
         );
       allow update: if false;
       allow delete: if isAdmin();
     }
 
-    // User profiles & Multi-Role RBAC (Admin Approval & Pre-Assigned Email Whitelist enforced):
-    // - Read: only the document owner or an approved active admin (strict PII isolation).
-    // - Self-create (uninvited): owner may only create with role == 'staff', optional roles == ['staff'],
-    //   no permissions map, status == 'pending', and active == false.
-    // - Self-create (pre-assigned): owner with verified email matching preassigned_users/{email.lower()} may create
-    //   directly as status == 'approved' and active == true with exact pre-assigned role, roles, permissions, and terminalId.
-    // - Admin: approved active admin has full create/update/delete.
-    // - Self-update (non-admin): only displayName and updatedAt may change, OR a 'pending' owner may self-claim a
-    //   matching preassigned_users/{email.lower()} invite; createdAt remains immutable.
+    // User profiles & Multi-Role RBAC (Admin Approval & Atomic Pre-Assigned Invite Consumption enforced):
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow create: if isAuthenticated() &&
         isValidUser(request.resource.data) &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time &&
         (
           (isOwner(userId) &&
             request.resource.data.role == 'staff' &&
             (!('roles' in request.resource.data) || request.resource.data.roles == ['staff']) &&
             !('permissions' in request.resource.data) &&
+            (!('email' in request.resource.data) ||
+              request.resource.data.email == '' ||
+              (hasVerifiedTokenEmail() &&
+                request.resource.data.email.lower() == request.auth.token.get('email', '').lower())) &&
+            (!('terminalId' in request.resource.data) || request.resource.data.terminalId in ['', 'POS-1']) &&
             request.resource.data.status == 'pending' &&
             request.resource.data.active == false) ||
           (isOwner(userId) &&
             hasPreassignedInvite() &&
+            !existsAfter(/databases/$(database)/documents/preassigned_users/$(request.auth.token.get('email', '').lower())) &&
             'email' in request.resource.data &&
             request.resource.data.email is string &&
-            request.resource.data.email.lower() == request.auth.token.email.lower() &&
+            request.resource.data.email.lower() == request.auth.token.get('email', '').lower() &&
             request.resource.data.role == myPreassignedInvite().role &&
-            (('roles' in myPreassignedInvite())
-              ? ('roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles)
-              : (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role])) &&
-            (('permissions' in myPreassignedInvite())
-              ? ('permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions)
-              : (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0)) &&
+            (('roles' in myPreassignedInvite() && 'roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles) ||
+              (!('roles' in myPreassignedInvite()) && (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role]))) &&
+            (('permissions' in myPreassignedInvite() && 'permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions) ||
+              (!('permissions' in myPreassignedInvite()) && (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0))) &&
             'terminalId' in request.resource.data &&
             request.resource.data.terminalId == myPreassignedInvite().terminalId &&
             request.resource.data.status == 'approved' &&
@@ -997,23 +1883,24 @@ service cloud.firestore {
         );
       allow update: if isAuthenticated() &&
         isValidUser(request.resource.data) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
         (
           (isOwner(userId) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
           (isOwner(userId) &&
             resource.data.status == 'pending' &&
             hasPreassignedInvite() &&
+            !existsAfter(/databases/$(database)/documents/preassigned_users/$(request.auth.token.get('email', '').lower())) &&
             areImmutableFieldsUnchanged(['createdAt']) &&
             'email' in request.resource.data &&
             request.resource.data.email is string &&
-            request.resource.data.email.lower() == request.auth.token.email.lower() &&
+            request.resource.data.email.lower() == request.auth.token.get('email', '').lower() &&
             request.resource.data.role == myPreassignedInvite().role &&
-            (('roles' in myPreassignedInvite())
-              ? ('roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles)
-              : (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role])) &&
-            (('permissions' in myPreassignedInvite())
-              ? ('permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions)
-              : (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0)) &&
+            (('roles' in myPreassignedInvite() && 'roles' in request.resource.data && request.resource.data.roles == myPreassignedInvite().roles) ||
+              (!('roles' in myPreassignedInvite()) && (!('roles' in request.resource.data) || request.resource.data.roles == [myPreassignedInvite().role]))) &&
+            (('permissions' in myPreassignedInvite() && 'permissions' in request.resource.data && request.resource.data.permissions == myPreassignedInvite().permissions) ||
+              (!('permissions' in myPreassignedInvite()) && (!('permissions' in request.resource.data) || request.resource.data.permissions.size() == 0))) &&
             'terminalId' in request.resource.data &&
             request.resource.data.terminalId == myPreassignedInvite().terminalId &&
             request.resource.data.status == 'approved' &&
@@ -1023,95 +1910,147 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Admin pre-assigned user whitelist (email pre-provisioning):
-    // - get: admin, or authenticated verified owner of that exact lowercase emailId.
-    // - list: admin only (strictly denied to non-admins to prevent email enumeration).
-    // - create/update: admin only with strict schema validation and immutable email/createdAt/assignedBy.
-    // - delete: admin, or verified email owner once users/{request.auth.uid} exists (e.g. post-claim cleanup).
+    // Admin pre-assigned user whitelist (email pre-provisioning with atomic one-time claim):
     match /preassigned_users/{emailId} {
       allow get: if isAdmin() ||
         (isAuthenticated() &&
-          request.auth.token.email is string &&
-          request.auth.token.email_verified == true &&
-          request.auth.token.email.lower() == emailId);
+          hasVerifiedTokenEmail() &&
+          request.auth.token.get('email', '').lower() == emailId);
       allow list: if isAdmin();
       allow create: if isAdmin() &&
         isValidPreassignedUser(request.resource.data, emailId) &&
+        request.resource.data.createdAt == request.time &&
         request.resource.data.assignedBy == request.auth.uid;
       allow update: if isAdmin() &&
         isValidPreassignedUser(request.resource.data, emailId) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
         areImmutableFieldsUnchanged(['email', 'createdAt', 'assignedBy']);
       allow delete: if isAdmin() ||
         (isAuthenticated() &&
-          request.auth.token.email is string &&
-          request.auth.token.email_verified == true &&
-          request.auth.token.email.lower() == emailId &&
-          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)));
+          hasVerifiedTokenEmail() &&
+          request.auth.token.get('email', '').lower() == emailId &&
+          (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'approved' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active != true) &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved' &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true);
     }
 
-    // POS terminals / cashier profiles: approved users can read; only admins can create/update/delete.
+    // POS terminals / cashier profiles: code == terminalId, serverTimestamp() updatedAt, UID provenance.
     match /terminals/{terminalId} {
       allow read: if isApproved();
-      allow create: if isAdmin() && isValidTerminal(request.resource.data);
-      allow update: if isAdmin() && isValidTerminal(request.resource.data);
+      allow create: if isAdmin() &&
+        isValidTerminal(request.resource.data) &&
+        request.resource.data.code == terminalId &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidTerminal(request.resource.data) &&
+        request.resource.data.code == terminalId &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid;
       allow delete: if isAdmin();
     }
 
-    // Daily sequential receipt counters (e.g. 'S_20261220', 'P_20261220'):
-    // Approved users may read, initialize at 1, or increment by exactly +1 inside runTransaction; delete by admin only (database reset).
+    // Daily sequential receipt counters (role-bound & calendar-valid YYYYMMDD):
     match /counters/{counterId} {
       allow read: if isApproved();
-      allow create: if isApproved() &&
-        isValidCounter(request.resource.data) &&
-        request.resource.data.seq == 1;
-      allow update: if isApproved() &&
-        isValidCounter(request.resource.data) &&
-        request.resource.data.seq == resource.data.seq + 1;
+      allow create: if isValidCounter(request.resource.data) &&
+        request.resource.data.seq == 1 &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time && (
+          (counterId.matches('^S_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canPos()) ||
+          (counterId.matches('^P_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canManageStock()) ||
+          (counterId.matches('^R_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canProcessReturn())
+        );
+      allow update: if isValidCounter(request.resource.data) &&
+        request.resource.data.seq == resource.data.seq + 1 &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time && (
+          (counterId.matches('^S_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canPos()) ||
+          (counterId.matches('^P_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canManageStock()) ||
+          (counterId.matches('^R_20[2-9][0-9]((0[13578]|1[02])(0[1-9]|[12][0-9]|3[01])|(0[469]|11)(0[1-9]|[12][0-9]|30)|02(0[1-9]|1[0-9]|2[0-9]))$') && canProcessReturn())
+        );
       allow delete: if isAdmin();
     }
 
-    // POS held/parked orders (shared across concurrent POS terminals):
-    // - read/create/delete: approved POS-capable users (admin, pos, staff, or checkout permission).
-    // - update: denied (held orders are parked then recalled/deleted, never mutated).
+    // POS held/parked orders (shared across concurrent POS terminals; createdAt == request.time):
     match /held_orders/{holdId} {
       allow read: if canPos();
-      allow create: if canPos() && isValidHeldOrder(request.resource.data);
+      allow create: if canPos() &&
+        isValidHeldOrder(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        (canDiscountOrCredit() || request.resource.data.get('payment', '現金') in ['現金', '轉帳']);
       allow update: if false;
-      allow delete: if canPos();
+      allow delete: if canPos() &&
+        (canDiscountOrCredit() || resource.data.get('payment', '現金') in ['現金', '轉帳']);
     }
 
-    // Daily close / end-of-day settlement records (admin/accountant read/create/update; delete by admin only for database reset).
+    // Daily close / end-of-day settlement records (exact month-day calendar regex, cashDiff & netRev math, server closedAt):
     match /daily_closes/{dateId} {
       allow read: if canAuditFinance();
-      allow create, update: if canAuditFinance() && isValidDailyClose(request.resource.data);
+      allow create: if canAuditFinance() &&
+        dateId.matches('^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$') &&
+        isValidDailyClose(request.resource.data) &&
+        request.resource.data.date == dateId &&
+        request.resource.data.closedAt == request.time &&
+        math.abs((request.resource.data.actualCash - request.resource.data.cashExpected) - request.resource.data.cashDiff) < 0.02 &&
+        math.abs(((request.resource.data.cashExpected - request.resource.data.openingCash) + request.resource.data.transferTotal + request.resource.data.creditTotal) - request.resource.data.netRev) < 0.05 &&
+        (!('normalCount' in request.resource.data) || (request.resource.data.normalCount is int && request.resource.data.normalCount >= 0)) &&
+        (!('voidCount' in request.resource.data) || (request.resource.data.voidCount is int && request.resource.data.voidCount >= 0));
+      allow update: if isAdmin() &&
+        dateId.matches('^20[2-9][0-9]-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$') &&
+        isValidDailyClose(request.resource.data) &&
+        request.resource.data.date == dateId &&
+        request.resource.data.closedAt == request.time &&
+        math.abs((request.resource.data.actualCash - request.resource.data.cashExpected) - request.resource.data.cashDiff) < 0.02 &&
+        math.abs(((request.resource.data.cashExpected - request.resource.data.openingCash) + request.resource.data.transferTotal + request.resource.data.creditTotal) - request.resource.data.netRev) < 0.05 &&
+        (!('normalCount' in request.resource.data) || (request.resource.data.normalCount is int && request.resource.data.normalCount >= 0)) &&
+        (!('voidCount' in request.resource.data) || (request.resource.data.voidCount is int && request.resource.data.voidCount >= 0));
       allow delete: if isAdmin();
     }
 
     // Barcode label templates library:
-    // - read: all approved users.
-    // - create/update: admin/warehouse or users granted designLabels permission, with strict schema validation
-    //   and immutable creation provenance.
-    // - delete: admin only.
     match /label_templates/{templateId} {
       allow read: if isApproved();
       allow create: if canDesignLabels() &&
         isValidLabelTemplate(request.resource.data) &&
-        isValidCreatedBy(request.resource.data);
+        (isAdmin() || request.resource.data.get('wifiEndpoint', '') == '') &&
+        'createdAt' in request.resource.data &&
+        request.resource.data.createdAt == request.time &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
+        'createdBy' in request.resource.data &&
+        request.resource.data.createdBy == request.auth.uid &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid;
       allow update: if canDesignLabels() &&
         isValidLabelTemplate(request.resource.data) &&
+        (isAdmin() || request.resource.data.get('wifiEndpoint', '') == resource.data.get('wifiEndpoint', '')) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
+        'updatedBy' in request.resource.data &&
+        request.resource.data.updatedBy == request.auth.uid &&
         areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
       allow delete: if isAdmin();
     }
 
     // Barcode label print jobs audit trail:
-    // - read/create: approved users (creator UID locked to request.auth.uid).
-    // - update: admin only (with full schema validation and immutable creation provenance).
-    // - delete: admin only.
     match /label_print_jobs/{jobId} {
       allow read: if isApproved();
       allow create: if isApproved() &&
         isValidLabelPrintJob(request.resource.data) &&
-        request.resource.data.createdBy == request.auth.uid;
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.createdBy == request.auth.uid &&
+        (!('templateId' in request.resource.data) ||
+          request.resource.data.templateId == '' ||
+          exists(/databases/$(database)/documents/label_templates/$(request.resource.data.templateId)));
       allow update: if isAdmin() &&
         isValidLabelPrintJob(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
@@ -1119,27 +2058,106 @@ service cloud.firestore {
     }
 
     // Real-time Wi-Fi / Cloud Remote Print Relay Queue:
-    // - read: approved users (for sender status tracking & USB relay host polling/listening).
-    // - create: approved users (initial status locked to 'queued', creator UID locked to request.auth.uid).
-    // - update: approved relay host / operator (full validator enforced, core payload & provenance immutable,
-    //   only ['status', 'errorMsg', 'hostName', 'updatedAt'] mutable).
-    // - delete: admin, or the approved original creator cleaning up their queued/completed job.
     match /label_print_queue/{queueId} {
       allow read: if isApproved();
       allow create: if isApproved() &&
         isValidLabelPrintQueueJob(request.resource.data) &&
         request.resource.data.status == 'queued' &&
+        request.resource.data.createdAt == request.time &&
+        !('hostUid' in request.resource.data) &&
+        !('hostName' in request.resource.data) &&
+        !('errorMsg' in request.resource.data) &&
         request.resource.data.createdBy == request.auth.uid;
-      allow update: if isApproved() &&
+      allow update: if canRunPrintRelay() &&
         isValidLabelPrintQueueJob(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'templateName', 'printerLang', 'dpi', 'totalLabels', 'totalRows',
           'templateSnapshot', 'rowsData', 'operatorName', 'createdAt', 'createdBy'
         ]) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'errorMsg', 'hostName', 'updatedAt'
-        ]);
-      allow delete: if isAdmin() || (isApproved() && resource.data.createdBy == request.auth.uid);
+          'status', 'errorMsg', 'hostName', 'hostUid', 'updatedAt'
+        ]) &&
+        'updatedAt' in request.resource.data &&
+        request.resource.data.updatedAt == request.time &&
+        'hostUid' in request.resource.data &&
+        request.resource.data.hostUid == request.auth.uid &&
+        ((resource.data.status == 'queued' && request.resource.data.status in ['printing', 'failed']) ||
+          (resource.data.status == 'printing' &&
+            (isAdmin() || resource.data.get('hostUid', '') == request.auth.uid) &&
+            request.resource.data.status in ['printed', 'failed']));
+      allow delete: if isAdmin() ||
+        (isApproved() && resource.data.createdBy == request.auth.uid && resource.data.status != 'printing');
+    }
+
+    // FYCD TC published site content: public single-doc get; no list/delete; admin/allowlist valid writes (min 1 page).
+    match /fycd_tc_sites/published {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if canEditFycdSite() && isValidSiteDocument(request.resource.data, 1);
+      allow delete: if false;
+    }
+
+    // FYCD TC site draft: admin/allowlist single-doc get; no list/delete; admin/allowlist valid writes (min 0 pages).
+    match /fycd_tc_sites/draft {
+      allow get: if canEditFycdSite();
+      allow list: if false;
+      allow create, update: if canEditFycdSite() && isValidSiteDocument(request.resource.data, 0);
+      allow delete: if false;
+    }
+
+    // FYCD TC site editors allowlist: Super Admin / Admin get; no list/delete; Super Admin only writes.
+    match /fycd_tc_sites/editors {
+      allow get: if isSuperAdmin() || isAdmin();
+      allow list, delete: if false;
+      allow create, update: if isSuperAdmin() && isValidSiteEditors(request.resource.data);
+    }
+
+    // FYCD TC site publish history & version snapshots: immutable audit trail for CMS editors.
+    match /fycd_tc_site_history/{historyId} {
+      allow get, list: if canEditFycdSite();
+      allow create: if canEditFycdSite() && isValidSiteHistory(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Real-time collaborative spreadsheets & documents workspace:
+    // Separate 'erp_sheet' kind for 'sheets_erp_main' so list queries on kind=='sheet' work cleanly for all approved roles.
+    match /collab_docs/{docId} {
+      allow get: if canAccessCollabRoom(docId);
+      allow list: if (resource.data.kind in ['sheet', 'doc'] && isApproved()) ||
+        (resource.data.kind == 'erp_sheet' && (canManageStock() || canAuditFinance()));
+      allow create: if ((docId == 'sheets_erp_main' && canManageStock()) || (docId != 'sheets_erp_main' && isApproved())) &&
+        isValidCollabDoc(request.resource.data) &&
+        isValidCollabRoomKind(docId, request.resource.data.kind) &&
+        request.resource.data.rev == 1 &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if ((docId == 'sheets_erp_main' && canManageStock()) || (docId != 'sheets_erp_main' && isApproved())) &&
+        isValidCollabDoc(request.resource.data) &&
+        isValidCollabRoomKind(docId, request.resource.data.kind) &&
+        areImmutableFieldsUnchanged(['kind', 'createdAt', 'createdBy']) &&
+        request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if isAdmin() ||
+        (docId != 'sheets_erp_main' && docId != 'docs_default' && isApproved() && resource.data.createdBy == request.auth.uid);
+
+      match /presence/{sessionId} {
+        allow read: if canAccessCollabRoom(docId);
+        allow create: if canAccessCollabRoom(docId) &&
+          isValidCollabPresence(request.resource.data) &&
+          isValidCollabRoomKind(docId, request.resource.data.kind) &&
+          sessionId.size() > request.auth.uid.size() + 3 &&
+          sessionId.size() <= 128 &&
+          sessionId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_') &&
+          sessionId.matches('^[a-zA-Z0-9_-]{6,128}$') &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.sessionId == sessionId;
+        allow update: if canAccessCollabRoom(docId) &&
+          isValidCollabPresence(request.resource.data) &&
+          isValidCollabRoomKind(docId, request.resource.data.kind) &&
+          areImmutableFieldsUnchanged(['uid', 'sessionId', 'kind']) &&
+          resource.data.uid == request.auth.uid &&
+          request.resource.data.uid == request.auth.uid;
+        allow delete: if isAdmin() || (canAccessCollabRoom(docId) && resource.data.uid == request.auth.uid);
+      }
     }
 
     // Default deny all other paths.

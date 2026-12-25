@@ -59,8 +59,8 @@
 | :--- | :--- |
 | `/pos` | POS 收銀台（掃碼、快速選單、折扣、保留訂單、結帳收據） |
 | `/labels` | 條碼與貨架標籤工作台（選商品印貨架小卡／大卡、相容 `.btw / .docx`、貼紙與 A4/A5 參照單） |
-| `/sheets` | 進階試算表工作區（自託管 Univer v1.7.0 Sheets，含篩選、排序、尋找取代、資料驗證、條件式格式、圖片、超連結、註解、十字準線等進階工具；與進銷存商品主檔及條碼／貨價標籤三頁簽雙向同步、系統檔案庫／`.xlsx`／Google Sheets 匯出拋轉） |
-| `/docs` | 進階文件工作區（自託管 Univer v1.7.0 Docs，含圖片、超連結、尋找取代、自動目錄、留言；特殊公告、通知單與 `.docx`／Google Docs 匯出） |
+| `/sheets` | 進階試算表工作區（自託管 Univer v1.7.0 Sheets，支援**多人即時共同編輯、線上人員列、彩色鼠標與選取格高亮／防撞提示**、篩選／排序／尋找取代／資料驗證／條件式格式／圖片／超連結／註解／十字準線等工具；與進銷存三頁簽雙向同步、雲端共用檔案庫／`.xlsx`／Google Sheets 匯出拋轉） |
+| `/docs` | 進階文件工作區（自託管 Univer v1.7.0 Docs，支援**雲端共用文件庫、多人即時共同編輯、線上人員列與彩色鼠標**、圖片、超連結、尋找取代、自動目錄、留言；特殊公告、通知單與 `.docx`／Google Docs 匯出） |
 | `/admin/overview` | 進銷存管理 — 營運總覽、日結關帳與月份報表 |
 | `/admin/products` | 進銷存管理 — 庫存（含標籤連動規格欄位）、勾選商品一鍵印貨架小卡／大卡、低庫存叫貨清單 |
 | `/admin/purchases` | 進銷存管理 — 整批進貨單、供應商應付核銷與進貨套印 |
@@ -90,6 +90,7 @@ fycd.tc.shop.IC/
 │   └── js/
 │       ├── config.js              # 版本常數、Firebase 設定與多角色權限矩陣（ROLE_ACCESS）
 │       ├── firebase.js            # Firebase Auth / Firestore / App Check / Vertex AI 初始化
+│       ├── collab-engine.js       # /sheets 與 /docs 共用即時協作引擎（線上人員、遠端鼠標、雲端／本機雙軌同步）
 │       ├── router.js              # History API 前端路由管理
 │       ├── receipt.js             # 共用銷售明細／收據渲染、LINE 複製明細與列印模組（支援補印標註）
 │       ├── utils.js               # 原子流水單號交易、加權平均成本、台北時區工具

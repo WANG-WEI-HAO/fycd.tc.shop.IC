@@ -49,7 +49,8 @@
       .sh-toolbar { padding: 5px 8px; gap: 4px; }
       .sh-actions { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
       .sh-btn { white-space: nowrap; font-size: 11.5px; padding: 4px 8px; flex-shrink: 0; }
-      .sh-status { display: none; }
+      .sh-status { width: 100%; justify-content: flex-start; }
+      #sh-erp-sync-badge { display: none !important; }
     }
     @keyframes shSpin { to { transform: rotate(360deg); } }
     @keyframes shFadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -130,6 +131,7 @@
         <span id="sh-cur-file-badge" style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;padding:3px 9px;white-space:nowrap;">📄 進銷存即時連動工作簿</span>
       </div>
       <div class="sh-status" id="sh-status" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div id="sh-collab-bar"></div>
         <span id="sh-erp-sync-badge" style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:99px;padding:2px 8px;font-weight:700;">🔗 與進銷存商品庫・條碼／貨價標籤雙向同步中</span>
       </div>
     </div>
