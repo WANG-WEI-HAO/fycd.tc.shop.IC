@@ -464,6 +464,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
   bottom: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   padding: 16px 28px 64px 28px;
 }
 .bt-canvas-tip {

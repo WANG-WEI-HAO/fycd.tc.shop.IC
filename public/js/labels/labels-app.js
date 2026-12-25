@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.26.3';
+} from '../config.js?v=1.26.4';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.26.3';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.3';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.3';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.3';
-import { parseBtwFile } from './btw-parser.js?v=1.26.3';
-import { parseDocxFile } from './docx-parser.js?v=1.26.3';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.3';
+} from '../firebase.js?v=1.26.4';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.4';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.4';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.4';
+import { parseBtwFile } from './btw-parser.js?v=1.26.4';
+import { parseDocxFile } from './docx-parser.js?v=1.26.4';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.4';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.26.3';
+} from './tspl-webusb.js?v=1.26.4';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -3907,6 +3907,7 @@ $('view-design').addEventListener('pointerleave', () => {
   $('bt-ruler-hair-y')?.classList.add('hidden');
 });
 $('bt-guides-mount')?.addEventListener('wheel', e => {
+  if (e.ctrlKey || e.metaKey) return;
   $('bt-canvas-scroll')?.scrollBy(e.deltaX, e.deltaY);
 }, { passive: true });
 $('bt-canvas-scroll')?.addEventListener('scroll', () => {
@@ -4391,6 +4392,80 @@ $('tb-zoom').onchange = e => {
   if (zoomMode !== 'fit') zoomFactor = Number(zoomMode) || 3;
   renderCanvas();
 };
+// 編輯區縮放：Ctrl／⌘＋滑鼠滾輪（含觸控板雙指縮放）與觸控雙指捏合，以游標／手指中心為錨點
+const ZOOM_MIN = 0.2;
+const ZOOM_MAX = 8;
+let zoomRaf = 0;
+let zoomPending = null;
+function setZoomAt(targetZoom, clientX, clientY) {
+  const scrollEl = $('bt-canvas-scroll');
+  if (!scrollEl) return;
+  zoomPending = { z: targetZoom, x: clientX, y: clientY };
+  if (zoomRaf) return;
+  zoomRaf = requestAnimationFrame(() => {
+    zoomRaf = 0;
+    const req = zoomPending;
+    zoomPending = null;
+    if (!req) return;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, req.z));
+    const prev = zoomFactor;
+    if (Math.abs(next - prev) < 0.001) return;
+    const rect = scrollEl.getBoundingClientRect();
+    const ax = (req.x ?? rect.left + rect.width / 2) - rect.left;
+    const ay = (req.y ?? rect.top + rect.height / 2) - rect.top;
+    const ratio = next / prev;
+    const left = (scrollEl.scrollLeft + ax) * ratio - ax;
+    const top = (scrollEl.scrollTop + ay) * ratio - ay;
+    zoomFactor = next;
+    zoomMode = String(Math.round(next * 100) / 100);
+    const sel = $('tb-zoom');
+    if (sel) {
+      let opt = Array.from(sel.options).find(o => o.value === zoomMode);
+      if (!opt) {
+        opt = sel.querySelector('option[data-custom]') || document.createElement('option');
+        opt.dataset.custom = '1';
+        opt.value = zoomMode;
+        sel.appendChild(opt);
+      }
+      if (opt.dataset.custom) opt.textContent = `${Math.round(next * 100)}%`;
+    }
+    renderCanvas();
+    scrollEl.scrollLeft = left;
+    scrollEl.scrollTop = top;
+    renderRulers();
+    syncGuidesPosition();
+  });
+}
+$('bt-canvas-scroll')?.addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const unit = e.deltaMode === 1 ? 16 : 1;
+  const factor = Math.exp(-(e.deltaY * unit) * (e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 30 ? 0.01 : 0.0025));
+  setZoomAt((zoomPending ? zoomPending.z : zoomFactor) * factor, e.clientX, e.clientY);
+}, { passive: false });
+(function bindPinchZoom() {
+  const scrollEl = $('bt-canvas-scroll');
+  if (!scrollEl) return;
+  let startDist = 0;
+  let startZoom = 1;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  scrollEl.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      startDist = dist(e.touches);
+      startZoom = zoomFactor;
+    }
+  }, { passive: true });
+  scrollEl.addEventListener('touchmove', e => {
+    if (e.touches.length !== 2 || !startDist) return;
+    e.preventDefault();
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    setZoomAt(startZoom * (dist(e.touches) / startDist), cx, cy);
+  }, { passive: false });
+  const end = e => { if (e.touches.length < 2) startDist = 0; };
+  scrollEl.addEventListener('touchend', end, { passive: true });
+  scrollEl.addEventListener('touchcancel', end, { passive: true });
+})();
 $('tb-show-ref').onchange = renderCanvas;
 $('tb-ref-opacity').oninput = renderCanvas;
 
@@ -6640,7 +6715,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.26.3 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.26.4 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7187,7 +7262,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.26.3 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.26.4 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
