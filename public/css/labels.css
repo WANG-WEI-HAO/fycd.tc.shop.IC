@@ -1505,3 +1505,72 @@ input, select, textarea { font-family: inherit; user-select: text; }
 @media (max-width: 680px) {
   .bt-run-row { grid-template-columns: 1fr 1fr 1fr; }
 }
+
+/* 手機長按 / 右鍵：表格儲存格快捷選單 */
+.bt-tbl-ctx-menu {
+  position: fixed;
+  z-index: 9500;
+  width: 244px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bt-tbl-ctx-menu.hidden { display: none; }
+.bt-tbl-ctx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: #162847;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.bt-tbl-ctx-head button {
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.bt-tbl-ctx-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px;
+}
+.bt-tbl-ctx-grid button {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.bt-tbl-ctx-grid button:active,
+.bt-tbl-ctx-grid button:hover {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+.bt-tbl-ctx-grid button.is-primary {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #fff;
+}
+.bt-tbl-ctx-grid button.is-primary:active,
+.bt-tbl-ctx-grid button.is-primary:hover {
+  background: #0369a1;
+}
+
