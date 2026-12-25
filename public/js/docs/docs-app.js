@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.4';
-import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.27.4';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.27.4';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.27.4';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.4';
-import { attachUniverTouchController } from '../office-touch.js?v=1.27.4';
-import { initPWA } from '../pwa.js?v=1.27.4';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.28.0';
+import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.28.0';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.28.0';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.28.0';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.28.0';
+import { initPWA } from '../pwa.js?v=1.28.0';
 
 initPWA();
 

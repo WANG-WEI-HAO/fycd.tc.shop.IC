@@ -1,10 +1,10 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.4';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.27.4';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.4';
-import { attachUniverTouchController } from '../office-touch.js?v=1.27.4';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.27.4';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.28.0';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.28.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.28.0';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.28.0';
 
 initPWA();
 
@@ -26,58 +26,138 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
-function buildInitialWorkbookData() {
+const SMARTCORE_FILES_KEY = 'fycd_smartcore_sheets_files_v1';
+let currentSmartFile = null; // { id, name, ext }
+
+function updateCurFileBadge() {
+  const b = $('sh-cur-file-badge');
+  if (!b) return;
+  if (currentSmartFile) {
+    b.textContent = `📄 ${currentSmartFile.name}.${currentSmartFile.ext}（智慧核）`;
+  } else {
+    b.textContent = '📄 未存檔工作簿';
+  }
+}
+
+function makeRowCells(arr, isHeader = false, bg = '#162847') {
+  const row = {};
+  arr.forEach((v, c) => {
+    row[c] = isHeader
+      ? { v, s: { bl: 1, cl: { rgb: '#ffffff' }, bg: { rgb: bg } } }
+      : { v };
+  });
+  return row;
+}
+
+function buildBarcodeSheet(rows) {
+  const cellData = {
+    0: makeRowCells(['公司', '品名', '條碼', '重量', '單位', '效期', '印張數', '連結目標'], true, '#162847')
+  };
+  (rows || []).forEach((r, idx) => {
+    cellData[idx + 1] = makeRowCells([
+      r.company || '崇元',
+      r.name || '',
+      r.barcode || '',
+      r.weight || '',
+      r.unit || '包',
+      r.validDate || '',
+      Number(r.print) || 1,
+      '條碼貼紙 99×15'
+    ]);
+  });
+  return {
+    id: 'sheet_barcode',
+    name: '🏷 條碼標籤',
+    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    columnCount: 16,
+    cellData
+  };
+}
+
+function buildShelfSheet(rows) {
+  const cellData = {
+    0: makeRowCells(['公司', '品名', '售價', '重量', '單位', '素別', '備註', '印張數', '連結目標'], true, '#065f46')
+  };
+  (rows || []).forEach((r, idx) => {
+    cellData[idx + 1] = makeRowCells([
+      r.company || '崇元',
+      r.name || '',
+      Number(r.price) || 0,
+      r.weight || '',
+      r.unit || '包',
+      r.veget || '全素',
+      r.note || '',
+      Number(r.print) || 1,
+      '貨架小卡 A4橫14張'
+    ]);
+  });
+  return {
+    id: 'sheet_shelf',
+    name: '💲 貨價標籤',
+    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    columnCount: 16,
+    cellData
+  };
+}
+
+function buildMasterSheet(rows) {
+  const cellData = {
+    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '分類', '印張數'], true, '#1e293b')
+  };
+  (rows || []).forEach((r, idx) => {
+    cellData[idx + 1] = makeRowCells([
+      r.company || '崇元',
+      r.name || '',
+      r.barcode || '',
+      Number(r.price) || 0,
+      r.weight || '',
+      r.unit || '包',
+      r.veget || '全素',
+      r.validDate || '',
+      r.category || '',
+      Number(r.print) || 1
+    ]);
+  });
+  return {
+    id: 'sheet_products',
+    name: '📦 商品主檔',
+    rowCount: Math.max(100, (rows?.length || 0) + 20),
+    columnCount: 20,
+    cellData
+  };
+}
+
+const DEFAULT_SAMPLE_ROWS = [
+  { company: '崇元', name: '範例素食商品', barcode: 'A091682503024', price: 150, weight: '300g', unit: '包', veget: '全素', validDate: '20261231', category: '一般類', note: '', print: 3 },
+  { company: '崇元', name: '雙棗夾核桃禮盒', barcode: 'A091682503099', price: 250, weight: '500g', unit: '盒', veget: '全素', validDate: '20270331', category: '禮盒類', note: '熱銷推薦', print: 2 }
+];
+
+function buildInitialWorkbookData(rows = DEFAULT_SAMPLE_ROWS) {
   return {
     id: 'fycd_wb_' + Date.now(),
-    name: `崇元福利社工作表_${getTaipeiDateISO()}`,
-    sheetOrder: ['sheet_1'],
+    name: `崇元標籤工作簿_${getTaipeiDateISO()}`,
+    sheetOrder: ['sheet_barcode', 'sheet_shelf', 'sheet_products'],
     sheets: {
-      sheet_1: {
-        id: 'sheet_1',
-        name: '標籤與價卡清單',
-        rowCount: 100,
-        columnCount: 20,
-        cellData: {
-          0: {
-            0: { v: '公司' },
-            1: { v: '品名' },
-            2: { v: '條碼' },
-            3: { v: '售價' },
-            4: { v: '重量' },
-            5: { v: '單位' },
-            6: { v: '素別' },
-            7: { v: '效期' },
-            8: { v: '分類' },
-            9: { v: '印張數' }
-          },
-          1: {
-            0: { v: '崇元' },
-            1: { v: '範例素食商品' },
-            2: { v: 'A091682503024' },
-            3: { v: 150 },
-            4: { v: '300g' },
-            5: { v: '包' },
-            6: { v: '全素' },
-            7: { v: '20261231' },
-            8: { v: '一般類' },
-            9: { v: 3 }
-          },
-          2: {
-            0: { v: '崇元' },
-            1: { v: '雙棗夾核桃禮盒' },
-            2: { v: 'A091682503099' },
-            3: { v: 250 },
-            4: { v: '500g' },
-            5: { v: '盒' },
-            6: { v: '全素' },
-            7: { v: '20270331' },
-            8: { v: '禮盒類' },
-            9: { v: 2 }
-          }
-        }
-      }
+      sheet_barcode: buildBarcodeSheet(rows),
+      sheet_shelf: buildShelfSheet(rows),
+      sheet_products: buildMasterSheet(rows)
     }
   };
+}
+
+function ensureLinkedLabelTabs(wbData) {
+  if (!wbData || typeof wbData !== 'object') return buildInitialWorkbookData();
+  wbData.sheets = wbData.sheets || {};
+  wbData.sheetOrder = Array.isArray(wbData.sheetOrder) ? wbData.sheetOrder : Object.keys(wbData.sheets);
+  if (!wbData.sheets.sheet_barcode && !Object.values(wbData.sheets).some(sh => String(sh?.name || '').includes('條碼標籤'))) {
+    wbData.sheets.sheet_barcode = buildBarcodeSheet(DEFAULT_SAMPLE_ROWS);
+    wbData.sheetOrder.push('sheet_barcode');
+  }
+  if (!wbData.sheets.sheet_shelf && !Object.values(wbData.sheets).some(sh => String(sh?.name || '').includes('貨價標籤'))) {
+    wbData.sheets.sheet_shelf = buildShelfSheet(DEFAULT_SAMPLE_ROWS);
+    wbData.sheetOrder.push('sheet_shelf');
+  }
+  return wbData;
 }
 
 function disposeUniver() {
@@ -130,12 +210,13 @@ function initUniver(initialData) {
     univerInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
-    const wbData = initialData || buildInitialWorkbookData();
+    const wbData = ensureLinkedLabelTabs(initialData || buildInitialWorkbookData());
     univerAPI.createUniverSheet(wbData);
+    updateCurFileBadge();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
-    toast('Univer Sheets 試算表已就緒！');
+    toast('試算表已就緒（含「🏷 條碼標籤」與「💲 貨價標籤」連結頁簽）！');
   } catch (err) {
     console.error('[sheets-app] init error:', err);
     container.innerHTML = `<div class="sh-fallback"><h3>初始化失敗</h3><p>${String(err?.message || err)}</p><p><a href="/labels">← 返回條碼標籤工作台</a></p></div>`;
@@ -248,11 +329,16 @@ if ($('sh-import-file') && $('sh-file-input')) {
           if (Object.keys(rObj).length) cellData[r] = rObj;
         });
         const wbData = buildInitialWorkbookData();
-        wbData.name = name.replace(/\.(xlsx|xls|csv)$/i, '');
-        wbData.sheets.sheet_1.name = (sheetName || '匯入工作表').slice(0, 31);
-        wbData.sheets.sheet_1.rowCount = Math.max(100, matrix.length + 20);
-        wbData.sheets.sheet_1.columnCount = Math.max(20, maxCols + 5);
-        wbData.sheets.sheet_1.cellData = cellData;
+        wbData.name = name.replace(/\.(xlsx|xls|csv|tsv|ods|txt)$/i, '');
+        const impKey = 'sheet_import';
+        wbData.sheetOrder.unshift(impKey);
+        wbData.sheets[impKey] = {
+          id: impKey,
+          name: (sheetName || '匯入工作表').slice(0, 31),
+          rowCount: Math.max(100, matrix.length + 20),
+          columnCount: Math.max(20, maxCols + 5),
+          cellData
+        };
         initUniver(wbData);
         toast(`已匯入「${name}」（共 ${matrix.length} 列）！`);
         return;
@@ -296,33 +382,22 @@ $('sh-load-products').onclick = async () => {
     const snap = await getDocs(collection(db, 'products'));
     const products = snap.docs.map(d => d.data());
     if (!products.length) return toast('商品主檔目前沒有資料');
-    const cellData = {
-      0: {
-        0: { v: '公司' }, 1: { v: '品名' }, 2: { v: '條碼' }, 3: { v: '售價' },
-        4: { v: '重量' }, 5: { v: '單位' }, 6: { v: '素別' }, 7: { v: '效期' },
-        8: { v: '分類' }, 9: { v: '印張數' }
-      }
-    };
-    products.forEach((p, idx) => {
-      cellData[idx + 1] = {
-        0: { v: p.supplier || '崇元' },
-        1: { v: p.name || '' },
-        2: { v: p.barcode || '' },
-        3: { v: Number(p.price) || 0 },
-        4: { v: p.spec || p.weight || '' },
-        5: { v: p.unit || '包' },
-        6: { v: p.veget || '全素' },
-        7: { v: '' },
-        8: { v: p.category || '' },
-        9: { v: 1 }
-      };
-    });
-    const wbData = buildInitialWorkbookData();
-    wbData.sheets.sheet_1.name = '智慧核商品主檔';
-    wbData.sheets.sheet_1.rowCount = Math.max(100, products.length + 20);
-    wbData.sheets.sheet_1.cellData = cellData;
+    const rows = products.map(p => ({
+      company: p.supplier || '崇元',
+      name: p.name || '',
+      barcode: p.barcode || '',
+      price: Number(p.price) || 0,
+      weight: p.spec || p.weight || '',
+      unit: p.unit || '包',
+      veget: p.veget || '全素',
+      validDate: '',
+      category: p.category || '',
+      note: '',
+      print: 1
+    }));
+    const wbData = buildInitialWorkbookData(rows);
     initUniver(wbData);
-    toast(`已匯入 ${products.length} 筆商品主檔！`);
+    toast(`已將 ${products.length} 筆商品主檔同步至「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽！`);
   } catch (err) {
     toast('匯入失敗（請確認已登入）：' + (err?.message || err));
   }
@@ -356,8 +431,11 @@ $('sh-send-labels').onclick = () => {
     });
   }
   if (!items.length) return toast('沒有找到有效商品列（請確認第一列為「品名」「條碼」「售價」等標題）');
+  const activeSheetName = univerAPI?.getActiveWorkbook?.()?.getActiveSheet?.()?.getSheetName?.() || '';
+  const isShelfTab = activeSheetName.includes('貨價') || activeSheetName.includes('貨架');
   localStorage.setItem(HANDOFF_KEY, JSON.stringify({
-    title: `試算表拋轉 (${items.length} 筆)`,
+    title: `試算表「${activeSheetName || '標籤'}」拋轉 (${items.length} 筆)`,
+    presetKey: isShelfTab ? 'shelf_small' : '',
     items,
     createdAt: new Date().toISOString()
   }));
@@ -428,6 +506,7 @@ reapplyKeyboardLockFn = attachUniverTouchController({
 // 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
 (() => {
   const pairs = [
+    { btn: $('sh-dd-file-btn'), menu: $('sh-dd-file-menu') },
     { btn: $('sh-dd-import-btn'), menu: $('sh-dd-import-menu') },
     { btn: $('sh-dd-export-btn'), menu: $('sh-dd-export-menu') }
   ].filter(p => p.btn && p.menu);
@@ -471,3 +550,256 @@ reapplyKeyboardLockFn = attachUniverTouchController({
   document.querySelector('.sh-actions')?.addEventListener('scroll', closeAll, { passive: true });
 })();
 
+
+
+// 重置預設三頁簽（🏷 條碼標籤 + 💲 貨價標籤 + 📦 商品主檔）
+if ($('sh-reset-tabs')) {
+  $('sh-reset-tabs').onclick = async () => {
+    if (!await uiConfirm('確定要重置為預設三頁簽（🏷 條碼標籤、💲 貨價標籤、📦 商品主檔）嗎？')) return;
+    currentSmartFile = null;
+    initUniver(buildInitialWorkbookData());
+  };
+}
+
+// ---------------- 智慧核檔案庫（存檔 / 另存新檔 / 開啟舊檔，支援所有副檔名與多儲存位置） ----------------
+async function loadSmartCoreFiles() {
+  try {
+    const raw = await safeLocalLoad(SMARTCORE_FILES_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveSmartCoreFiles(list) {
+  await safeLocalSave(SMARTCORE_FILES_KEY, JSON.stringify(list));
+}
+
+function buildBlobForFormat(ext, matrix, snap) {
+  const cleanExt = String(ext || 'xlsx').replace(/^\./, '').toLowerCase();
+  if (cleanExt === 'json') {
+    return new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json;charset=utf-8;' });
+  }
+  if (cleanExt === 'csv') {
+    const csv = matrix.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    return new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  }
+  if (cleanExt === 'tsv' || cleanExt === 'txt') {
+    const tsv = matrix.map(r => r.map(v => String(v).replace(/\t|\n/g, ' ')).join('\t')).join('\n');
+    return new Blob(['\uFEFF' + tsv], { type: 'text/plain;charset=utf-8;' });
+  }
+  if (cleanExt === 'html' || cleanExt === 'htm') {
+    const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const rowsHtml = matrix.map((r, i) => `<tr>${r.map(v => i === 0 ? `<th>${esc(v)}</th>` : `<td>${esc(v)}</td>`).join('')}</tr>`).join('');
+    const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(snap?.name || '試算表')}</title><style>table{border-collapse:collapse;font-family:sans-serif}th,td{border:1px solid #cbd5e1;padding:6px 10px}th{background:#162847;color:#fff}</style></head><body><table>${rowsHtml}</table></body></html>`;
+    return new Blob([html], { type: 'text/html;charset=utf-8;' });
+  }
+  return null;
+}
+
+async function performSave({ fileName, ext, loc, asNew = false }) {
+  if (!univerAPI) return toast('試算表尚未就緒');
+  const wb = univerAPI.getActiveWorkbook();
+  const snap = wb?.save?.();
+  if (!snap) return toast('無法讀取目前工作簿');
+  const cleanName = String(fileName || `崇元試算表_${getTaipeiDateISO()}`).trim() || `崇元試算表_${getTaipeiDateISO()}`;
+  const cleanExt = String(ext || 'xlsx').replace(/^\./, '').trim().toLowerCase() || 'xlsx';
+  snap.name = cleanName;
+
+  if (loc === 'smartcore') {
+    const list = await loadSmartCoreFiles();
+    const sheetNames = (snap.sheetOrder || []).map(id => snap.sheets?.[id]?.name).filter(Boolean);
+    const now = new Date().toISOString();
+    if (!asNew && currentSmartFile?.id) {
+      const idx = list.findIndex(f => f.id === currentSmartFile.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap };
+        await saveSmartCoreFiles(list);
+        currentSmartFile = { id: list[idx].id, name: cleanName, ext: cleanExt };
+        updateCurFileBadge();
+        toast(`已存檔「${cleanName}.${cleanExt}」至智慧核！`);
+        return;
+      }
+    }
+    const id = 'sc_sh_' + Date.now();
+    list.unshift({ id, name: cleanName, ext: cleanExt, sheetNames, updatedAt: now, snapshot: snap });
+    await saveSmartCoreFiles(list);
+    currentSmartFile = { id, name: cleanName, ext: cleanExt };
+    updateCurFileBadge();
+    toast(`已儲存「${cleanName}.${cleanExt}」至智慧核（下次可於「開啟舊檔」點開）！`);
+    return;
+  }
+
+  const matrix = getActiveSheetMatrix();
+  if (loc === 'local') {
+    if (cleanExt === 'xlsx' || cleanExt === 'ods' || cleanExt === 'xls') {
+      if (!matrix.length) return toast('目前工作表沒有資料');
+      const blob = await buildXlsxBlob(matrix, wb.getActiveSheet?.()?.getSheetName?.() || '工作表1');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${cleanName}.${cleanExt}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast(`已下載「${cleanName}.${cleanExt}」至本機電腦！`);
+      return;
+    }
+    const customBlob = buildBlobForFormat(cleanExt, matrix, snap) || new Blob([JSON.stringify(snap, null, 2)], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(customBlob);
+    a.download = `${cleanName}.${cleanExt}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    toast(`已下載「${cleanName}.${cleanExt}」至本機電腦！`);
+    return;
+  }
+
+  if (loc === 'gdrive') {
+    if (!matrix.length) return toast('目前工作表沒有資料');
+    const blob = buildBlobForFormat(cleanExt, matrix, snap) || await buildXlsxBlob(matrix, wb.getActiveSheet?.()?.getSheetName?.() || '工作表1');
+    toast('正在開啟 Google 授權並上傳至 Google 雲端…');
+    const res = await uploadToGoogleDriveAndOpen({
+      blob,
+      name: `${cleanName}.${cleanExt === 'json' ? 'xlsx' : cleanExt}`,
+      targetMimeType: 'application/vnd.google-apps.spreadsheet',
+      GoogleAuthProvider,
+      signInWithPopup,
+      auth
+    });
+    toast(`已上傳至 Google 雲端：「${res.name}」`);
+  }
+}
+
+function openSaveModal(asNew = false) {
+  const modal = $('sh-save-modal');
+  if (!modal) return;
+  modal.dataset.asNew = asNew ? '1' : '0';
+  if ($('sh-save-modal-title')) $('sh-save-modal-title').textContent = asNew ? '📑 另存新檔' : '💾 存檔';
+  const defName = currentSmartFile?.name || `崇元標籤工作簿_${getTaipeiDateISO()}`;
+  if ($('sh-save-name')) $('sh-save-name').value = defName;
+  const extSel = $('sh-save-ext');
+  const customWrap = $('sh-save-ext-custom-wrap');
+  const curExt = currentSmartFile?.ext || 'xlsx';
+  if (extSel) {
+    const hasOpt = Array.from(extSel.options).some(o => o.value === curExt);
+    extSel.value = hasOpt ? curExt : '__custom__';
+    if (!hasOpt && $('sh-save-ext-custom')) $('sh-save-ext-custom').value = curExt;
+    if (customWrap) customWrap.style.display = extSel.value === '__custom__' ? 'block' : 'none';
+  }
+  modal.style.display = 'flex';
+  setTimeout(() => $('sh-save-name')?.focus(), 20);
+}
+
+(() => {
+  const modal = $('sh-save-modal');
+  if (!modal) return;
+  const close = () => { modal.style.display = 'none'; };
+  $('sh-save-modal-x')?.addEventListener('click', close);
+  $('sh-save-modal-cancel')?.addEventListener('click', close);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  $('sh-save-ext')?.addEventListener('change', e => {
+    if ($('sh-save-ext-custom-wrap')) {
+      $('sh-save-ext-custom-wrap').style.display = e.target.value === '__custom__' ? 'block' : 'none';
+    }
+  });
+  $('sh-save-modal-ok')?.addEventListener('click', async () => {
+    const fileName = $('sh-save-name')?.value?.trim() || `崇元試算表_${getTaipeiDateISO()}`;
+    const extSel = $('sh-save-ext')?.value || 'xlsx';
+    const ext = extSel === '__custom__' ? ($('sh-save-ext-custom')?.value?.trim() || 'xlsx') : extSel;
+    const loc = document.querySelector('input[name="sh-save-loc"]:checked')?.value || 'smartcore';
+    const asNew = modal.dataset.asNew === '1';
+    close();
+    try {
+      await performSave({ fileName, ext, loc, asNew });
+    } catch (err) {
+      toast('儲存失敗：' + (err?.message || err));
+    }
+  });
+})();
+
+if ($('sh-save-file')) {
+  $('sh-save-file').onclick = async () => {
+    if (currentSmartFile?.id) {
+      try {
+        await performSave({ fileName: currentSmartFile.name, ext: currentSmartFile.ext, loc: 'smartcore', asNew: false });
+      } catch (err) {
+        toast('存檔失敗：' + (err?.message || err));
+      }
+    } else {
+      openSaveModal(false);
+    }
+  };
+}
+if ($('sh-save-as-file')) {
+  $('sh-save-as-file').onclick = () => openSaveModal(true);
+}
+
+async function renderSmartCoreFileList() {
+  const listEl = $('sh-smartcore-file-list');
+  if (!listEl) return;
+  const files = await loadSmartCoreFiles();
+  if (!files.length) {
+    listEl.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12.5px;background:#f8fafc;border-radius:8px;">尚無儲存於智慧核的檔案，可按「📁 檔案 → 💾 存檔」建立。</div>';
+    return;
+  }
+  listEl.innerHTML = files.map(f => {
+    const dt = (f.updatedAt || '').slice(0, 16).replace('T', ' ');
+    const tabs = (f.sheetNames || []).join('、') || '試算表';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:13px;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📄 ${f.name}.${f.ext || 'xlsx'}</div>
+        <div style="font-size:11px;color:#64748b;">頁簽：${tabs} · 更新：${dt}</div>
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button type="button" class="sh-btn sh-btn-primary" data-sc-open="${f.id}">開啟</button>
+        <button type="button" class="sh-btn" style="color:#dc2626;" data-sc-del="${f.id}">刪除</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-sc-open]').forEach(btn => {
+    btn.onclick = () => {
+      const f = files.find(x => x.id === btn.dataset.scOpen);
+      if (!f || !f.snapshot) return;
+      currentSmartFile = { id: f.id, name: f.name, ext: f.ext || 'xlsx' };
+      initUniver(f.snapshot);
+      $('sh-open-modal').style.display = 'none';
+      toast(`已開啟智慧核檔案「${f.name}.${f.ext || 'xlsx'}」！`);
+    };
+  });
+  listEl.querySelectorAll('[data-sc-del]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!await uiConfirm('確定要從智慧核刪除這個檔案嗎？', { danger: true, okText: '刪除' })) return;
+      const next = files.filter(x => x.id !== btn.dataset.scDel);
+      await saveSmartCoreFiles(next);
+      if (currentSmartFile?.id === btn.dataset.scDel) {
+        currentSmartFile = null;
+        updateCurFileBadge();
+      }
+      renderSmartCoreFileList();
+    };
+  });
+}
+
+if ($('sh-open-file-dlg')) {
+  $('sh-open-file-dlg').onclick = () => {
+    renderSmartCoreFileList();
+    if ($('sh-open-modal')) $('sh-open-modal').style.display = 'flex';
+  };
+}
+(() => {
+  const modal = $('sh-open-modal');
+  if (!modal) return;
+  const close = () => { modal.style.display = 'none'; };
+  $('sh-open-modal-x')?.addEventListener('click', close);
+  $('sh-open-modal-close')?.addEventListener('click', close);
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  $('sh-open-from-pc')?.addEventListener('click', () => {
+    close();
+    $('sh-import-file')?.click();
+  });
+  $('sh-open-from-cache')?.addEventListener('click', () => {
+    close();
+    $('sh-load-local')?.click();
+  });
+})();

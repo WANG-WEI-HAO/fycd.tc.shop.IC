@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.27.4</span>
+        <span class="ver-pill">v1.28.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -787,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.27.4</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +805,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.28.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>進階試算表（<span class="code">/sheets</span>）預設「🏷 條碼標籤／💲 貨價標籤／📦 商品主檔」三連結頁簽 ＋ 完整「存檔／另存新檔／開啟舊檔」檔案系統</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>條碼標籤與貨價標籤預設頁簽與雙向連結</strong>：開啟 <span class="code">/sheets</span> 即內建「🏷 條碼標籤」、「💲 貨價標籤」與「📦 商品主檔」三頁簽（含連結目標欄與頂部連結狀態提示）；匯入智慧核商品主檔時會同步填入三頁簽，按「🏷 拋轉至條碼／貨價標籤」時若在貨價標籤頁簽會自動帶入貨架卡版型。</li>
+            <li><strong>存檔、另存新檔與開啟舊檔（支援所有副檔名與多儲存位置）</strong>：於「📁 檔案 ▾」新增「📂 開啟舊檔」、「💾 存檔」、「📑 另存新檔…」，可自由修改檔名、選擇 <span class="code">.xlsx / .csv / .tsv / .json / .ods / .html / .txt</span> 或自訂任意副檔名，並選擇儲存至 <strong>智慧核</strong>（內建檔案庫，下次可於「開啟舊檔」直接點開）、<strong>此電腦</strong> 或 <strong>Google 雲端</strong>。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.27.4</span><span class="changelog-date">2026-12-25</span></div>

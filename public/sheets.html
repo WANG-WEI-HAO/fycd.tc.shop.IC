@@ -73,7 +73,7 @@
     <header class="sh-header">
       <div class="sh-brand">
         <span>📗 崇元福利社智慧核 · 試算表工作區</span>
-        <span class="sh-ver" data-app-version-label>v1.27.4</span>
+        <span class="sh-ver" data-app-version-label>v1.28.0</span>
       </div>
       <nav class="sh-nav">
         <span id="sh-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
@@ -88,33 +88,40 @@
     <div class="sh-toolbar">
       <div class="sh-actions">
         <button type="button" class="sh-btn sh-btn-mode" id="sh-mobile-mode-btn" title="瀏覽模式可避免手機誤觸跳出鍵盤">👁 瀏覽模式（鎖鍵盤）</button>
-        <input type="file" id="sh-file-input" accept=".xlsx,.xls,.csv,.json" style="display:none;" />
+        <input type="file" id="sh-file-input" accept=".xlsx,.xls,.csv,.tsv,.json,.ods,.txt" style="display:none;" />
 
         <div class="sh-dd">
-          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-import-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📥 匯入 ▾</button>
-          <div class="sh-dd-menu" id="sh-dd-import-menu" role="menu">
-            <button type="button" class="sh-dd-item" id="sh-import-file" role="menuitem">📂 匯入檔案（.xlsx / .csv / .json）</button>
-            <button type="button" class="sh-dd-item" id="sh-load-products" role="menuitem">📦 匯入智慧核商品主檔</button>
+          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-file-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0f172a;color:#0f172a;font-weight:700;">📁 檔案 ▾</button>
+          <div class="sh-dd-menu" id="sh-dd-file-menu" role="menu">
+            <button type="button" class="sh-dd-item is-accent" id="sh-open-file-dlg" role="menuitem">📂 開啟舊檔（智慧核／此電腦）</button>
+            <button type="button" class="sh-dd-item" id="sh-save-file" role="menuitem">💾 存檔</button>
+            <button type="button" class="sh-dd-item" id="sh-save-as-file" role="menuitem">📑 另存新檔…</button>
             <div class="sh-dd-sep"></div>
-            <button type="button" class="sh-dd-item" id="sh-load-local" role="menuitem">📂 載入本機暫存</button>
+            <button type="button" class="sh-dd-item" id="sh-import-file" role="menuitem">📥 從此電腦匯入 (.xlsx/.csv/.json)</button>
+            <button type="button" class="sh-dd-item" id="sh-load-products" role="menuitem">📦 匯入智慧核商品主檔至三頁簽</button>
+            <button type="button" class="sh-dd-item" id="sh-reset-tabs" role="menuitem">🔄 重置預設頁簽（條碼＋貨價＋主檔）</button>
+            <div class="sh-dd-sep"></div>
+            <button type="button" class="sh-dd-item" id="sh-load-local" role="menuitem">🕒 載入本機暫存</button>
+            <button type="button" class="sh-dd-item" id="sh-save-local" role="menuitem">💾 暫存至本機瀏覽器</button>
           </div>
         </div>
 
         <div class="sh-dd">
-          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-export-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#15803d;color:#166534;font-weight:700;">📤 匯出 ▾</button>
+          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-export-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#15803d;color:#166534;font-weight:700;">📤 快速匯出 ▾</button>
           <div class="sh-dd-menu" id="sh-dd-export-menu" role="menu">
             <button type="button" class="sh-dd-item is-accent" id="sh-export-xlsx" role="menuitem">⬇ 匯出 Excel（.xlsx）</button>
             <button type="button" class="sh-dd-item" id="sh-export-csv" role="menuitem">⬇ 匯出 CSV（.csv）</button>
             <button type="button" class="sh-dd-item" id="sh-export-json" role="menuitem">⬇ 匯出 JSON（.json）</button>
             <button type="button" class="sh-dd-item is-cloud" id="sh-upload-gsheets" role="menuitem">☁ 上傳至 Google Sheets</button>
-            <div class="sh-dd-sep"></div>
-            <button type="button" class="sh-dd-item" id="sh-save-local" role="menuitem">💾 暫存至本機瀏覽器</button>
           </div>
         </div>
 
-        <button type="button" class="sh-btn sh-btn-success" id="sh-send-labels">🏷 拋轉至標籤／價卡列印</button>
+        <button type="button" class="sh-btn sh-btn-success" id="sh-send-labels" title="將目前「🏷 條碼標籤」或「💲 貨價標籤」頁簽資料直接拋轉到 /labels 套印">🏷 拋轉至條碼／貨價標籤</button>
+        <span id="sh-cur-file-badge" style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:99px;padding:3px 9px;white-space:nowrap;">📄 未存檔工作簿</span>
       </div>
-      <div class="sh-status" id="sh-status">支援公式、樣式、多工作表與複製貼上；做好後點「拋轉至標籤／價卡列印」即可直接套印。</div>
+      <div class="sh-status" id="sh-status" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:99px;padding:2px 8px;font-weight:700;">🔗 已連結條碼標籤（底部頁簽：🏷 條碼標籤 · 💲 貨價標籤 · 📦 商品主檔）</span>
+      </div>
     </div>
 
     <div class="sh-touch-wrap">
@@ -124,8 +131,85 @@
       <div id="sh-touch-shield" class="sh-touch-shield hidden" title="目前為瀏覽模式：點上方「瀏覽模式」即可開啟編輯與鍵盤"></div>
     </div>
   </div>
+  <!-- 存檔 / 另存新檔 自定義視窗 -->
+  <div id="sh-save-modal" style="position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);">
+    <div role="dialog" aria-modal="true" style="width:100%;max-width:440px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,0.32);overflow:hidden;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#162847;color:#fff;font-size:14px;font-weight:800;">
+        <span id="sh-save-modal-title">💾 存檔 / 另存新檔</span>
+        <button type="button" id="sh-save-modal-x" style="background:transparent;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px;">檔案名稱</label>
+          <input id="sh-save-name" type="text" placeholder="請輸入檔名" style="width:100%;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13.5px;" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px;">副檔名／格式</label>
+            <select id="sh-save-ext" style="width:100%;padding:8px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;">
+              <option value="xlsx">.xlsx（Excel 活頁簿）</option>
+              <option value="csv">.csv（逗號分隔）</option>
+              <option value="tsv">.tsv（Tab 分隔）</option>
+              <option value="json">.json（完整多頁簽快照）</option>
+              <option value="ods">.ods（OpenDocument）</option>
+              <option value="html">.html（網頁表格）</option>
+              <option value="txt">.txt（純文字）</option>
+              <option value="__custom__">✏️ 自訂其他副檔名…</option>
+            </select>
+          </div>
+          <div id="sh-save-ext-custom-wrap" style="display:none;">
+            <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px;">自訂副檔名</label>
+            <input id="sh-save-ext-custom" type="text" placeholder="例如 xlsm / dat" style="width:100%;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+          </div>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:6px;">儲存位置</label>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#f8fafc;">
+              <input type="radio" name="sh-save-loc" value="smartcore" checked />
+              <span style="font-size:13px;font-weight:700;color:#0f172a;">🏢 智慧核（系統檔案庫，下次可於「開啟舊檔」點開）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#f8fafc;">
+              <input type="radio" name="sh-save-loc" value="local" />
+              <span style="font-size:13px;font-weight:700;color:#0f172a;">💻 此電腦（依指定檔名與副檔名下載）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#f8fafc;">
+              <input type="radio" name="sh-save-loc" value="gdrive" />
+              <span style="font-size:13px;font-weight:700;color:#1d4ed8;">☁ Google 雲端（上傳至 Google Drive / Sheets）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+        <button type="button" id="sh-save-modal-cancel" class="sh-btn">取消</button>
+        <button type="button" id="sh-save-modal-ok" class="sh-btn sh-btn-primary">確定儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 開啟舊檔 自定義視窗 -->
+  <div id="sh-open-modal" style="position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.55);backdrop-filter:blur(4px);">
+    <div role="dialog" aria-modal="true" style="width:100%;max-width:560px;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 20px 50px rgba(15,23,42,0.32);overflow:hidden;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#162847;color:#fff;font-size:14px;font-weight:800;">
+        <span>📂 開啟舊檔（智慧核系統檔案庫 ／ 此電腦）</span>
+        <button type="button" id="sh-open-modal-x" style="background:transparent;border:none;color:#cbd5e1;font-size:15px;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;max-height:72vh;overflow-y:auto;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button type="button" id="sh-open-from-pc" class="sh-btn sh-btn-primary">💻 從此電腦選擇檔案…</button>
+          <button type="button" id="sh-open-from-cache" class="sh-btn">🕒 載入本機暫存工作簿</button>
+        </div>
+        <div style="font-size:12px;font-weight:800;color:#334155;border-top:1px solid #e2e8f0;padding-top:8px;">🏢 已儲存於「智慧核」的檔案（點擊即可開啟）：</div>
+        <div id="sh-smartcore-file-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+        <button type="button" id="sh-open-modal-close" class="sh-btn">關閉</button>
+      </div>
+    </div>
+  </div>
+
   <div id="sh-toast" class="sh-toast"></div>
 
-  <script type="module" src="/js/sheets/sheets-app.js?v=1.27.4"></script>
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.28.0"></script>
 </body>
 </html>
