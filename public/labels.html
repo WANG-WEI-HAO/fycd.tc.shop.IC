@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.28.6" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.28.7" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.28.6</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.28.7</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -834,6 +834,8 @@
           <button type="button" class="bt-view-tab" data-bt-view="grid">📊 資料表</button>
           <button type="button" class="bt-view-tab" data-bt-view="preview"><span class="bt-hide-xs">列印</span>預覽</button>
         </div>
+        <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="btn-toggle-field-mode" style="height:24px;font-size:11px;padding:0 8px;font-weight:700;" title="切換畫布顯示「真實商品資料」或「欄位名稱佔位符」">👁 套用資料</button>
+        <button type="button" class="bt-btn hidden" id="bt-bc-overflow-warn" style="height:24px;font-size:11px;padding:0 8px;background:#fef2f2;border:1px solid #ef4444;color:#b91c1c;font-weight:800;border-radius:99px;" title="有商品條碼展開後超過標籤寬度，點此直接跳到最寬那筆檢查"></button>
       </div>
       <div class="bt-rec-nav">
         <div class="bt-rec-pager">
@@ -844,6 +846,8 @@
           <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="rec-last" title="末頁 / 末筆">&gt;|</button>
         </div>
         <div class="bt-rec-actions">
+          <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="btn-jump-longest-name" style="height:24px;font-size:11px;padding:0 7px;" title="壓力測試：直接跳到品名最長的那一筆檢查會不會爆框">⚡ 最長品名</button>
+          <button type="button" class="bt-btn bt-btn-outline bt-hide-xs" id="btn-jump-longest-bc" style="height:24px;font-size:11px;padding:0 7px;" title="壓力測試：直接跳到條碼最長的那一筆檢查寬度">⚡ 最長條碼</button>
           <button type="button" class="bt-btn bt-btn-outline" id="btn-open-records-modal">📋 <span class="bt-hide-xs">選取</span>紀錄</button>
           <button type="button" class="bt-btn bt-btn-primary bt-only-xs" id="btn-bottom-quick-print">🖨 列印</button>
         </div>
@@ -1627,6 +1631,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.28.6"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.28.7"></script>
 </body>
 </html>

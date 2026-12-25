@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.28.6</span>
+        <span class="ver-pill">v1.28.7</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -787,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.6</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.28.7</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +805,16 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.28.7</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>依 BarTender 實務操作藍圖補齊 <span class="code">/labels</span> 4 項防呆與壓力測試體驗</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>佔位符模式 ↔ 真實資料模式一鍵切換</strong>：底部狀態列新增 <strong>「👁 套用資料 ／ 🏷 顯示欄位名」</strong>，切換後畫布文字與表格會顯示 <span class="code">{{品名}}</span>、<span class="code">{{company}}</span> 等佔位符（實際列印不受影響）。</li>
+            <li><strong>最長品名／最長條碼一鍵壓力測試</strong>：底部導覽列新增 <strong>「⚡ 最長品名」</strong>、<strong>「⚡ 最長條碼」</strong>，直接跳至最極端紀錄檢查是否爆框。</li>
+            <li><strong>條碼超寬即時警示燈</strong>：自動掃描資料表內所有商品的實際條碼展開寬度，只要任一筆超過標籤寬度即亮起紅色 <strong>「⚠ N 筆條碼超寬」</strong> 警示，點擊直達該筆。</li>
+            <li><strong>拖曳欄位至既有物件可選「取代」或「接在後面（子字串）」</strong>：不再強制覆蓋，放開時浮出 <strong>「🔁 取代原欄位」｜「➕ 接在後面（子字串）」</strong> 快捷選單。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.28.6</span><span class="changelog-date">2026-12-25</span></div>

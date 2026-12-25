@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.6';
+} from '../config.js?v=1.28.7';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.6';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.6';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.6';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.6';
-import { parseBtwFile } from './btw-parser.js?v=1.28.6';
-import { parseDocxFile } from './docx-parser.js?v=1.28.6';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.6';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.6';
+} from '../firebase.js?v=1.28.7';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.7';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.7';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.7';
+import { parseBtwFile } from './btw-parser.js?v=1.28.7';
+import { parseDocxFile } from './docx-parser.js?v=1.28.7';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.7';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.7';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.6';
+} from './tspl-webusb.js?v=1.28.7';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -290,6 +290,7 @@ function paintTableCellSelection(el, objId) {
 }
 let zoomMode = window.innerWidth <= 1100 ? 'fit' : '3';
 let zoomFactor = 3; // 300%
+let showFieldPlaceholders = false;
 let activeView = 'design'; // 'design' | 'form' | 'preview'
 
 // 復原 / 重做堆疊
@@ -1330,7 +1331,7 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
       if (isObj && Array.isArray(cell.runs) && cell.runs.length) {
         const resolvedRuns = cell.runs.map(run => ({
           run,
-          rawText: resolveTableCellText(run.text || '', rec),
+          rawText: (!isPrint && showFieldPlaceholders) ? String(run.text || '') : resolveTableCellText(run.text || '', rec),
           sizeMm: (Number(run.sizePt) || Number(obj.fontPt) || 12) * ptToMm
         }));
         const fitScale = computeCellFitScale(
@@ -1351,7 +1352,7 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
         }).join('');
       } else {
         const raw = isObj ? (cell.text || '') : String(cell || '');
-        const resolvedText = resolveTableCellText(raw, rec);
+        const resolvedText = (!isPrint && showFieldPlaceholders) ? raw : resolveTableCellText(raw, rec);
         const baseMm = (Number(obj.fontPt) || 8) * ptToMm;
         const fitScale = computeCellFitScale([{ text: resolvedText, sizeMm: baseMm }], availWmm, availHmm);
         const scaledFont = fitScale < 0.995
@@ -1373,7 +1374,16 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
 }
 
 function renderObjectDOM(obj, record, ppm, interactive = true) {
-  const val = resolveObjectValue(obj, record, 0);
+  let val = resolveObjectValue(obj, record, 0);
+  if (showFieldPlaceholders && obj.type === 'text' && Array.isArray(obj.subStrings) && obj.subStrings.some(s => s.type === 'db_field')) {
+    val = obj.subStrings.map(s => {
+      if (s.type === 'db_field') return `{{${formatFieldLabel(s.field)}}}`;
+      if (s.type === 'embedded') return s.value ?? '';
+      if (s.type === 'clock') return `[日期:${s.clockFormat || 'YYYYMMDD'}]`;
+      if (s.type === 'serial') return `[序號:${s.serialStart || '001'}]`;
+      return '';
+    }).join('');
+  }
   const el = document.createElement('div');
   el.className = 'bt-obj' + (interactive && obj.id === selectedObjId ? ' selected' : '') + (obj.doNotPrint ? ' do-not-print' : '');
   el.dataset.objId = obj.id;
@@ -2300,19 +2310,57 @@ function attachObjectInteractions(el, obj) {
     openObjectPropsModal();
   });
 
-  // 拖曳欄位直接放置於條碼或文字物件上以替換綁定欄位
+  // 拖曳欄位直接放置於條碼或文字物件上：浮出「取代欄位」／「接在後面（子字串）」選擇
   el.addEventListener('dragover', e => e.preventDefault());
   el.addEventListener('drop', e => {
     const field = e.dataTransfer.getData('text/bt-field');
     if (!field) return;
     e.preventDefault();
     e.stopPropagation();
+    showFieldDropChoiceMenu(obj, field, e.clientX, e.clientY);
+  });
+}
+
+function showFieldDropChoiceMenu(obj, field, clientX, clientY) {
+  document.getElementById('bt-drop-choice-menu')?.remove();
+  const zh = formatFieldLabel(field);
+  const menu = document.createElement('div');
+  menu.id = 'bt-drop-choice-menu';
+  menu.className = 'bt-more-popover';
+  menu.style.zIndex = '9600';
+  menu.style.left = `${Math.max(8, Math.min(clientX + 6, window.innerWidth - 224))}px`;
+  menu.style.top = `${Math.max(8, Math.min(clientY + 6, window.innerHeight - 120))}px`;
+  menu.innerHTML = `
+    <div style="font-size:11px;font-weight:700;color:#64748b;padding:3px 8px;">放入欄位「${zh}」</div>
+    <button type="button" class="bt-more-item" data-drop-mode="replace">🔁 取代原欄位</button>
+    <button type="button" class="bt-more-item" data-drop-mode="append" style="color:#0369a1;font-weight:700;">➕ 接在後面（子字串）</button>
+  `;
+  const cleanup = () => {
+    menu.remove();
+    document.removeEventListener('pointerdown', onOut);
+  };
+  const onOut = ev => {
+    if (!menu.contains(ev.target)) cleanup();
+  };
+  menu.querySelector('[data-drop-mode="replace"]').onclick = () => {
+    cleanup();
     pushUndo();
-    obj.subStrings = [{ id: 'ss_' + Date.now(), type: 'db_field', field, sample: field, prefix: '', suffix: '' }];
+    obj.subStrings = [{ id: 'ss_' + Date.now(), type: 'db_field', field, sample: zh, prefix: '', suffix: '' }];
     selectedObjId = obj.id;
     renderCanvas();
-    toast('ok', `已將「${obj.name}」綁定至欄位 [${field}]`);
-  });
+    toast('ok', `已將「${obj.name}」取代綁定為「${zh}」`);
+  };
+  menu.querySelector('[data-drop-mode="append"]').onclick = () => {
+    cleanup();
+    pushUndo();
+    if (!Array.isArray(obj.subStrings)) obj.subStrings = [];
+    obj.subStrings.push({ id: 'ss_' + Date.now(), type: 'db_field', field, sample: zh, prefix: '', suffix: '' });
+    selectedObjId = obj.id;
+    renderCanvas();
+    toast('ok', `已將「${zh}」接在「${obj.name}」後面（子字串）`);
+  };
+  document.body.appendChild(menu);
+  setTimeout(() => document.addEventListener('pointerdown', onOut), 0);
 }
 
 // ---------------- 右側屬性檢查器與多子字串編輯 (Region 4) ----------------
@@ -4047,6 +4095,7 @@ function isMultiSlotSheetPager(pack) {
 
 function updateRecNavUI(packOpt) {
   const pack = packOpt || buildPhysicalRows();
+  if (typeof updateBarcodeOverflowWarn === 'function') updateBarcodeOverflowWarn();
   if (isMultiSlotSheetPager(pack)) {
     curSheetIdx = Math.max(0, Math.min(pack.rows.length - 1, curSheetIdx));
     $('rec-cur-input').value = curSheetIdx + 1;
@@ -7615,7 +7664,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.6 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.28.7 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8162,7 +8211,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.6 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.28.7 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -9192,4 +9241,121 @@ if ($('qs-btn-docx')) {
     }
   };
 }
+
+// BarTender 體驗升級：佔位符/資料模式切換、最長品名/條碼壓力測試、條碼超寬即時警示
+let lastBcWarnSig = '';
+let worstBcOverflowRecIdx = -1;
+
+function jumpToRecordStressTest(idx, label) {
+  if (!dbRecords.length || idx < 0 || idx >= dbRecords.length) {
+    return toast('info', '目前沒有可供測試的多筆資料');
+  }
+  curRecIdx = idx;
+  const pageRows = Math.max(1, Number(template.page?.rows) || 1);
+  const cols = Math.max(1, Number(template.page?.cols) || 1);
+  if (pageRows * cols > 1) {
+    const pack = buildPhysicalRows();
+    const sIdx = pack.rows.findIndex(sheet => sheet.some(c => c && c.recordIndex === idx));
+    if (sIdx >= 0) curSheetIdx = sIdx;
+  }
+  showFieldPlaceholders = false;
+  syncFieldModeButtonUI();
+  renderCanvas();
+  toast('ok', `已跳至${label}（第 ${idx + 1} / ${dbRecords.length} 筆）`);
+}
+
+function syncFieldModeButtonUI() {
+  const btn = $('btn-toggle-field-mode');
+  if (!btn) return;
+  btn.textContent = showFieldPlaceholders ? '🏷 顯示欄位名' : '👁 套用資料';
+  btn.classList.toggle('active', showFieldPlaceholders);
+  btn.style.background = showFieldPlaceholders ? '#fef3c7' : '';
+  btn.style.borderColor = showFieldPlaceholders ? '#f59e0b' : '';
+  btn.style.color = showFieldPlaceholders ? '#92400e' : '';
+}
+
+function updateBarcodeOverflowWarn() {
+  const btn = $('bt-bc-overflow-warn');
+  if (!btn) return;
+  const bcObjs = (template?.objects || []).filter(o => o.type === 'barcode' && !o.doNotPrint);
+  if (!bcObjs.length || !dbRecords.length) {
+    btn.classList.add('hidden');
+    worstBcOverflowRecIdx = -1;
+    return;
+  }
+  const lw = Number(template.page?.labelWidth) || 31;
+  const sig = `${lw}|${template.dpi || 300}|${dbRecords.length}|${dbRecordsVersion}|${bcObjs.map(o => `${o.id}:${o.x}:${o.xDots}:${o.symbology}:${o.subset}:${JSON.stringify(o.subStrings)}`).join(',')}`;
+  if (sig === lastBcWarnSig) return;
+  lastBcWarnSig = sig;
+
+  let overflowCount = 0;
+  let worstIdx = -1;
+  let worstWidth = 0;
+  const sampleLimit = Math.min(dbRecords.length, 300);
+  for (let i = 0; i < sampleLimit; i++) {
+    const rec = dbRecords[i];
+    let recOver = false;
+    for (const bc of bcObjs) {
+      const val = resolveObjectValue(bc, rec, 0);
+      if (!val) continue;
+      const res = renderBarcodeSVG({
+        value: val,
+        symbology: bc.symbology || 'Code 128',
+        subset: bc.subset || 'Auto',
+        xDots: bc.xDots || 2,
+        dpi: template.dpi || 300,
+        barHeightMm: bc.barHeightMm || 6,
+        humanPos: 'none'
+      });
+      const totalW = (Number(bc.x) || 0) + (res?.widthMm || 0);
+      if (totalW > lw + 0.2) {
+        recOver = true;
+        if (totalW > worstWidth) {
+          worstWidth = totalW;
+          worstIdx = i;
+        }
+      }
+    }
+    if (recOver) overflowCount++;
+  }
+  worstBcOverflowRecIdx = worstIdx;
+  if (overflowCount > 0) {
+    btn.textContent = `⚠ ${overflowCount} 筆條碼超寬`;
+    btn.title = `展開後最寬達 ${worstWidth.toFixed(1)}mm（標籤寬 ${lw}mm），點此直接跳至該筆檢查`;
+    btn.classList.remove('hidden');
+  } else {
+    btn.classList.add('hidden');
+  }
+}
+
+$('btn-toggle-field-mode')?.addEventListener('click', () => {
+  showFieldPlaceholders = !showFieldPlaceholders;
+  syncFieldModeButtonUI();
+  renderCanvas();
+});
+
+$('btn-jump-longest-name')?.addEventListener('click', () => {
+  let bestIdx = -1, bestLen = -1;
+  dbRecords.forEach((rec, i) => {
+    const name = String(lookupRecordField(rec, 'product_name') || lookupRecordField(rec, 'porduct_name') || '');
+    if (name.length > bestLen) { bestLen = name.length; bestIdx = i; }
+  });
+  jumpToRecordStressTest(bestIdx, `最長品名（${bestLen} 字）`);
+});
+
+$('btn-jump-longest-bc')?.addEventListener('click', () => {
+  let bestIdx = -1, bestLen = -1;
+  dbRecords.forEach((rec, i) => {
+    const bc = String(lookupRecordField(rec, 'barcode') || '');
+    if (bc.length > bestLen) { bestLen = bc.length; bestIdx = i; }
+  });
+  jumpToRecordStressTest(bestIdx, `最長條碼（${bestLen} 碼）`);
+});
+
+$('bt-bc-overflow-warn')?.addEventListener('click', () => {
+  if (worstBcOverflowRecIdx >= 0) {
+    jumpToRecordStressTest(worstBcOverflowRecIdx, '超寬條碼商品');
+  }
+});
+
 
