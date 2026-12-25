@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.27.1';
+} from '../config.js?v=1.27.2';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.27.1';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.1';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.1';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.1';
-import { parseBtwFile } from './btw-parser.js?v=1.27.1';
-import { parseDocxFile } from './docx-parser.js?v=1.27.1';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.1';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.1';
+} from '../firebase.js?v=1.27.2';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.2';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.2';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.2';
+import { parseBtwFile } from './btw-parser.js?v=1.27.2';
+import { parseDocxFile } from './docx-parser.js?v=1.27.2';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.2';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.2';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.27.1';
+} from './tspl-webusb.js?v=1.27.2';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1630,14 +1630,39 @@ function addFieldObjectToCanvas(field, xMm, yMm) {
 }
 
 // ---------------- 畫布物件拖曳、縮放、智慧吸附、單擊原地編輯、雙擊屬性 ----------------
+let pendingToggleDeselectTimer = null;
+function cancelPendingToggleDeselect() {
+  if (pendingToggleDeselectTimer) {
+    clearTimeout(pendingToggleDeselectTimer);
+    pendingToggleDeselectTimer = null;
+  }
+}
+function scheduleToggleDeselect(objId) {
+  cancelPendingToggleDeselect();
+  pendingToggleDeselectTimer = setTimeout(() => {
+    pendingToggleDeselectTimer = null;
+    if (selectedObjId === objId) {
+      selectedObjId = null;
+      selectedObjIds.clear();
+      activeTableCell = null;
+      tableCellRange = null;
+      if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
+      renderCanvas();
+    }
+  }, 220);
+}
+
 function attachObjectInteractions(el, obj) {
   let clickWasAlreadySelected = false;
+  let wasDoubleClickPending = false;
 
   el.addEventListener('pointerdown', e => {
     if (e.button === 2) return; // 右鍵交給 contextmenu 處理
     if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
     hideObjContextMenu();
     hideTableCellQuickMenu();
+    wasDoubleClickPending = Boolean(pendingToggleDeselectTimer);
+    cancelPendingToggleDeselect();
     e.stopPropagation();
     const handle = e.target.closest?.('.bt-handle')?.dataset?.handle;
     const isTblMoveGrip = Boolean(e.target.closest?.('.bt-tbl-move-grip'));
@@ -1657,10 +1682,12 @@ function attachObjectInteractions(el, obj) {
       }
     }
 
+    let wasSameCell = false;
     if (clickedTd) {
       const rr = Number(clickedTd.dataset.cellR);
       const cc = Number(clickedTd.dataset.cellC);
       if (Number.isFinite(rr) && Number.isFinite(cc)) {
+        wasSameCell = Boolean(activeTableCell && activeTableCell.objId === obj.id && activeTableCell.r === rr && activeTableCell.c === cc);
         activeTableCell = { objId: obj.id, r: rr, c: cc };
         tableCellRange = { objId: obj.id, r1: rr, c1: cc, r2: rr, c2: cc };
       }
@@ -1673,7 +1700,7 @@ function attachObjectInteractions(el, obj) {
       if (typeof syncMultiSelectUI === 'function') syncMultiSelectUI();
       return;
     }
-    clickWasAlreadySelected = (selectedObjId === obj.id) && !handle;
+    clickWasAlreadySelected = (selectedObjId === obj.id) && !handle && !isTblMoveGrip && (!clickedTd || wasSameCell);
     if (selectedObjId !== obj.id || selectedObjIds.size > 1) {
       selectedObjIds.clear();
       selectedObjIds.add(obj.id);
@@ -1732,6 +1759,10 @@ function attachObjectInteractions(el, obj) {
         const rng = getNormalizedCellRange(obj.id);
         if (rng && rng.count > 1) {
           toast('info', `已框選 R${rng.rMin + 1}C${rng.cMin + 1}～R${rng.rMax + 1}C${rng.cMax + 1}（共 ${rng.count} 格），按「合併選取」或長按即可操作`);
+        } else if (!cellMoved && clickWasAlreadySelected && !wasDoubleClickPending) {
+          scheduleToggleDeselect(obj.id);
+        } else if (!cellMoved && typeof syncTblSideUI === 'function') {
+          syncTblSideUI(obj);
         }
       };
 
@@ -2037,12 +2068,8 @@ function attachObjectInteractions(el, obj) {
       snapYEl.classList.add('hidden');
       if (moved) {
         renderCanvas();
-      } else if (clickWasAlreadySelected && obj.type === 'text') {
-        // 原版 Allow Single Click Edit：改為畫布上原地浮動 <textarea>（支援 Enter 換行）
-        const ss = obj.subStrings?.[0];
-        if (ss && ss.type === 'embedded' && typeof openInlineTextEditor === 'function') {
-          openInlineTextEditor(el, obj, ss);
-        }
+      } else if (clickWasAlreadySelected && !wasDoubleClickPending) {
+        scheduleToggleDeselect(obj.id);
       }
     };
 
@@ -2079,6 +2106,7 @@ function attachObjectInteractions(el, obj) {
 
   // 雙擊（或手機觸控連點兩下）物件：表格直接開啟該儲存格富文字/加行編輯器，其餘開啟樹狀屬性視窗
   bindDoubleActivate(el, `obj:${obj.id}`, e => {
+    cancelPendingToggleDeselect();
     e.stopPropagation();
     selectedObjId = obj.id;
     if (obj.type === 'table') {
@@ -4122,8 +4150,11 @@ $('bt-float-full-btn')?.addEventListener('click', () => { closeMobileDrawers(); 
 $('bt-float-del-btn')?.addEventListener('click', deleteSelectedObject);
 
 // 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊（含觸控連點兩下）空白開啟頁面設定
-const isCanvasBlankTarget = t =>
-  t === $('view-design') || t === $('bt-canvas-scroll') || t === $('bt-stock-backing') || t === $('bt-label-stage');
+const isCanvasBlankTarget = t => {
+  if (!t || !t.closest) return false;
+  if (t.closest('.bt-obj, .bt-handle, .bt-stage-handle, .bt-margin-line, .bt-guide-line, #bt-pack-nudge-bar, button, input, select, textarea, a')) return false;
+  return Boolean(t.closest('#bt-canvas-scroll, #view-design'));
+};
 
 function getCanvasMmAtClient(clientX, clientY) {
   const stage = $('bt-label-stage');
@@ -7234,7 +7265,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.27.1 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.27.2 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7781,7 +7812,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.27.1 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.27.2 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
