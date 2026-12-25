@@ -1,4 +1,4 @@
-// 崇元福利社智慧核 — Univer Docs 類 Word 文件工作區 (/docs)
+// 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
 import { getTaipeiDateISO } from '../utils.js?v=1.23.1';
 
