@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.31.1';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.31.1';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.31.1';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.31.1';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.31.1';
-import { attachUniverTouchController } from '../office-touch.js?v=1.31.1';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.31.1';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.31.2';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.31.2';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.31.2';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.31.2';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.31.2';
+import { attachUniverTouchController } from '../office-touch.js?v=1.31.2';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.31.2';
 
 initPWA();
 

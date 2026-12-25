@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.31.1" />
+  <link rel="stylesheet" href="/css/app.css?v=1.31.2" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.31.1</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.31.2</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -317,7 +317,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.31.1</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.31.2</span>
           </h2>
         </div>
 
@@ -1305,7 +1305,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.31.1"></script>
+  <script type="module" src="/js/app.js?v=1.31.2"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1451,7 +1451,23 @@
     </div>
   </div>
 
+  <!-- 資料清空：第二次確認（自訂視窗） -->
+  <div id="danger-confirm2-modal" class="modal-backdrop-custom hidden" role="alertdialog" aria-modal="true" aria-label="第二次確認清空" style="z-index:2100;">
+    <div class="light-card card w-100" style="max-width:420px;border:3px solid #b91c1c;">
+      <div class="card-header bg-danger text-white py-2"><strong>⚠ 第二次確認：永久清空資料</strong></div>
+      <div class="card-body small">
+        <p class="mb-2">即將<strong class="text-danger">永久清空</strong>以下資料：</p>
+        <ul id="danger-confirm2-list" class="mb-2 pl-4 font-weight-bold"></ul>
+        <p class="mb-0 text-muted">此動作無法復原（欄位表頭會保留，只移除資料列）。確定要執行嗎？</p>
+      </div>
+      <div class="card-footer bg-light d-flex justify-content-end" style="gap:8px;">
+        <button id="danger-confirm2-cancel" type="button" class="btn btn-outline-secondary btn-sm">返回取消</button>
+        <button id="danger-confirm2-ok" type="button" class="btn btn-danger btn-sm font-weight-bold">我確定，永久清空</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-  <script src="/js/numpad.js?v=1.31.1" defer></script>
+  <script src="/js/numpad.js?v=1.31.2" defer></script>
 </body>
 </html>
