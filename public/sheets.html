@@ -33,6 +33,15 @@
     .sh-btn-success { background: #059669; color: #fff; border-color: #059669; }
     .sh-btn-success:hover { background: #047857; border-color: #047857; }
     .sh-status { font-size: 11.5px; color: #475569; }
+    .sh-dd { position: relative; display: inline-flex; }
+    .sh-dd-btn { display: inline-flex; align-items: center; gap: 4px; }
+    .sh-dd-menu { display: none; position: fixed; min-width: 215px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,0.18); padding: 6px; z-index: 9000; flex-direction: column; gap: 2px; }
+    .sh-dd-menu.open { display: flex; }
+    .sh-dd-item { width: 100%; text-align: left; border: none; background: transparent; color: #0f172a; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .sh-dd-item:hover { background: #f1f5f9; }
+    .sh-dd-item.is-accent { color: #166534; }
+    .sh-dd-item.is-cloud { color: #0f9d58; }
+    .sh-dd-sep { height: 1px; background: #e2e8f0; margin: 4px 2px; }
     #univer-container { flex: 1; min-height: 0; width: 100%; background: #fff; position: relative; }
     .sh-touch-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .sh-touch-shield { position: absolute; inset: 0; z-index: 40; background: transparent; touch-action: none; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; }
@@ -59,7 +68,7 @@
     <header class="sh-header">
       <div class="sh-brand">
         <span>📗 崇元福利社智慧核 · 試算表工作區</span>
-        <span class="sh-ver" data-app-version-label>v1.24.3</span>
+        <span class="sh-ver" data-app-version-label>v1.24.5</span>
       </div>
       <nav class="sh-nav">
         <span id="sh-user-label" style="font-size:11.5px;color:#cbd5e1;margin-right:4px;">連線中…</span>
@@ -75,14 +84,29 @@
       <div class="sh-actions">
         <button type="button" class="sh-btn sh-btn-mode" id="sh-mobile-mode-btn" title="瀏覽模式可避免手機誤觸跳出鍵盤">👁 瀏覽模式（鎖鍵盤）</button>
         <input type="file" id="sh-file-input" accept=".xlsx,.xls,.csv,.json" style="display:none;" />
-        <button type="button" class="sh-btn" id="sh-import-file" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📂 匯入 .xlsx/.csv</button>
-        <button type="button" class="sh-btn" id="sh-load-products">📦 匯入商品主檔</button>
-        <button type="button" class="sh-btn" id="sh-save-local">💾 暫存本機</button>
-        <button type="button" class="sh-btn" id="sh-load-local">📂 載入暫存</button>
-        <button type="button" class="sh-btn" id="sh-export-csv">⬇ 匯出 CSV</button>
-        <button type="button" class="sh-btn" id="sh-export-xlsx" style="border-color:#15803d;color:#166534;">⬇ 匯出 .xlsx</button>
-        <button type="button" class="sh-btn" id="sh-upload-gsheets" style="border-color:#0f9d58;color:#0f9d58;">☁ Google Sheets</button>
-        <button type="button" class="sh-btn" id="sh-export-json">⬇ 匯出 JSON</button>
+
+        <div class="sh-dd">
+          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-import-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📥 匯入 ▾</button>
+          <div class="sh-dd-menu" id="sh-dd-import-menu" role="menu">
+            <button type="button" class="sh-dd-item" id="sh-import-file" role="menuitem">📂 匯入檔案（.xlsx / .csv / .json）</button>
+            <button type="button" class="sh-dd-item" id="sh-load-products" role="menuitem">📦 匯入智慧核商品主檔</button>
+            <div class="sh-dd-sep"></div>
+            <button type="button" class="sh-dd-item" id="sh-load-local" role="menuitem">📂 載入本機暫存</button>
+          </div>
+        </div>
+
+        <div class="sh-dd">
+          <button type="button" class="sh-btn sh-dd-btn" id="sh-dd-export-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#15803d;color:#166534;font-weight:700;">📤 匯出 ▾</button>
+          <div class="sh-dd-menu" id="sh-dd-export-menu" role="menu">
+            <button type="button" class="sh-dd-item is-accent" id="sh-export-xlsx" role="menuitem">⬇ 匯出 Excel（.xlsx）</button>
+            <button type="button" class="sh-dd-item" id="sh-export-csv" role="menuitem">⬇ 匯出 CSV（.csv）</button>
+            <button type="button" class="sh-dd-item" id="sh-export-json" role="menuitem">⬇ 匯出 JSON（.json）</button>
+            <button type="button" class="sh-dd-item is-cloud" id="sh-upload-gsheets" role="menuitem">☁ 上傳至 Google Sheets</button>
+            <div class="sh-dd-sep"></div>
+            <button type="button" class="sh-dd-item" id="sh-save-local" role="menuitem">💾 暫存至本機瀏覽器</button>
+          </div>
+        </div>
+
         <button type="button" class="sh-btn sh-btn-success" id="sh-send-labels">🏷 拋轉至標籤／價卡列印</button>
       </div>
       <div class="sh-status" id="sh-status">支援公式、樣式、多工作表與複製貼上；做好後點「拋轉至標籤／價卡列印」即可直接套印。</div>
@@ -97,6 +121,6 @@
   </div>
   <div id="sh-toast" class="sh-toast"></div>
 
-  <script type="module" src="/js/sheets/sheets-app.js?v=1.24.4"></script>
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.24.5"></script>
 </body>
 </html>

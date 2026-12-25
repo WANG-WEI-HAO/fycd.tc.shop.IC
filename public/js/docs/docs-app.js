@@ -1,10 +1,10 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.4';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.4';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.4';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.4';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.4';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.5';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.5';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.5';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.5';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.5';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
@@ -348,3 +348,50 @@ try {
   applyKeyboardLock();
   setTimeout(applyKeyboardLock, 1200);
 })();
+
+// 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
+(() => {
+  const pairs = [
+    { btn: $('doc-dd-import-btn'), menu: $('doc-dd-import-menu') },
+    { btn: $('doc-dd-export-btn'), menu: $('doc-dd-export-menu') }
+  ].filter(p => p.btn && p.menu);
+
+  function closeAll() {
+    pairs.forEach(({ btn, menu }) => {
+      menu.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function openMenu(btn, menu) {
+    closeAll();
+    const rect = btn.getBoundingClientRect();
+    menu.classList.add('open');
+    btn.setAttribute('aria-expanded', 'true');
+    const menuW = menu.offsetWidth || 220;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.round(rect.bottom + 6)}px`;
+  }
+
+  pairs.forEach(({ btn, menu }) => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (menu.classList.contains('open')) closeAll();
+      else openMenu(btn, menu);
+    });
+    menu.querySelectorAll('.doc-dd-item').forEach(item => {
+      item.addEventListener('click', () => closeAll());
+    });
+  });
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest?.('.doc-dd')) closeAll();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeAll();
+  });
+  window.addEventListener('resize', closeAll);
+  document.querySelector('.doc-actions')?.addEventListener('scroll', closeAll, { passive: true });
+})();
+

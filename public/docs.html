@@ -31,6 +31,15 @@
     .doc-btn-primary { background: #0284c7; color: #fff; border-color: #0284c7; }
     .doc-btn-primary:hover { background: #0369a1; border-color: #0369a1; }
     .doc-status { font-size: 11.5px; color: #475569; }
+    .doc-dd { position: relative; display: inline-flex; }
+    .doc-dd-btn { display: inline-flex; align-items: center; gap: 4px; }
+    .doc-dd-menu { display: none; position: fixed; min-width: 215px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,0.18); padding: 6px; z-index: 9000; flex-direction: column; gap: 2px; }
+    .doc-dd-menu.open { display: flex; }
+    .doc-dd-item { width: 100%; text-align: left; border: none; background: transparent; color: #0f172a; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    .doc-dd-item:hover { background: #f1f5f9; }
+    .doc-dd-item.is-accent { color: #1e40af; }
+    .doc-dd-item.is-cloud { color: #1d4ed8; }
+    .doc-dd-sep { height: 1px; background: #e2e8f0; margin: 4px 2px; }
     #univer-doc-container { flex: 1; min-height: 0; width: 100%; background: #fff; position: relative; }
     .doc-touch-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .doc-touch-shield { position: absolute; inset: 0; z-index: 40; background: transparent; touch-action: none; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; }
@@ -57,7 +66,7 @@
     <header class="doc-header">
       <div class="doc-brand">
         <span>📘 崇元福利社智慧核 · 文件工作區</span>
-        <span class="doc-ver" data-app-version-label>v1.24.3</span>
+        <span class="doc-ver" data-app-version-label>v1.24.5</span>
       </div>
       <nav class="doc-nav">
         <a href="/pos" class="doc-pill">POS 收銀</a>
@@ -72,12 +81,27 @@
       <div class="doc-actions">
         <button type="button" class="doc-btn doc-btn-mode" id="doc-mobile-mode-btn" title="瀏覽模式可避免手機誤觸跳出鍵盤">👁 瀏覽模式（鎖鍵盤）</button>
         <input type="file" id="doc-file-input" accept=".docx,.txt,.json" style="display:none;" />
-        <button type="button" class="doc-btn" id="doc-import-file" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📂 匯入 .docx/.txt</button>
-        <button type="button" class="doc-btn" id="doc-save-local">💾 暫存本機</button>
-        <button type="button" class="doc-btn" id="doc-load-local">📂 載入暫存</button>
-        <button type="button" class="doc-btn" id="doc-export-json">⬇ 匯出 JSON</button>
-        <button type="button" class="doc-btn" id="doc-export-docx" style="border-color:#1d4ed8;color:#1e40af;">⬇ 匯出 .docx</button>
-        <button type="button" class="doc-btn" id="doc-upload-gdocs" style="border-color:#2563eb;color:#1d4ed8;">☁ Google Docs</button>
+
+        <div class="doc-dd">
+          <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-import-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📥 匯入 ▾</button>
+          <div class="doc-dd-menu" id="doc-dd-import-menu" role="menu">
+            <button type="button" class="doc-dd-item" id="doc-import-file" role="menuitem">📂 匯入檔案（.docx / .txt / .json）</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" id="doc-load-local" role="menuitem">📂 載入本機暫存</button>
+          </div>
+        </div>
+
+        <div class="doc-dd">
+          <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-export-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#1d4ed8;color:#1e40af;font-weight:700;">📤 匯出 ▾</button>
+          <div class="doc-dd-menu" id="doc-dd-export-menu" role="menu">
+            <button type="button" class="doc-dd-item is-accent" id="doc-export-docx" role="menuitem">⬇ 匯出文件（.docx）</button>
+            <button type="button" class="doc-dd-item" id="doc-export-json" role="menuitem">⬇ 匯出 JSON（.json）</button>
+            <button type="button" class="doc-dd-item is-cloud" id="doc-upload-gdocs" role="menuitem">☁ 上傳至 Google Docs</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" id="doc-save-local" role="menuitem">💾 暫存至本機瀏覽器</button>
+          </div>
+        </div>
+
         <button type="button" class="doc-btn doc-btn-primary" id="doc-print">🖨 列印 / PDF</button>
       </div>
       <div class="doc-status">適合撰寫公告、會議紀錄、通知單與一般文件；貨架價卡與小標籤建議前往「<a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤</a>」。</div>
@@ -92,6 +116,6 @@
   </div>
   <div id="doc-toast" class="doc-toast"></div>
 
-  <script type="module" src="/js/docs/docs-app.js?v=1.24.4"></script>
+  <script type="module" src="/js/docs/docs-app.js?v=1.24.5"></script>
 </body>
 </html>
