@@ -1,6 +1,6 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.32.1';
-import { $, compareSemVer } from './utils.js?v=1.32.1';
+import { APP_VERSION } from './config.js?v=1.32.2';
+import { $, compareSemVer } from './utils.js?v=1.32.2';
 
 let navBarTimer = null;
 
@@ -153,7 +153,7 @@ export function initPWA() {
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
-        await Promise.all(keys.map(k => caches.delete(k)));
+        await Promise.all(keys.filter(k => k !== 'fycd-univer-vendor-1_7_0').map(k => caches.delete(k)));
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();

@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.32.1</span>
+        <span class="ver-pill">v1.32.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -571,7 +571,7 @@
       </article>
 
       <!-- 5. 商品與掃碼補綁 -->
-      <article id="sec-products" class="guide-card" data-keywords="產品 商品 條碼 補綁 篩選 分頁 csv excel json 批次匯入 貨架小卡 貨架大卡 資料清空 批次刪除 CY">
+      <article id="sec-products" class="guide-card" data-keywords="產品 商品 庫存 歸零 二次確認 條碼 補綁 篩選 分頁 csv excel json 批次匯入 貨架小卡 貨架大卡 資料清空 批次刪除 CY">
         <div class="card-head">
           <span class="step-badge">5</span>
           <h2>庫存、批次匯入與一鍵印貨架卡</h2>
@@ -582,12 +582,12 @@
           <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>，並可開啟 <strong>「低庫存叫貨單」</strong> 一鍵複製傳 LINE 或匯出 CSV。</li>
           <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）；新增／編輯商品視窗條碼欄亦提供 <strong>「📷 掃碼」</strong> 按鈕與條碼槍 Enter 防誤送出保護。</li>
           <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
-          <li><strong>權限差異與管理員清空防呆</strong>（庫存／進貨／銷售頁籤各有一顆「🗑 清除…」按鈕，清空後欄位表頭保留）：所有可檢視庫存的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
+          <li><strong>權限差異與管理員「兩次自訂視窗確認」清空防呆</strong>：所有可檢視庫存的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「🗑 清除資料」</strong>（預設勾選商品，亦可勾選供應商、銷售、進貨、盤點、日結計數器、保留訂單，或單獨勾選 <strong>「將所有現有商品庫存數量歸零」</strong>）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。執行時須先輸入 <strong>「確認清空」</strong>，再通過<strong>紅框自訂第二次確認視窗</strong>（支援 <span class="code">×</span>、<span class="code">Esc</span> 與點背景取消）；清空後<strong>欄位表頭一律保留</strong>，且 <span class="code">/sheets</span> 與 <span class="code">/labels</span> 會同步清空舊資料列並保留欄位表頭。</li>
         </ul>
       </article>
 
       <!-- 6. 進貨與加權平均成本 -->
-      <article id="sec-purchase" class="guide-card" data-keywords="進貨 供應商 應付 已付 未付 加權平均 成本 ai 拍照 辨識 新條碼 新增商品">
+      <article id="sec-purchase" class="guide-card" data-keywords="進貨 供應商 應付 已付 未付 加權平均 成本 ai 拍照 辨識 新條碼 新增商品 清除進貨資料">
         <div class="card-head">
           <span class="step-badge">6</span>
           <h2>進貨與移動加權平均成本</h2>
@@ -605,11 +605,12 @@
           <li><strong>掃到未知新條碼自動建檔</strong>：進貨頁除可直接點 <strong>「+ 新增商品」</strong> 外，無論用條碼槍或點「📷 掃碼進貨」掃到系統尚未建檔的新條碼，都會<strong>自動彈出新增商品視窗並預填該條碼與供應商</strong>，存檔後無縫帶回進貨單。</li>
           <li>進貨時若舊庫存 ≤ 0，則直接採用新進價；同時更新商品主檔的預設供應商。</li>
           <li><strong>廠商應付帳款與一鍵套印</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，日後可一鍵核銷；入庫完成可立即點 <strong>「🖨 套印剛入庫標籤」</strong>。</li>
+          <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除進貨資料」</strong>（預設勾選進貨與盤點調整紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
       </article>
 
       <!-- 7. 銷售、應收與沖銷 -->
-      <article id="sec-sales" class="guide-card" data-keywords="銷售 紀錄 補印 列印明細 記帳 應收 未收 已收 退貨 作廢 沖銷 紅字">
+      <article id="sec-sales" class="guide-card" data-keywords="銷售 紀錄 補印 列印明細 記帳 應收 未收 已收 退貨 作廢 沖銷 紅字 清除銷售資料">
         <div class="card-head">
           <span class="step-badge">7</span>
           <h2>銷售、補印明細、應收核銷與退貨沖銷</h2>
@@ -639,6 +640,7 @@
           <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
           <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
           <li><strong>整單沖銷與單品部分退貨</strong>：保留原單不動（符合會計稽核），可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
+          <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除銷售資料」</strong>（預設勾選銷售與退貨紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
       </article>
 
@@ -697,7 +699,7 @@
       </article>
 
       <!-- 10. 條碼與貨架標籤設計列印工作台 -->
-      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 貨架小卡 貨架大卡 選商品印貨架卡 雙卡同品 自動排滿整頁 多商品遞補 滿版 表格 合併儲存格 富文字 docx xlsx google docs sheets 試算表 文件 鎖定紙張 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
+      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 貨架小卡 貨架大卡 選商品印貨架卡 雙卡同品 自動排滿整頁 多商品遞補 滿版 表格 合併儲存格 富文字 docx xlsx google docs sheets 試算表 文件 univer 篩選 排序 尋找取代 資料驗證 條件式格式 十字 目錄 toc 批註 浮水印 鎖定紙張 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
         <div class="card-head">
           <span class="step-badge">10</span>
           <h2>條碼與貨架卡工作台（<span class="code">/labels</span> · 含進階試算表 <span class="code">/sheets</span> 與進階文件 <span class="code">/docs</span>）</h2>
@@ -711,7 +713,7 @@
             <text x="22" y="29" font-size="11.5" font-weight="800" fill="#15803d">★ 日常最簡流程（免開試算表・A4 直／橫印皆自動填滿不浪費紙張）</text>
             <rect x="22" y="37" width="192" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
             <text x="118" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">1. 點「🏷 選商品印貨架卡」</text>
-            <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於庫存直接勾選商品</text>
+            <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於「庫存」頁直接勾選商品</text>
             <line x1="214" y1="56" x2="238" y2="56" stroke="#16a34a" stroke-width="2"/>
             <polygon points="238,56 231,51 231,61" fill="#16a34a"/>
             <rect x="240" y="37" width="206" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
@@ -760,6 +762,7 @@
           <li><strong>進階試算表（<span class="code">/sheets</span>）與進銷存商品庫雙向即時同步、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
             <ul>
               <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 庫存」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
+              <li><strong>自託管 Univer v1.7.0「🧰 進階工具 ▾」開源擴充選單（Apache-2.0、零 CDN、專屬離線快取）</strong>：<span class="code">/sheets</span> 整合尋找與取代、十字對帳光標、表頭自動篩選、排序、素別／單位／啟用狀態下拉驗證、低庫存（≤ 5）自動紅底粗體警示、結構化表格、浮動圖片、超連結、備註留言與背景浮水印（開／關）；<span class="code">/docs</span> 整合圖文混排圖片、超連結、尋找與取代、自動目錄大綱（TOC）、段落批註留言與文件浮水印（開／關）。</li>
               <li><strong>左側「🧰 元件與欄位」折疊卡片工作區</strong>：<span class="code">/labels</span> 左側工作區全面重整為清爽卡片架構（頂部綠色 <strong>「🏷 選取商品印貨架卡」</strong> 快捷卡、<strong>「🧰 新增版面元件」</strong> 雙欄工具格、附即時搜尋框的 <strong>「🔗 資料來源欄位」</strong> 與 <strong>「🗂 圖層與物件」</strong> 折疊卡片）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
               <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含精確鎖定列高與長品名自動縮字）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
@@ -788,7 +791,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.32.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.32.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -806,6 +809,17 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.32.2</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>全面巡檢修復今日 <span class="code">v1.29.0</span>～<span class="code">v1.32.1</span> 更新之 7 項問題與體驗補強</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>修復後台頁籤列在大螢幕仍顯示橫向捲軸與裁切問題</strong>：歸零 Bootstrap <span class="code">.card-header-pills</span> 在 <span class="code">.admin-tabs-wrap</span> 內的左右負邊距，真正做到「擺得下無捲軸、窄螢幕擺不下才橫向捲動」。</li>
+            <li><strong>徹底修復清空商品後 <span class="code">/sheets</span> 與 <span class="code">/labels</span> 殘留舊商品或假範例問題</strong>：區分空陣列快取與未初始化狀態，清空商品後同步清除 POS 購物車與 <span class="code">localStorage / IndexedDB</span> 舊快照；<span class="code">/sheets</span> 重載／啟動／重置頁簽與 <span class="code">/labels</span> 跨分頁同步皆正確維持「0 筆資料＋保留欄位表頭」，並向下相容舊快取標籤名稱。</li>
+            <li><strong>Univer v1.7.0 靜態檔改為獨立 Cache-First 離線快取</strong>：將 <span class="code">/vendor/univer/**</span> 隔離至 <span class="code">fycd-univer-vendor-1_7_0</span>，日常升版與更新不再重抓約 15 MB。</li>
+            <li><strong>強化資料清空視窗與防呆</strong>：第二次自訂紅框確認視窗補上右上角 <span class="code">×</span>、<span class="code">Esc</span> 與點背景取消（第一次視窗亦支援點背景與 <span class="code">Esc</span>）；補上日結與保留訂單即時筆數；新增可選 <strong>「將所有現有商品庫存數量歸零（保留商品主檔與欄位表頭）」</strong> 核取方塊並註明清空進貨／銷售紀錄不影響現有庫存。</li>
+            <li><strong>修正用語與浮水印選單標示</strong>：還原「目前所有商品庫存充足」與流程圖「或於『庫存』頁直接勾選商品」；<span class="code">/sheets</span> 與 <span class="code">/docs</span> 浮水印按鈕統一顯示「崇元福利社智慧核」與「開／關」狀態；並將 <span class="code">v1.30.0</span>～<span class="code">v1.31.x</span> 功能同步寫入說明書第 5～7、10 節正文與關鍵字索引。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.32.1</span><span class="changelog-date">2026-12-25</span></div>

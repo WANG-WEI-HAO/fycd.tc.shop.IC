@@ -1,29 +1,30 @@
-const APP_VERSION = '1.32.1';
+const APP_VERSION = '1.32.2';
 const CACHE_NAME = `fycd-smartcore-v${APP_VERSION}`;
+const UNIVER_CACHE_NAME = 'fycd-univer-vendor-1_7_0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/labels.html',
   '/guide.html',
   '/manifest.json',
-  '/css/app.css?v=1.32.1',
-  '/css/labels.css?v=1.32.1',
-  '/js/app.js?v=1.32.1',
-  '/js/config.js?v=1.32.1',
-  '/js/firebase.js?v=1.32.1',
-  '/js/utils.js?v=1.32.1',
-  '/js/pwa.js?v=1.32.1',
-  '/js/router.js?v=1.32.1',
-  '/js/numpad.js?v=1.32.1',
-  '/js/receipt.js?v=1.32.1',
-  '/js/labels/barcode-engine.js?v=1.32.1',
-  '/js/labels/btw-parser.js?v=1.32.1',
-  '/js/labels/docx-parser.js?v=1.32.1',
-  '/js/labels/docx-export.js?v=1.32.1',
-  '/js/office-export.js?v=1.32.1',
-  '/js/office-touch.js?v=1.32.1',
-  '/js/labels/tspl-webusb.js?v=1.32.1',
-  '/js/labels/labels-app.js?v=1.32.1',
+  '/css/app.css?v=1.32.2',
+  '/css/labels.css?v=1.32.2',
+  '/js/app.js?v=1.32.2',
+  '/js/config.js?v=1.32.2',
+  '/js/firebase.js?v=1.32.2',
+  '/js/utils.js?v=1.32.2',
+  '/js/pwa.js?v=1.32.2',
+  '/js/router.js?v=1.32.2',
+  '/js/numpad.js?v=1.32.2',
+  '/js/receipt.js?v=1.32.2',
+  '/js/labels/barcode-engine.js?v=1.32.2',
+  '/js/labels/btw-parser.js?v=1.32.2',
+  '/js/labels/docx-parser.js?v=1.32.2',
+  '/js/labels/docx-export.js?v=1.32.2',
+  '/js/office-export.js?v=1.32.2',
+  '/js/office-touch.js?v=1.32.2',
+  '/js/labels/tspl-webusb.js?v=1.32.2',
+  '/js/labels/labels-app.js?v=1.32.2',
   '/icons/icon-192.png?v=3',
   '/icons/icon-512.png?v=3'
 ];
@@ -39,7 +40,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
       Promise.all(
-        keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+        keys.filter(key => key !== CACHE_NAME && key !== UNIVER_CACHE_NAME).map(key => caches.delete(key))
       )
     )
   );
@@ -57,6 +58,22 @@ self.addEventListener('fetch', event => {
   // Always fetch version.json and emergency reset.html directly from network without caching
   if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json' || url.pathname === '/reset.html') {
     event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
+
+  // Immutable self-hosted Univer v1.7.0 bundles: cache-first in dedicated cache so routine releases never re-download ~15 MB
+  if (url.pathname.startsWith('/vendor/univer/')) {
+    event.respondWith(
+      caches.open(UNIVER_CACHE_NAME).then(cache =>
+        cache.match(req).then(cached =>
+          cached ||
+          fetch(req).then(res => {
+            if (res && res.ok) cache.put(req, res.clone());
+            return res;
+          })
+        )
+      )
+    );
     return;
   }
 

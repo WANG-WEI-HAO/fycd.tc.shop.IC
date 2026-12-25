@@ -677,8 +677,8 @@ html, body {
 .table td, .table th { vertical-align: middle; }
 .page-title { text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 .admin-tabs-wrap { overflow-x: auto; overflow-y: hidden; white-space: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-.admin-tabs-wrap .nav { border-bottom-width: 0; }
-.admin-tabs-wrap .nav { flex-wrap: nowrap; }
+.admin-tabs-wrap .nav { flex-wrap: nowrap; border-bottom-width: 0; }
+.admin-tabs-wrap .card-header-pills { margin-left: 0; margin-right: 0; }
 .modal-backdrop-custom {
   position: fixed;
   inset: 0;

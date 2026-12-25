@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.32.1';
+} from './config.js?v=1.32.2';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.32.1';
+} from './receipt.js?v=1.32.2';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.32.1';
+} from './firebase.js?v=1.32.2';
 import {
   $,
   fmtTime,
@@ -69,10 +69,11 @@ import {
 ,
   uiAlert,
   uiConfirm,
-  uiPrompt
-} from './utils.js?v=1.32.1';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.1';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.1';
+  uiPrompt,
+  safeLocalRemove
+} from './utils.js?v=1.32.2';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.2';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.2';
 
 let initialRoutePending = parseRoute();
 
@@ -1470,7 +1471,7 @@ function renderAdmin() {
       <td class="font-weight-bold">${p.name}</td>
       <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : 'stock-low'}">${p.stock}</td>
       <td class="text-right tabular-nums text-muted">${p.lowStock ?? 5}</td>
-    </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有庫存充足</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有商品庫存充足</td></tr>`;
 
   // 2. Products
   const q = $('cms-search').value.trim().toLowerCase();
@@ -3353,7 +3354,20 @@ async function deleteEntireCollection(colName) {
   return docs.length;
 }
 
+function syncDangerZeroStockCheckbox() {
+  const prodChk = document.querySelector('.dz-chk[value="products"]');
+  const zeroChk = $('dz-chk-zero-stock');
+  if (!zeroChk) return;
+  if (prodChk?.checked) {
+    zeroChk.checked = false;
+    zeroChk.disabled = true;
+  } else {
+    zeroChk.disabled = false;
+  }
+}
+
 function updateDangerConfirmBtn() {
+  syncDangerZeroStockCheckbox();
   const okText = ($('danger-confirm-input')?.value || '').trim() === '確認清空';
   const anyChecked = Boolean(document.querySelector('.dz-chk:checked'));
   if ($('execute-danger-wipe-btn')) $('execute-danger-wipe-btn').disabled = !(okText && anyChecked);
@@ -3365,32 +3379,47 @@ function askDangerSecondConfirm(names) {
     if (!modal) return resolve(false);
     const ul = $('danger-confirm2-list');
     ul.innerHTML = names.map(n => `<li>${String(n).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</li>`).join('');
+    const onKey = e => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        done(false);
+      }
+    };
+    const onBackdrop = e => {
+      if (e.target === modal) done(false);
+    };
     const done = v => {
       modal.classList.add('hidden');
-      $('danger-confirm2-ok').onclick = null;
-      $('danger-confirm2-cancel').onclick = null;
+      if ($('danger-confirm2-ok')) $('danger-confirm2-ok').onclick = null;
+      if ($('danger-confirm2-cancel')) $('danger-confirm2-cancel').onclick = null;
+      if ($('danger-confirm2-close')) $('danger-confirm2-close').onclick = null;
+      modal.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey, true);
       resolve(v);
     };
-    $('danger-confirm2-ok').onclick = () => done(true);
-    $('danger-confirm2-cancel').onclick = () => done(false);
+    if ($('danger-confirm2-ok')) $('danger-confirm2-ok').onclick = () => done(true);
+    if ($('danger-confirm2-cancel')) $('danger-confirm2-cancel').onclick = () => done(false);
+    if ($('danger-confirm2-close')) $('danger-confirm2-close').onclick = () => done(false);
+    modal.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey, true);
     modal.classList.remove('hidden');
-    $('danger-confirm2-cancel').focus();
+    $('danger-confirm2-cancel')?.focus();
   });
 }
 
 function openDangerZone(preset = []) {
-  {
-    if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可使用此功能');
-    if ($('dz-cnt-products')) $('dz-cnt-products').textContent = String(products.length);
-    if ($('dz-cnt-suppliers')) $('dz-cnt-suppliers').textContent = String(suppliers.length);
-    if ($('dz-cnt-sales')) $('dz-cnt-sales').textContent = String(sales.length);
-    if ($('dz-cnt-batches')) $('dz-cnt-batches').textContent = String(batches.length);
-    if ($('dz-cnt-adjustments')) $('dz-cnt-adjustments').textContent = String(adjustments.length);
-    document.querySelectorAll('.dz-chk').forEach(chk => { chk.checked = preset.includes(chk.value); });
-    if ($('danger-confirm-input')) $('danger-confirm-input').value = '';
-    updateDangerConfirmBtn();
-    $('danger-zone-modal')?.classList.remove('hidden');
-  }
+  if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可使用此功能');
+  if ($('dz-cnt-products')) $('dz-cnt-products').textContent = String(products.length);
+  if ($('dz-cnt-suppliers')) $('dz-cnt-suppliers').textContent = String(suppliers.length);
+  if ($('dz-cnt-sales')) $('dz-cnt-sales').textContent = String(sales.length);
+  if ($('dz-cnt-batches')) $('dz-cnt-batches').textContent = String(batches.length);
+  if ($('dz-cnt-adjustments')) $('dz-cnt-adjustments').textContent = String(adjustments.length);
+  if ($('dz-cnt-closes')) $('dz-cnt-closes').textContent = String(dailyCloses.size);
+  if ($('dz-cnt-holds')) $('dz-cnt-holds').textContent = String(heldOrders.length);
+  document.querySelectorAll('.dz-chk').forEach(chk => { chk.checked = preset.includes(chk.value); });
+  if ($('danger-confirm-input')) $('danger-confirm-input').value = '';
+  updateDangerConfirmBtn();
+  $('danger-zone-modal')?.classList.remove('hidden');
 }
 if ($('open-danger-zone-btn')) $('open-danger-zone-btn').onclick = () => openDangerZone(['products']);
 [
@@ -3399,6 +3428,19 @@ if ($('open-danger-zone-btn')) $('open-danger-zone-btn').onclick = () => openDan
 ].forEach(([id, preset]) => { if ($(id)) $(id).onclick = () => openDangerZone(preset); });
 if ($('close-danger-modal-btn')) $('close-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
 if ($('cancel-danger-modal-btn')) $('cancel-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
+if ($('danger-zone-modal')) {
+  $('danger-zone-modal').addEventListener('click', e => {
+    if (e.target === $('danger-zone-modal')) $('danger-zone-modal').classList.add('hidden');
+  });
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const m1 = $('danger-zone-modal');
+  const m2 = $('danger-confirm2-modal');
+  if (m1 && !m1.classList.contains('hidden') && (!m2 || m2.classList.contains('hidden'))) {
+    m1.classList.add('hidden');
+  }
+});
 if ($('danger-backup-btn')) $('danger-backup-btn').onclick = () => $('export-backup-btn')?.click();
 if ($('danger-confirm-input')) $('danger-confirm-input').addEventListener('input', updateDangerConfirmBtn);
 document.querySelectorAll('.dz-chk').forEach(chk => chk.addEventListener('change', updateDangerConfirmBtn));
@@ -3410,8 +3452,16 @@ if ($('execute-danger-wipe-btn')) {
     const selected = Array.from(document.querySelectorAll('.dz-chk:checked')).map(c => c.value);
     if (!selected.length) return;
     // 第二次確認（高危險操作需二次確認）
-    const labelMap = { products: '商品主檔', suppliers: '供應商', sales: '銷售與退貨紀錄', batches: '進貨紀錄', inventory_adjustments: '盤點調整紀錄', daily_closes_and_counters: '日結紀錄與單號計數器', held_orders: '保留訂單' };
-    const names = selected.map(k => labelMap[k] || k).join('、');
+    const labelMap = {
+      products: '商品主檔',
+      suppliers: '供應商',
+      sales: '銷售與退貨紀錄',
+      batches: '進貨紀錄',
+      inventory_adjustments: '盤點調整紀錄',
+      daily_closes_and_counters: '日結紀錄與單號計數器',
+      held_orders: '保留訂單',
+      zero_products_stock: '所有現有商品庫存數量歸零（保留商品主檔）'
+    };
     if (!(await askDangerSecondConfirm(selected.map(k => labelMap[k] || k)))) return;
     const btn = $('execute-danger-wipe-btn');
     btn.disabled = true;
@@ -3419,6 +3469,7 @@ if ($('execute-danger-wipe-btn')) {
     try {
       const targetCols = [];
       for (const k of selected) {
+        if (k === 'zero_products_stock') continue;
         if (k === 'daily_closes_and_counters') {
           targetCols.push('daily_closes', 'counters');
         } else {
@@ -3429,9 +3480,71 @@ if ($('execute-danger-wipe-btn')) {
       for (const col of targetCols) {
         totalDeleted += await deleteEntireCollection(col);
       }
+
+      const clearedProducts = selected.includes('products');
+      let zeroedStockCount = 0;
+      if (selected.includes('zero_products_stock') && !clearedProducts) {
+        const snap = await getDocs(collection(db, 'products'));
+        const docs = snap.docs;
+        const nowIso = new Date().toISOString();
+        for (let i = 0; i < docs.length; i += 350) {
+          const b = writeBatch(db);
+          docs.slice(i, i + 350).forEach(d => {
+            const p = d.data() || {};
+            b.set(d.ref, {
+              barcode: String(p.barcode || '').slice(0, 100),
+              name: String(p.name || '未命名').slice(0, 200),
+              category: String(p.category || '未分類').slice(0, 100),
+              supplier: String(p.supplier || '').slice(0, 150),
+              cost: Math.max(0, Number(p.cost) || 0),
+              price: Math.max(0, Number(p.price) || 0),
+              stock: 0,
+              lowStock: Math.max(0, Number(p.lowStock ?? 5) || 0),
+              active: p.active !== false,
+              updatedAt: nowIso,
+              updatedBy: currentUser.uid
+            });
+          });
+          await b.commit();
+        }
+        zeroedStockCount = docs.length;
+      }
+
       selectedProductIds.clear();
+      if (clearedProducts) {
+        cart = [];
+        renderPOS();
+        $('cms-batch-bar')?.classList.add('hidden');
+        if ($('cms-check-all')) $('cms-check-all').checked = false;
+        try {
+          localStorage.setItem(PRODUCTS_CACHE_KEY, '[]');
+          localStorage.removeItem(PRODUCT_LABEL_EXT_KEY);
+          localStorage.removeItem('fycd_sheets_row_pids_v1');
+          localStorage.removeItem('fycd_label_handoff_v1');
+        } catch {}
+        await safeLocalRemove('fycd_univer_workbook_v1');
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+            bc.postMessage({ source: 'erp', ts: Date.now() });
+            bc.close();
+          }
+        } catch {}
+      } else if (zeroedStockCount > 0) {
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
+            bc.postMessage({ source: 'erp', ts: Date.now() });
+            bc.close();
+          }
+        } catch {}
+      }
+
       $('danger-zone-modal')?.classList.add('hidden');
-      showToast('success', `已完成清空，共移除 ${totalDeleted} 筆資料`);
+      const parts = [];
+      if (totalDeleted > 0 || !zeroedStockCount) parts.push(`移除 ${totalDeleted} 筆資料`);
+      if (zeroedStockCount > 0) parts.push(`已將 ${zeroedStockCount} 項商品庫存歸零`);
+      showToast('success', `已完成清空，${parts.join('，')}`);
     } catch (err) {
       showToast('error', '清空失敗：' + (err?.message || err));
     } finally {
@@ -4264,7 +4377,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.32.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.32.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4378,7 +4491,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.32.1: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.32.2: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4440,7 +4553,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.32.1: 低庫存叫貨清單 ----------------
+// ---------------- v1.32.2: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4452,7 +4565,7 @@ function renderRestockModal() {
   const tb = $('restock-tbody');
   if (!tb) return;
   if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">目前所有庫存充足 🎉</td></tr>';
+    tb.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">目前所有商品庫存充足 🎉</td></tr>';
     $('restock-summary').textContent = '共 0 項低庫存';
     return;
   }
@@ -4513,7 +4626,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.32.1: 批次實盤模式 ----------------
+// ---------------- v1.32.2: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4620,7 +4733,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.32.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.32.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

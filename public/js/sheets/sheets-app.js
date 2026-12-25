@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.32.1';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.1';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.32.1';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.32.1';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.1';
-import { attachUniverTouchController } from '../office-touch.js?v=1.32.1';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.32.1';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.32.2';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.32.2';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.32.2';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
+import { attachUniverTouchController } from '../office-touch.js?v=1.32.2';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.32.2';
 
 initPWA();
 
@@ -273,8 +273,9 @@ function convertErpProductsToRows(products) {
 }
 
 function computeProductsDigest(products) {
+  if (!products || !products.length) return '__EMPTY_ERP__';
   const metaMap = loadProductLabelMetaMap();
-  return (products || [])
+  return products
     .map(p => {
       const ext = getProductExtMeta(p, metaMap);
       return `${p.id || ''}:${p.barcode || ''}:${p.name || ''}:${p.category || ''}:${p.supplier || ''}:${p.cost ?? 0}:${p.price ?? 0}:${p.stock ?? 0}:${p.lowStock ?? 5}:${p.active !== false ? 1 : 0}:${ext.weight || ''}:${ext.unit || ''}:${ext.veget || ''}:${ext.validDate || ''}:${ext.note || ''}:${ext.company || ''}:${ext.print || 1}`;
@@ -338,6 +339,11 @@ let watermarkEnabled = false;
 function syncCrosshairMenuLabel() {
   const btn = $('sh-tool-crosshair');
   if (btn) btn.textContent = `🎯 十字對帳光標：${crosshairEnabled ? '開' : '關'}`;
+}
+
+function syncWatermarkMenuLabel() {
+  const btn = $('sh-tool-watermark');
+  if (btn) btn.textContent = `💧 背景浮水印（崇元福利社智慧核）：${watermarkEnabled ? '開' : '關'}`;
 }
 
 function applySmartErpSheetEnhancements(options = {}) {
@@ -501,6 +507,8 @@ function initUniver(initialData, opts = {}) {
       }
     } catch {}
     syncCrosshairMenuLabel();
+    watermarkEnabled = false;
+    syncWatermarkMenuLabel();
 
     setTimeout(() => {
       try {
@@ -717,8 +725,6 @@ function updateSheetRangeInPlace(fWb, sheetId, headers, rowArrays) {
 
 function applyErpProductsToWorkbook(products, { forceReload = false, silent = true } = {}) {
   if (!products) return;
-  // 商品被清空：僅在先前已有資料時，將三頁簽重置為「只留欄位表頭」
-  if (!products.length && !lastAppliedErpDigest) return;
   if (currentSmartFile && !forceReload) return;
   const digest = computeProductsDigest(products);
   if (!forceReload && digest === lastAppliedErpDigest) return;
@@ -757,9 +763,16 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
     }
     const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
     if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
-    setSyncBadge(`🟢 與進銷存雙向同步中（共 ${products.length} 項商品）`, 'ok');
-    if (!silent) {
-      toast(`已從進銷存同步 ${products.length} 項商品至「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽！`);
+    if (products.length === 0) {
+      setSyncBadge('🟢 與進銷存雙向同步中（目前 0 項商品，已保留欄位表頭）', 'ok');
+      if (!silent) {
+        toast('目前進銷存商品庫為空，已將三頁簽重置為空白欄位表頭！');
+      }
+    } else {
+      setSyncBadge(`🟢 與進銷存雙向同步中（共 ${products.length} 項商品）`, 'ok');
+      if (!silent) {
+        toast(`已從進銷存同步 ${products.length} 項商品至「條碼標籤 / 貨價標籤 / 商品主檔」三頁簽！`);
+      }
     }
   } finally {
     setTimeout(() => { isApplyingRemoteSync = false; }, 120);
@@ -1031,9 +1044,9 @@ $('sh-load-products').onclick = async () => {
   try {
     const snap = await getDocs(collection(db, 'products'));
     const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!products.length) return toast('商品主檔目前沒有資料');
     erpProductsList = products;
     erpProductsById = new Map(products.map(p => [p.id, p]));
+    try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products)); } catch {}
     currentSmartFile = null;
     applyErpProductsToWorkbook(products, { forceReload: true, silent: false });
   } catch (err) {
@@ -1180,9 +1193,16 @@ onAuthStateChanged(auth, async user => {
 
 window.addEventListener('storage', e => {
   if ((e.key === PRODUCT_LABEL_EXT_KEY || e.key === PRODUCTS_CACHE_KEY) && !isApplyingRemoteSync && !currentSmartFile) {
-    if (erpProductsList.length > 0) {
-      applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
+    if (e.key === PRODUCTS_CACHE_KEY) {
+      try {
+        const parsed = e.newValue ? JSON.parse(e.newValue) : [];
+        if (Array.isArray(parsed)) {
+          erpProductsList = parsed;
+          erpProductsById = new Map(parsed.map(p => [p.id, p]));
+        }
+      } catch {}
     }
+    applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
   }
 });
 try {
@@ -1190,27 +1210,42 @@ try {
     const bc = new BroadcastChannel(PRODUCTS_SYNC_CHANNEL);
     bc.onmessage = msg => {
       if (msg?.data?.source === 'sheets') return;
-      if (!isApplyingRemoteSync && !currentSmartFile && erpProductsList.length > 0) {
+      if (!isApplyingRemoteSync && !currentSmartFile) {
+        try {
+          const raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+          if (raw !== null) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              erpProductsList = parsed;
+              erpProductsById = new Map(parsed.map(p => [p.id, p]));
+            }
+          }
+        } catch {}
         applyErpProductsToWorkbook(erpProductsList, { forceReload: false, silent: true });
       }
     };
   }
 } catch {}
 
-// 初始化 Univer（優先載入進銷存商品暖快取，無快取時載入上次暫存或範例）
+// 初始化 Univer（優先載入進銷存商品暖快取，含 0 筆空狀態；從未有快取時才讀暫存或範例）
 (async () => {
   try {
     const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
-    if (rawWarm) {
+    if (rawWarm !== null) {
       const warmProds = JSON.parse(rawWarm);
-      if (Array.isArray(warmProds) && warmProds.length) {
+      if (Array.isArray(warmProds)) {
         erpProductsList = warmProds;
         erpProductsById = new Map(warmProds.map(p => [p.id, p]));
         const { rows, nextPids } = convertErpProductsToRows(warmProds);
         saveRowPids(nextPids);
         lastAppliedErpDigest = computeProductsDigest(warmProds);
         initUniver(buildInitialWorkbookData(rows));
-        setSyncBadge(`🟢 已載入進銷存商品主檔（共 ${warmProds.length} 項商品）`, 'ok');
+        setSyncBadge(
+          warmProds.length
+            ? `🟢 已載入進銷存商品主檔（共 ${warmProds.length} 項商品）`
+            : '🟢 進銷存商品庫目前為空（已保留欄位表頭，可直接輸入新增）',
+          'ok'
+        );
         return;
       }
     }
@@ -1390,8 +1425,10 @@ if ($('sh-tool-watermark')) {
         toast('已關閉背景浮水印');
       }
     } catch (err) {
+      watermarkEnabled = !watermarkEnabled;
       toast('浮水印切換失敗：' + (err?.message || err));
     }
+    syncWatermarkMenuLabel();
   };
 }
 
@@ -1402,7 +1439,14 @@ if ($('sh-reset-tabs')) {
   $('sh-reset-tabs').onclick = async () => {
     if (!await uiConfirm('確定要重置為預設三頁簽（🏷 條碼標籤、💲 貨價標籤、📦 商品主檔）嗎？')) return;
     currentSmartFile = null;
-    initUniver(buildInitialWorkbookData());
+    if (currentUser || localStorage.getItem(PRODUCTS_CACHE_KEY) !== null) {
+      const { rows, nextPids } = convertErpProductsToRows(erpProductsList);
+      saveRowPids(nextPids);
+      lastAppliedErpDigest = computeProductsDigest(erpProductsList);
+      initUniver(buildInitialWorkbookData(rows));
+    } else {
+      initUniver(buildInitialWorkbookData());
+    }
   };
 }
 

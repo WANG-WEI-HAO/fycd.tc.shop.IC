@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.32.1-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.32.2-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.32.1`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.32.2`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -21,7 +21,7 @@
 
 ### 2. 進銷存管理與財務內控（`/admin/*`）
 - **營運總覽與日結關帳（`/admin/overview`）**：即時毛利、近 14 日營收趨勢 SVG 圖表、付款佔比、月份報表與熱銷 Top 10、開班備用金／實點現金長短款核對與關帳存檔。
-- **庫存（`/admin/products`）**：支援 **勾選現有商品一鍵套印「貨架小卡（130.7×27.8mm）」、「貨架大卡（130.7×40.75mm）」與「條碼貼紙」**、**自由批次匯入（`.csv / .xlsx / .xls / .json` 含範例檔下載、中英文欄位辨識、即時預覽與重複條碼處理）**、移動加權平均成本、安全庫存警示、低庫存叫貨清單（一鍵複製傳 LINE／匯出 CSV）、掃碼補綁條碼，以及 **最高權限（`admin`）專用之多選批次刪除與整批清空資料（庫存／進貨／銷售頁籤皆有「🗑 清除資料」快捷按鈕，清空後保留欄位表頭；商品／供應商／銷售／進貨／盤點／日結計數器／保留訂單，雙重鎖定 `firestore.rules` 與「確認清空」防呆）**。
+- **庫存（`/admin/products`）**：支援 **勾選現有商品一鍵套印「貨架小卡（130.7×27.8mm）」、「貨架大卡（130.7×40.75mm）」與「條碼貼紙」**、**自由批次匯入（`.csv / .xlsx / .xls / .json` 含範例檔下載、中英文欄位辨識、即時預覽與重複條碼處理）**、移動加權平均成本、安全庫存警示、低庫存叫貨清單（一鍵複製傳 LINE／匯出 CSV）、掃碼補綁條碼，以及 **最高權限（`admin`）專用之多選批次刪除與整批清空資料（庫存／進貨／銷售頁籤皆有「🗑 清除…」快捷按鈕，須輸入「確認清空」並通過自訂紅框視窗二次確認；清空後保留欄位表頭並支援可選「商品庫存數量歸零」，涵蓋商品／供應商／銷售／進貨／盤點／日結計數器／保留訂單，雙重鎖定 `firestore.rules`）**。
 - **整批進貨與應付管理（`/admin/purchases`）**：多品項整批原子入庫、進貨頁直接 **`+ 新增商品`（含掃到新條碼自動開窗建檔並帶入入庫）**、供應商應付未結彙總與核銷、進貨單紅字作廢沖銷、入庫完成一鍵套印條碼標籤並回寫列印狀態。
 - **銷售明細與退貨沖銷（`/admin/sales`）**：展開單據明細支援 **「🖨 列印明細（補印）」**（與 POS 結帳共用 `js/receipt.js` 模組並自動標註 **`【補印】`** 與補印時間）、整單或單品部分退貨（自動產生 `R-` 紅字沖銷單並回補庫存）、記帳應收彙總與核銷、CSV／完整 JSON 備份匯出。
 - **盤點調整（`/admin/inventory`）**：單品盤點與多品項批次實盤模式，自動記錄盤盈虧流水帳與盤損成本合計。

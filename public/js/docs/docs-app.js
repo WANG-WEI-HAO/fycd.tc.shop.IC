@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.32.1';
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.1';
-import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.32.1';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.32.1';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.32.1';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.1';
-import { attachUniverTouchController } from '../office-touch.js?v=1.32.1';
-import { initPWA } from '../pwa.js?v=1.32.1';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.32.2';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
+import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.32.2';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.32.2';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.32.2';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
+import { attachUniverTouchController } from '../office-touch.js?v=1.32.2';
+import { initPWA } from '../pwa.js?v=1.32.2';
 
 initPWA();
 
@@ -133,6 +133,8 @@ function initUniverDoc(initialData) {
     } else if (res.univer?.createUnit) {
       res.univer.createUnit(window.UniverCore?.UniverInstanceType?.UNIVER_DOC || 1, docData);
     }
+    docWatermarkEnabled = false;
+    syncDocWatermarkMenuLabel();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
@@ -580,6 +582,11 @@ if ($('doc-tool-comment')) {
   };
 }
 
+function syncDocWatermarkMenuLabel() {
+  const btn = $('doc-tool-watermark');
+  if (btn) btn.textContent = `💧 文件浮水印（崇元福利社智慧核）：${docWatermarkEnabled ? '開' : '關'}`;
+}
+
 if ($('doc-tool-watermark')) {
   $('doc-tool-watermark').onclick = () => {
     if (!univerAPI) return toast('文件編輯器尚未就緒');
@@ -602,8 +609,10 @@ if ($('doc-tool-watermark')) {
         toast('已關閉文件浮水印');
       }
     } catch (err) {
+      docWatermarkEnabled = !docWatermarkEnabled;
       toast('浮水印切換失敗：' + (err?.message || err));
     }
+    syncDocWatermarkMenuLabel();
   };
 }
 

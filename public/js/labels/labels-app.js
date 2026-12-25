@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.32.1';
+} from '../config.js?v=1.32.2';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.32.1';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.32.1';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.32.1';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.32.1';
-import { parseBtwFile } from './btw-parser.js?v=1.32.1';
-import { parseDocxFile } from './docx-parser.js?v=1.32.1';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.32.1';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.1';
+} from '../firebase.js?v=1.32.2';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.32.2';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.32.2';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.32.2';
+import { parseBtwFile } from './btw-parser.js?v=1.32.2';
+import { parseDocxFile } from './docx-parser.js?v=1.32.2';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.32.2';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.32.1';
+} from './tspl-webusb.js?v=1.32.2';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -6552,12 +6552,23 @@ function extractProductShelfFields(p, metaMapOpt) {
   return result;
 }
 
+function isSystemProductsSourceLabel(lbl) {
+  return typeof lbl === 'string' && (lbl.startsWith('智慧核商品總表') || lbl.startsWith('智慧核產品總表'));
+}
+
 function loadSystemProductsAsRecords(opts = {}) {
   const silent = Boolean(opts && opts.silent === true);
   const skipRender = Boolean(opts && opts.skipRender === true);
   const preserveSelection = Boolean(opts && opts.preserveSelection === true);
+  const allowEmpty = Boolean(opts && opts.allowEmpty === true);
   if (!sysProducts.length) {
-    if (!silent) toast('err', '目前雲端商品庫尚無資料（請確認已登入）');
+    if (allowEmpty || isSystemProductsSourceLabel(dbSourceLabel)) {
+      startCell = 1;
+      recordCopiesOverride.clear();
+      setActiveRecords('智慧核商品總表 (0 筆)', [], { skipRender });
+      if (allowEmpty) return true;
+    }
+    if (!silent) toast('err', '目前雲端商品庫尚無資料，請先至「進銷存管理 → 庫存」新增或匯入商品');
     return false;
   }
   const prevRecIdx = curRecIdx;
@@ -7857,7 +7868,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.32.1 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.32.2 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8404,7 +8415,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.32.1 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.32.2 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -9558,16 +9569,16 @@ function handleExternalProductsSync() {
   SYS_PRODUCT_SHELF_TABLE.clear();
   try {
     const rawWarm = localStorage.getItem(PRODUCTS_CACHE_KEY);
-    if (rawWarm) {
+    if (rawWarm !== null) {
       const parsed = JSON.parse(rawWarm);
-      if (Array.isArray(parsed) && parsed.length) {
+      if (Array.isArray(parsed)) {
         sysProducts = parsed;
         sysProductsVersion += 1;
       }
     }
   } catch {}
-  if (sysProducts.length > 0 && dbSourceLabel.startsWith('智慧核商品總表')) {
-    loadSystemProductsAsRecords({ silent: true, preserveSelection: true });
+  if (isSystemProductsSourceLabel(dbSourceLabel)) {
+    loadSystemProductsAsRecords({ silent: true, preserveSelection: sysProducts.length > 0, allowEmpty: true });
   }
   if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
 }
@@ -9657,8 +9668,10 @@ onAuthStateChanged(auth, async user => {
     tryConsumeUrlProductHandoff();
     const isMultiSlotA4 = ((Number(template?.page?.pageWidth) || 0) >= 130 || (Number(template?.page?.pageHeight) || 0) >= 130)
       && ((Math.max(1, Number(template?.page?.rows) || 1) * Math.max(1, Number(template?.page?.cols) || 1)) > 1);
-    if (sysProducts.length > 0 && !pendingUrlProductId && (dbSourceLabel.startsWith('智慧核商品總表') || dbSourceLabel.startsWith('預設多品遞補預覽') || (isMultiSlotA4 && dbSourceLabel.startsWith('預設範例')))) {
-      loadSystemProductsAsRecords({ silent: true, preserveSelection: dbSourceLabel.startsWith('智慧核商品總表') });
+    if (sysProducts.length > 0 && !pendingUrlProductId && (isSystemProductsSourceLabel(dbSourceLabel) || dbSourceLabel.startsWith('預設多品遞補預覽') || (isMultiSlotA4 && dbSourceLabel.startsWith('預設範例')))) {
+      loadSystemProductsAsRecords({ silent: true, preserveSelection: isSystemProductsSourceLabel(dbSourceLabel) });
+    } else if (sysProducts.length === 0 && !pendingUrlProductId && (isSystemProductsSourceLabel(dbSourceLabel) || dbSourceLabel.startsWith('預設多品遞補預覽'))) {
+      loadSystemProductsAsRecords({ silent: true, allowEmpty: true });
     }
     if (typeof refreshQuickShelfModalIfOpen === 'function') refreshQuickShelfModalIfOpen();
   }, () => {});

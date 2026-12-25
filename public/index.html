@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.32.1" />
+  <link rel="stylesheet" href="/css/app.css?v=1.32.2" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.32.1</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.32.2</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -317,7 +317,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.32.1</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.32.2</span>
           </h2>
         </div>
 
@@ -1304,7 +1304,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.32.1"></script>
+  <script type="module" src="/js/app.js?v=1.32.2"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1435,8 +1435,11 @@
           <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="sales" /> 所有銷售與退貨紀錄（<span id="dz-cnt-sales" class="tabular-nums">0</span> 筆）</label>
           <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="batches" /> 所有進貨紀錄（<span id="dz-cnt-batches" class="tabular-nums">0</span> 筆）</label>
           <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="inventory_adjustments" /> 所有盤點調整紀錄（<span id="dz-cnt-adjustments" class="tabular-nums">0</span> 筆）</label>
-          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="daily_closes_and_counters" /> 日結關帳紀錄與流水單號計數器</label>
-          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="held_orders" /> 所有保留訂單</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="daily_closes_and_counters" /> 日結關帳紀錄（<span id="dz-cnt-closes" class="tabular-nums">0</span> 筆）與流水單號計數器</label>
+          <label class="mb-0 d-flex align-items-center" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" value="held_orders" /> 所有保留訂單（<span id="dz-cnt-holds" class="tabular-nums">0</span> 筆）</label>
+          <hr class="my-1" />
+          <label class="mb-0 d-flex align-items-center text-danger" style="gap:6px;cursor:pointer;"><input type="checkbox" class="dz-chk" id="dz-chk-zero-stock" value="zero_products_stock" /> 將所有現有商品庫存數量歸零（保留商品主檔與欄位表頭）</label>
+          <div class="text-muted" style="font-size:11.5px;line-height:1.45;">註：僅清空進貨或銷售紀錄時，不會改動現有商品庫存數；如需重算庫存可一併勾選上方「庫存數量歸零」。</div>
         </div>
         <div class="form-group mb-0">
           <label class="font-weight-bold text-danger mb-1">安全確認：請輸入「<code>確認清空</code>」以解鎖執行鈕</label>
@@ -1453,7 +1456,10 @@
   <!-- 資料清空：第二次確認（自訂視窗） -->
   <div id="danger-confirm2-modal" class="modal-backdrop-custom hidden" role="alertdialog" aria-modal="true" aria-label="第二次確認清空" style="z-index:2100;">
     <div class="light-card card w-100" style="max-width:420px;border:3px solid #b91c1c;">
-      <div class="card-header bg-danger text-white py-2"><strong>⚠ 第二次確認：永久清空資料</strong></div>
+      <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center py-2">
+        <strong>⚠ 第二次確認：永久清空資料</strong>
+        <button id="danger-confirm2-close" type="button" class="close text-white" aria-label="關閉">&times;</button>
+      </div>
       <div class="card-body small">
         <p class="mb-2">即將<strong class="text-danger">永久清空</strong>以下資料：</p>
         <ul id="danger-confirm2-list" class="mb-2 pl-4 font-weight-bold"></ul>
@@ -1467,6 +1473,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-  <script src="/js/numpad.js?v=1.32.1" defer></script>
+  <script src="/js/numpad.js?v=1.32.2" defer></script>
 </body>
 </html>

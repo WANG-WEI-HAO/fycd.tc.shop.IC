@@ -1,5 +1,5 @@
 // 共用工具函式：DOM、格式化、會計計算、CSV、圖片壓縮、音效與通知
-import { db, doc } from './firebase.js?v=1.32.1';
+import { db, doc } from './firebase.js?v=1.32.2';
 
 export const $ = id => document.getElementById(id);
 
@@ -301,6 +301,11 @@ function openKvIdb() {
 export async function safeLocalSave(key, text) {
   try {
     localStorage.setItem(key, text);
+    // 同步清理舊的 IndexedDB 備援項目，避免清空後讀回過期資料
+    openKvIdb().then(idb => {
+      const tx = idb.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+    }).catch(() => {});
     return 'localStorage';
   } catch {
     const idb = await openKvIdb();
@@ -330,4 +335,19 @@ export async function safeLocalLoad(key) {
   } catch {
     return null;
   }
+}
+
+export async function safeLocalRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+  try {
+    const idb = await openKvIdb();
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {}
 }
