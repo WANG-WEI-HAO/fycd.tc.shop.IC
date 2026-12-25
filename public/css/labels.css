@@ -1359,6 +1359,7 @@ input, select, textarea { font-family: inherit; user-select: text; }
 .bt-stage-handle.e  { right: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
 .bt-stage-handle.s  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
 .bt-stage-handle.se { right: -5px; bottom: -5px; cursor: nwse-resize; background: #0369a1; width: 9px; height: 9px; }
+.bt-label-stage.page-size-locked .bt-stage-handle { display: none !important; pointer-events: none !important; }
 
 .bt-tbl-col-grip {
   position: absolute;

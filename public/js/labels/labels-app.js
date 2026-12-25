@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.15';
+} from '../config.js?v=1.24.16';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.15';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.15';
-import { initPWA } from '../pwa.js?v=1.24.15';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.15';
-import { parseBtwFile } from './btw-parser.js?v=1.24.15';
-import { parseDocxFile } from './docx-parser.js?v=1.24.15';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.15';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.15';
+} from '../firebase.js?v=1.24.16';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.16';
+import { initPWA } from '../pwa.js?v=1.24.16';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.16';
+import { parseBtwFile } from './btw-parser.js?v=1.24.16';
+import { parseDocxFile } from './docx-parser.js?v=1.24.16';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.16';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.16';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.15';
+} from './tspl-webusb.js?v=1.24.16';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -5176,7 +5176,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.15 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.16 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5343,9 +5343,36 @@ function attachTableDragGrips(el, obj, ppm) {
   }
 }
 
-// ① 標籤／價卡畫布外框把手 (e / s / se)
+// ① 標籤／價卡畫布外框把手 (e / s / se) — 預設鎖定紙張尺寸，避免 A4 / 115 / 114 被誤拖變形
+const PAGE_LOCK_KEY = 'fycd_labels_lock_page_v1';
+let stageResizeLocked = localStorage.getItem(PAGE_LOCK_KEY) !== '0';
+
+function syncStageLockUI() {
+  const stage = $('bt-label-stage');
+  if (stage) stage.classList.toggle('page-size-locked', stageResizeLocked);
+  const btn = $('tb-lock-page-toggle');
+  if (btn) {
+    btn.textContent = stageResizeLocked ? '🔒 鎖定紙張' : '🔓 可拖紙張';
+    btn.style.background = stageResizeLocked ? '#ecfdf5' : '#fef3c7';
+    btn.style.borderColor = stageResizeLocked ? '#059669' : '#d97706';
+    btn.style.color = stageResizeLocked ? '#047857' : '#92400e';
+  }
+}
+
+if ($('tb-lock-page-toggle')) {
+  $('tb-lock-page-toggle').onclick = () => {
+    stageResizeLocked = !stageResizeLocked;
+    try { localStorage.setItem(PAGE_LOCK_KEY, stageResizeLocked ? '1' : '0'); } catch {}
+    syncStageLockUI();
+    toast('ok', stageResizeLocked
+      ? '已鎖定紙張尺寸（A4／標籤外框不可再誤拖變形）'
+      : '已解鎖紙張外框（可拖曳右側／底部把手自由調整尺寸）');
+  };
+}
+
 function mountStageResizeHandles() {
   const stage = $('bt-label-stage');
+  syncStageLockUI();
   if (!stage || stage.dataset.resizeBound) return;
   stage.dataset.resizeBound = '1';
 
@@ -5354,6 +5381,10 @@ function mountStageResizeHandles() {
     h.className = `bt-stage-handle ${dir}`;
     h.title = '拖曳自由調整單張標籤尺寸（Shift 鎖比例、Alt 精確 0.1mm）';
     h.addEventListener('pointerdown', e => {
+      if (stageResizeLocked) {
+        toast('info', '頁面尺寸已鎖定，若需手動拖曳紙張請點上方「🔒 鎖定紙張」解鎖');
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       pushUndo();
@@ -5692,7 +5723,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.15 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.16 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
