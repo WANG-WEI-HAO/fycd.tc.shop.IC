@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.32.2</span>
+        <span class="ver-pill">v1.33.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -639,7 +639,8 @@
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
           <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
           <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
-          <li><strong>整單沖銷與單品部分退貨</strong>：保留原單不動（符合會計稽核），可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span> 並自動把庫存加回。</li>
+          <li>一般結帳最多 30 項，機動志工最多 5 項。若交易超出限制，請分單結帳。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
+          <li><strong>整單沖銷與單品部分退貨</strong>：保留原單並記錄累計退款及已退數量，可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span>，仍在商品清單內的品項才會回補庫存。舊單若已退款卻沒有退貨數量，請先人工核對。</li>
           <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除銷售資料」</strong>（預設勾選銷售與退貨紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
       </article>
@@ -763,7 +764,8 @@
             <ul>
               <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 庫存」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
               <li><strong>自託管 Univer v1.7.0「🧰 進階工具 ▾」開源擴充選單（Apache-2.0、零 CDN、專屬離線快取）</strong>：<span class="code">/sheets</span> 整合尋找與取代、十字對帳光標、表頭自動篩選、排序、素別／單位／啟用狀態下拉驗證、低庫存（≤ 5）自動紅底粗體警示、結構化表格、浮動圖片、超連結、備註留言與背景浮水印（開／關）；<span class="code">/docs</span> 整合圖文混排圖片、超連結、尋找與取代、自動目錄大綱（TOC）、段落批註留言與文件浮水印（開／關）。</li>
-              <li><strong>多人即時共同編輯、線上人員列與彩色即時鼠標（<span class="code">/sheets</span>・<span class="code">/docs</span>）</strong>：兩台以上電腦或多分頁同時開啟同一份試算表或文件時，工具列即時顯示 <strong>「👥 N 人在線」</strong> 與人員代表色頭像；畫面上可同步看到對方的<strong>彩色移動鼠標、目前所在頁簽／儲存格（<span class="code">A1</span> 外框與即時輸入預覽）</strong>，點擊人員膠囊可一鍵跳轉至對方位置，兩人同時編輯同一格時會自動跳出防撞提醒。<span class="code">/docs</span> 另提供 <strong>「☁ 雲端共用文件庫」</strong> 可新增／重命名／切換多份共用公告與會議紀錄；<span class="code">/sheets</span> 儲存至智慧核的活頁簿亦同步上傳雲端（含 <span class="code">?sheet=...</span> 網址直連），零額外商業授權費用。</li>
+              <li><strong>協作範圍</strong>：訪客可在同一瀏覽器的分頁間同步。已核准帳號使用雲端同步，請確認儲存狀態再切換文件。多人同時修改會以最後儲存的整份內容為準，請避免同時改寫。</li>
+              <li><strong>多人即時共同編輯、線上人員列與彩色即時鼠標（<span class="code">/sheets</span>・<span class="code">/docs</span>）</strong>：兩台以上電腦或多分頁同時開啟同一份試算表或文件時，工具列即時顯示 <strong>「👥 N 人在線」</strong> 與人員代表色頭像；畫面上可同步看到對方的<strong>彩色移動鼠標、目前所在頁簽／儲存格（<span class="code">A1</span> 外框與即時輸入預覽）</strong>，點擊人員膠囊可一鍵跳轉至對方位置，兩人同時編輯同一格時會自動跳出防撞提醒。<span class="code">/docs</span> 另提供 <strong>「☁ 雲端共用文件庫」</strong> 可新增／重命名／切換多份共用公告與會議紀錄；<span class="code">/sheets</span> 儲存至智慧核的活頁簿亦同步上傳雲端（含 <span class="code">?sheet=...</span> 網址直連），請確認雲端同步成功。</li>
               <li><strong>左側「🧰 元件與欄位」折疊卡片工作區</strong>：<span class="code">/labels</span> 左側工作區全面重整為清爽卡片架構（頂部綠色 <strong>「🏷 選取商品印貨架卡」</strong> 快捷卡、<strong>「🧰 新增版面元件」</strong> 雙欄工具格、附即時搜尋框的 <strong>「🔗 資料來源欄位」</strong> 與 <strong>「🗂 圖層與物件」</strong> 折疊卡片）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
               <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含精確鎖定列高與長品名自動縮字）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
@@ -792,7 +794,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.32.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.33.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -818,6 +820,7 @@
             <li><strong>共用即時協作引擎（<span class="code">collab-engine.js</span>）</strong>：結合 Firestore（<span class="code">collab_docs</span> ＋ <span class="code">presence</span> 子集合）與本機 <span class="code">BroadcastChannel</span> 雙軌通道，兩台電腦或多分頁同時開啟即可看到 <strong>「👥 N 人在線」</strong>、人員代表色膠囊與平滑移動的彩色遠端鼠標（含 <span class="code">220ms</span> 節流省額度）。</li>
             <li><strong><span class="code">/sheets</span> 選取格高亮與防撞提醒</strong>：顯示協作者目前所在頁簽、儲存格（<span class="code">A1</span>）彩色外框與即時輸入預覽；點擊人員膠囊可一鍵跳轉至對方所在格，兩人同時編輯同一格時跳出防撞提醒；儲存至智慧核的活頁簿亦同步上傳雲端並支援 <span class="code">?sheet=...</span> 網址共同編輯。</li>
             <li><strong><span class="code">/docs</span> 雲端共用文件庫</strong>：新增 <strong>「☁ 雲端共用文件庫」</strong> 視窗，可建立、重新命名、切換與刪除多份共用公告／通知單／會議紀錄（支援 <span class="code">?doc=...</span> 網址直達），並即時同步最新編輯內容與協作者鼠標。</li>
+            <li><strong>退貨與沖銷</strong>：依原單折扣比例計算退款，確認最新可退數量。舊單缺少庫存異動資料時，以原單明細核對整單沖銷。</li>
             <li><strong>安全規則完整合併</strong>：<span class="code">firestore.rules</span> 保留全組織既有 <span class="code">崇元福利社智慧核</span> 及 <span class="code">fycd_tc_sites</span> / <span class="code">fycd_tc_site_history</span> 規則，並新增嚴格驗證之 <span class="code">collab_docs</span> 與 <span class="code">presence</span> 權限規則。</li>
           </ul>
         </div>

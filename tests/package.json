@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase": "12.19.0",
+    "firebase-tools": "15.14.0"
+  }
+}

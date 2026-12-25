@@ -107,7 +107,7 @@ rules_version = '2';
 //   - creditPaidAt: timestamp (required == request.time on settle; forbidden on create) - server settlement timestamp
 //   - creditPaidBy: string (optional, 1..128 chars; forbidden on create, required == request.auth.uid on settle) - settler UID
 //   - stockDeltas: map<string, number> (required on create, size <= items.size() and <= 200; exact match for volunteer 'staff')
-//   - productIds: list<string> (required on non-void non-volunteer create, size == items.size() <= 30; productIds[i] == items[i].productId; stockDeltas keys == productIds, delta == item qty)
+//   - productIds: list<string> (required on normal sales and legacy full reversals, size == items.size() <= 30; productIds[i] == items[i].productId; stockDeltas keys == productIds, delta == item qty)
 //   - returnedQty: map<string, int> (optional; set only atomically by void/return on the original sale; cumulative returned qty per product <= original stockDeltas)
 //   - lastVoidId: string (optional, 1..128 chars; set only with a matching newly created void sale whose total == -(refundedTotal delta))
 //   - items: list (required, 1..200 entries; <= 5 for volunteer 'staff' with live catalog price/cost/active/subtotal/profit check)
@@ -557,6 +557,8 @@ service cloud.firestore {
     function isVolCatalogItem(x, p, deltas) {
       return p.get('active', true) == true &&
         x.qty is int && x.qty > 0 && x.qty <= 200 &&
+        x.keys().hasOnly(['name', 'productId', 'qty', 'price', 'origPrice', 'cost', 'discount']) &&
+        x.name == p.name &&
         x.origPrice == p.price &&
         x.cost == p.cost &&
         x.price == x.origPrice &&
@@ -586,10 +588,14 @@ service cloud.firestore {
           math.abs((tot - it[0].qty * it[0].cost) - prof) < 0.05);
     }
 
+    // Equal cardinalities and containment together rule out duplicates and phantom keys.
+    function deltasMatch(ds, ids, sz) {
+      return ids is list && ids.size() == sz && ds.size() == sz && ds.keys().hasOnly(ids);
+    }
+
     // Volunteer productIds mirror (client always sends it): list, size == items.size(), productIds[i] == items[i].productId (unrolled to the cap of 5).
     function isVolPidsOk(d, it, sz) {
-      return !('productIds' in d) || (
-        d.productIds is list && d.productIds.size() == sz &&
+      return deltasMatch(d.stockDeltas, d.productIds, sz) && (
         d.productIds[0] == it[0].productId &&
         (sz < 2 || d.productIds[1] == it[1].productId) &&
         (sz < 3 || d.productIds[2] == it[2].productId) &&
@@ -806,72 +812,110 @@ service cloud.firestore {
         (!('createdBy' in d) || (d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128));
     }
 
-    // Partial-return line bound: the void line carries lineIdx pointing at the original line (same productId); refund is
-    // capped by that line's price*qty and, when stock is returned, floored by the prorated (order-discount) line amount.
-    function isPartialVoidLineOk(ob, d, pid, hasStock) {
-      let li = d.items[0].get('lineIdx', -1);
-      let q = d.items[0].get('qty', 0);
-      let sub = ob.get('subtotal', ob.total);
-      return li is int && li >= 0 && li < ob.items.size() &&
-        ob.items[li] is map &&
-        ob.items[li].get('productId', '') == pid &&
-        ob.items[li].get('price', -1) is number && ob.items[li].get('price', -1) >= 0 &&
-        ob.items[li].get('qty', 0) is int &&
-        q is int && q >= 1 && q <= ob.items[li].get('qty', 0) &&
-        (-d.total) <= ob.items[li].price * q + 0.01 &&
-        (!hasStock || (sub is number && (
-          (sub > 0 && ob.total < sub &&
-            (-d.total) * sub >= ob.items[li].price * q * ob.total - 0.05 * sub) ||
-          ((sub <= 0 || ob.total >= sub) &&
-            (-d.total) >= ob.items[li].price * q - 0.05)
-        )));
+    // The immutable original items are the only quantity source on pre-stockDeltas receipts.
+    // The reversal supplies ordered IDs so no unverified key can be smuggled into the delta map.
+    function legacyDeltaOk(item, pid, ds) {
+      return item.productId == pid && item.qty is int && item.qty > 0 && item.qty <= 200 && ds[pid] == item.qty;
     }
 
-    // Void stock bound (no loops in rules): either a full reversal (stockDeltas == original stockDeltas, nothing refunded
-    // before, returnedQty == stockDeltas, profit == -original profit) or a single-product partial return whose cumulative
-    // returnedQty[pid] never exceeds the original stockDeltas[pid] (void keys are therefore always a subset of the original
-    // keys), refund bounded to the original line and profit <= 0.
+    function legacyFullDeltasOk(it, ids, ds) {
+      let n = it.size();
+      return n <= 30 && deltasMatch(ds, ids, n) &&
+        (n <= 0 || legacyDeltaOk(it[0], ids[0], ds)) &&
+        (n <= 1 || legacyDeltaOk(it[1], ids[1], ds)) &&
+        (n <= 2 || legacyDeltaOk(it[2], ids[2], ds)) &&
+        (n <= 3 || legacyDeltaOk(it[3], ids[3], ds)) &&
+        (n <= 4 || legacyDeltaOk(it[4], ids[4], ds)) &&
+        (n <= 5 || legacyDeltaOk(it[5], ids[5], ds)) &&
+        (n <= 6 || legacyDeltaOk(it[6], ids[6], ds)) &&
+        (n <= 7 || legacyDeltaOk(it[7], ids[7], ds)) &&
+        (n <= 8 || legacyDeltaOk(it[8], ids[8], ds)) &&
+        (n <= 9 || legacyDeltaOk(it[9], ids[9], ds)) &&
+        (n <= 10 || legacyDeltaOk(it[10], ids[10], ds)) &&
+        (n <= 11 || legacyDeltaOk(it[11], ids[11], ds)) &&
+        (n <= 12 || legacyDeltaOk(it[12], ids[12], ds)) &&
+        (n <= 13 || legacyDeltaOk(it[13], ids[13], ds)) &&
+        (n <= 14 || legacyDeltaOk(it[14], ids[14], ds)) &&
+        (n <= 15 || legacyDeltaOk(it[15], ids[15], ds)) &&
+        (n <= 16 || legacyDeltaOk(it[16], ids[16], ds)) &&
+        (n <= 17 || legacyDeltaOk(it[17], ids[17], ds)) &&
+        (n <= 18 || legacyDeltaOk(it[18], ids[18], ds)) &&
+        (n <= 19 || legacyDeltaOk(it[19], ids[19], ds)) &&
+        (n <= 20 || legacyDeltaOk(it[20], ids[20], ds)) &&
+        (n <= 21 || legacyDeltaOk(it[21], ids[21], ds)) &&
+        (n <= 22 || legacyDeltaOk(it[22], ids[22], ds)) &&
+        (n <= 23 || legacyDeltaOk(it[23], ids[23], ds)) &&
+        (n <= 24 || legacyDeltaOk(it[24], ids[24], ds)) &&
+        (n <= 25 || legacyDeltaOk(it[25], ids[25], ds)) &&
+        (n <= 26 || legacyDeltaOk(it[26], ids[26], ds)) &&
+        (n <= 27 || legacyDeltaOk(it[27], ids[27], ds)) &&
+        (n <= 28 || legacyDeltaOk(it[28], ids[28], ds)) &&
+        (n <= 29 || legacyDeltaOk(it[29], ids[29], ds));
+    }
+
+    // Match the checkout's prorated amount to the nearest cent, capped by the unrefunded balance.
+    function partialAmountOk(ob, line, q, d) {
+      let sub = ob.get('subtotal', ob.total);
+      let amount = line.price * q;
+      let prorated = sub > ob.total ? amount * 1.0 * ob.total / sub : amount;
+      let remaining = ob.total - ob.get('refundedTotal', 0);
+      let expected = prorated < remaining ? prorated : remaining;
+      let margin = -d.total - line.get('cost', 0) * q;
+      return line.price >= 0 && math.abs(-d.total - expected) <= 0.005001 &&
+        d.profit <= 0 && math.abs(d.profit + (margin > 0 ? margin : 0)) <= 0.005001;
+    }
+
+    function partialLineOk(ob, oa, d, li) {
+      let x = d.items[0];
+      let line = ob.items[li];
+      let pid = line.productId;
+      let rb = ob.get('returnedQty', {});
+      let ra = oa.returnedQty;
+      let q = x.qty;
+      return x.keys().hasOnly(['productId', 'lineIdx', 'name', 'qty', 'price', 'cost']) &&
+        x.productId == pid && pid is string && pid != '' &&
+        x.price == line.price && x.cost == line.get('cost', 0) && x.name == line.name &&
+        q is int && q >= 1 && q <= 200 && line.qty is int &&
+        (ob.get('refundedTotal', 0) == 0 || 'returnedQty' in ob) &&
+        (!('stockDeltas' in ob) || ob.stockDeltas[pid] == line.qty) &&
+        d.stockDeltas.size() == 1 && d.stockDeltas[pid] == q &&
+        ra.diff(rb).affectedKeys().hasOnly([pid]) &&
+        ra[pid] == rb.get(pid, 0) + q && ra[pid] <= line.qty &&
+        oa.get('isFullyVoided', false) == (oa.refundedTotal >= ob.total - 0.005) &&
+        partialAmountOk(ob, line, q, d);
+    }
+
     function isValidVoidStock(ob, oa, d) {
       let ds = d.stockDeltas;
-      let obd = ob.get('stockDeltas', {});
-      let rb = ob.get('returnedQty', {});
-      let ra = oa.get('returnedQty', {});
-      let pid = d.items[0].get('productId', '');
-      return (
+      let li = d.items[0].get('lineIdx', -1);
+      return li == -1 ? (
         ob.get('refundedTotal', 0) == 0 &&
-        ds == obd &&
-        ra == obd &&
+        ob.get('returnedQty', {}).size() == 0 &&
+        d.items == ob.items &&
+        oa.returnedQty == ds &&
         oa.get('isFullyVoided', false) == true &&
-        math.abs(oa.get('refundedTotal', -1) - ob.total) < 0.02 &&
-        ob.get('profit', null) is number &&
-        math.abs(d.profit + ob.profit) < 0.02
-      ) || (
-        d.items.size() == 1 &&
-        pid is string && pid != '' &&
-        ds.size() <= 1 &&
-        d.profit <= 0 &&
-        (ds.size() == 0 || (
-          pid in ds && pid in obd &&
-          ds[pid] is int && ds[pid] > 0 && ds[pid] <= 200 &&
-          obd[pid] is int &&
-          rb.get(pid, 0) + ds[pid] <= obd[pid] &&
-          ra.get(pid, -1) == rb.get(pid, 0) + ds[pid] &&
-          d.items[0].get('qty', 0) == ds[pid]
-        )) &&
-        isPartialVoidLineOk(ob, d, pid, ds.size() == 1) &&
-        ra.diff(rb).affectedKeys().hasOnly(ds.keys())
+        math.abs(oa.refundedTotal - ob.total) < 0.005 &&
+        math.abs(d.profit + ob.profit) < 0.005 &&
+        ('stockDeltas' in ob
+          ? ds == ob.stockDeltas && !('productIds' in d)
+          : legacyFullDeltasOk(ob.items, d.productIds, ds))
+      ) : (
+        li is int && li >= 0 && li < ob.items.size() &&
+        d.items.size() == 1 && !('productIds' in d) &&
+        partialLineOk(ob, oa, d, li)
       );
     }
 
-    function isValidVoidTargetDoc(origBefore, origAfter, d) {
-      return origBefore.get('isVoid', false) == false &&
+    function isValidVoidTargetDoc(origBefore, origAfter, d, saleId) {
+      return origAfter.lastVoidId == saleId &&
+        origBefore.get('isVoid', false) == false &&
         origBefore.get('isFullyVoided', false) == false &&
         d.payment == origBefore.payment &&
         d.total <= 0 &&
         (-d.total >= 0.01 || origBefore.total == 0) &&
         (-d.total) <= origBefore.total + 0.01 &&
-        math.abs((origAfter.get('refundedTotal', -1) - origBefore.get('refundedTotal', 0)) - (-d.total)) < 0.02 &&
-        origAfter.refundedTotal <= origBefore.total + 0.01 &&
+        math.abs((origAfter.get('refundedTotal', -1) - origBefore.get('refundedTotal', 0)) - (-d.total)) < 0.005 &&
+        origAfter.refundedTotal <= origBefore.total + 0.000001 &&
         (origBefore.total > 0 || origAfter.get('isFullyVoided', false) == true) &&
         isValidVoidStock(origBefore, origAfter, d);
     }
@@ -879,12 +923,16 @@ service cloud.firestore {
     // Lean per-line check (x = items[k], pid = productIds[k]); kept cheap so carts fit the 1,000-expression budget.
     // Ordered comparisons (>=, <=) raise an evaluation error (=> deny) for non-numbers, so they double as type checks.
     function isStdLine(x, pid, ds) {
-      return x.productId == pid &&
+      return x.productId == pid && pid.size() > 0 && pid.size() <= 128 &&
         x.qty is int && x.qty > 0 && x.qty <= 200 &&
         ds[pid] == x.qty &&
         x.name is string && x.name.size() <= 200 &&
-        x.price is number && x.price >= 0 &&
-        x.cost is number && x.cost >= 0;
+        x.keys().hasOnly(['name', 'productId', 'qty', 'price', 'origPrice', 'cost', 'discount', 'discountNote']) &&
+        x.price >= 0 && x.price <= 100000000 &&
+        x.cost >= 0 && x.cost <= 100000000 &&
+        x.origPrice >= 0 && x.origPrice <= 100000000 &&
+        (!('discount' in x) || (x.discount >= 0 && x.discount <= x.origPrice)) &&
+        (!('discountNote' in x) || (x.discountNote is string && x.discountNote.size() <= 60));
     }
 
     // Non-volunteer normal sales: <= 30 lines, one line per product; productIds mirrors items[].productId so that
@@ -895,8 +943,7 @@ service cloud.firestore {
       let sz = it.size();
       let pids = d.productIds;
       let ds = d.stockDeltas;
-      return pids is list && pids.size() == sz && sz <= 30 &&
-        ds.size() == sz && ds.keys().hasOnly(pids) &&
+      return sz <= 30 && deltasMatch(ds, pids, sz) &&
         isStdLine(it[0], pids[0], ds) &&
         (sz <= 1 || isStdLine(it[1], pids[1], ds)) &&
         (sz <= 2 || isStdLine(it[2], pids[2], ds)) &&
@@ -979,12 +1026,12 @@ service cloud.firestore {
       return isValidNormalSaleBase(d) && isValidStdLines(d);
     }
 
-    // Lean create-time validation for void/return sales (full set of void fields only; no productIds/returnedQty/lastVoidId).
+    // Lean create-time validation for void/return sales (full set of void fields only; productIds only on legacy full reversals).
     function isValidVoidSaleBase(d) {
       return d.keys().hasAll(['payment', 'total', 'profit', 'items', 'stockDeltas', 'isVoid', 'voidOf', 'createdAt', 'createdBy']) &&
         d.keys().hasOnly([
           'payment', 'total', 'profit', 'received', 'change', 'terminalId', 'cashierName', 'receiptNo',
-          'isVoid', 'voidOf', 'voidReason', 'items', 'stockDeltas', 'createdAt', 'createdBy'
+          'isVoid', 'voidOf', 'voidReason', 'items', 'stockDeltas', 'productIds', 'createdAt', 'createdBy'
         ]) &&
         d.isVoid == true &&
         d.payment in ['現金', '轉帳', '記帳'] &&
@@ -1002,7 +1049,7 @@ service cloud.firestore {
         d.createdBy == request.auth.uid;
     }
 
-    function isValidVoidSaleCreate(d) {
+    function isValidVoidSaleCreate(d, saleId) {
       return isValidVoidSaleBase(d) &&
         d.voidOf is string && d.voidOf.size() >= 1 && d.voidOf.size() <= 128 &&
         exists(/databases/$(database)/documents/sales/$(d.voidOf)) &&
@@ -1010,7 +1057,7 @@ service cloud.firestore {
         isValidVoidTargetDoc(
           get(/databases/$(database)/documents/sales/$(d.voidOf)).data,
           getAfter(/databases/$(database)/documents/sales/$(d.voidOf)).data,
-          d
+          d, saleId
         );
     }
 
@@ -1034,7 +1081,7 @@ service cloud.firestore {
         sa.stockDeltas[d.productId] == math.abs(d.delta);
     }
 
-    function canUserCreateSale(u, d) {
+    function canUserCreateSale(u, d, saleId) {
       let roles = u.get('roles', []);
       let perms = u.get('permissions', {});
       let isAdm = u.role == 'admin' || 'admin' in roles;
@@ -1045,17 +1092,17 @@ service cloud.firestore {
       let isV = d.get('isVoid', false) == true;
       return isDocApproved(u) && (
         (!isV && canP && !canDisc && isValidVolunteerSale(d)) ||
-        (!isV && canDisc && isValidNormalSaleCreate(d)) ||
-        (isV && (isAdm || canR) && isValidVoidSaleCreate(d))
+        (!isV && canP && canDisc && isValidNormalSaleCreate(d)) ||
+        (isV && (isAdm || canR) && isValidVoidSaleCreate(d, saleId))
       );
     }
 
-    function canCreateSale(d) {
+    function canCreateSale(d, saleId) {
       return (isBootstrapAdmin() && (
           (d.get('isVoid', false) == false && isValidNormalSaleCreate(d)) ||
-          (d.get('isVoid', false) == true && isValidVoidSaleCreate(d))
+          (d.get('isVoid', false) == true && isValidVoidSaleCreate(d, saleId))
         )) ||
-        (isAuthenticated() && myUserExists() && canUserCreateSale(myUserDoc(), d));
+        (isAuthenticated() && myUserExists() && canUserCreateSale(myUserDoc(), d, saleId));
     }
 
     function isValidInventoryAdjustment(data) {
@@ -1763,7 +1810,7 @@ service cloud.firestore {
     // - delete: admin only (database reset).
     match /sales/{saleId} {
       allow read: if canAuditFinance() || canProcessReturn();
-      allow create: if canCreateSale(request.resource.data);
+      allow create: if canCreateSale(request.resource.data, saleId);
       allow update: if isValidSale(request.resource.data) && (
         (canAuditFinance() &&
           resource.data.get('isVoid', false) == false &&

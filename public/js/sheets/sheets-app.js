@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.32.2';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.32.2';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.32.2';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.32.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.32.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.32.2';
-import { createCollabController } from '../collab-engine.js?v=1.32.2';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.32.2';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.0';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.0';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.0';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.0';
+import { createCollabController } from '../collab-engine.js?v=1.33.0';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.33.0';
 
 initPWA();
 
@@ -271,23 +271,24 @@ function tryPatchWorkbookSnapshotInPlace(wb, remoteSnap) {
     for (const sid of remOrder) {
       const fSh = wb.getSheetBySheetId?.(sid);
       if (!fSh || typeof fSh.getRange !== 'function') return false;
-      const curM = extractMatrixFromSheetSnapshot(curSnap.sheets?.[sid]);
-      const remM = extractMatrixFromSheetSnapshot(remoteSnap.sheets?.[sid]);
-      const maxR = Math.max(curM.length, remM.length, 1);
-      const maxC = Math.max(
-        curM.reduce((m, r) => Math.max(m, r.length), 0),
-        remM.reduce((m, r) => Math.max(m, r.length), 0),
-        1
-      );
-      if (maxR > 600 || maxC > 60) return false;
-      const matrix2D = [];
-      for (let r = 0; r < maxR; r++) {
-        const srcRow = remM[r] || [];
-        const padded = [];
-        for (let c = 0; c < maxC; c++) padded.push(srcRow[c] ?? '');
-        matrix2D.push(padded);
+      // Patch only changed cells. Converting the whole grid to strings loses
+      // formulas, number types and rich text even in unrelated columns.
+      const before = curSnap.sheets[sid].cellData || {};
+      const after = remoteSnap.sheets[sid].cellData || {};
+      const changes = [];
+      for (const row of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        const oldRow = before[row] || {};
+        const newRow = after[row] || {};
+        for (const col of new Set([...Object.keys(oldRow), ...Object.keys(newRow)])) {
+          if (JSON.stringify(oldRow[col]) === JSON.stringify(newRow[col])) continue;
+          if (!/^\d+$/.test(row) || !/^\d+$/.test(col) || changes.length >= 100 ||
+              !newRow[col] || oldRow[col]?.f || oldRow[col]?.p) return false;
+          changes.push([Number(row), Number(col), newRow[col]]);
+        }
       }
-      fSh.getRange(0, 0, maxR, maxC)?.setValues?.(matrix2D);
+      for (const [row, col, cell] of changes) {
+        fSh.getRange(row, col, 1, 1).setValues([[cell]]);
+      }
     }
     return true;
   } catch {
@@ -329,6 +330,14 @@ function applyRemoteWorkbookSnapshot(remoteSnap, meta = {}) {
   }
 }
 
+function switchSheetRoom(roomId) {
+  if (!collab || collab.getRoomId() === roomId) return;
+  clearTimeout(collabPushTimer);
+  clearTimeout(localEditSyncTimer);
+  pendingRemoteWorkbook = null;
+  collab.setRoom(roomId);
+}
+
 function scheduleCollabWorkbookPush() {
   if (isApplyingRemoteSync || !collab) return;
   clearTimeout(collabPushTimer);
@@ -348,7 +357,7 @@ function scheduleCollabWorkbookPush() {
         toast('提醒：此工作簿含大型圖片超過雲端單檔上限（900KB），僅同步本機視窗');
       }
     } catch (err) {
-      console.debug('[sheets-app] collab push skipped:', err?.message || err);
+      setSyncBadge('雲端同步失敗：' + (err?.message || err), 'warn');
     }
   }, 650);
 }
@@ -784,6 +793,7 @@ function bindUniverCollabPresenceListeners() {
   try {
     if (evs.SheetEditEnded) {
       pushDisp(univerAPI.addEvent(evs.SheetEditEnded, () => {
+        resumePendingSync();
         collab?.updateLocalState({ isEditing: false, editingPreview: '' }, { immediate: true });
       }));
     }
@@ -799,15 +809,15 @@ function bindUniverCollabPresenceListeners() {
 }
 
 function bindUniverEditSyncListener() {
-  if (!univerAPI || typeof univerAPI.onCommandExecuted !== 'function') return;
-  cmdDisposable = univerAPI.onCommandExecuted(cmd => {
+  if (!univerAPI?.Event?.CommandExecuted) return;
+  cmdDisposable = univerAPI.addEvent(univerAPI.Event.CommandExecuted, cmd => {
     if (isApplyingRemoteSync) return;
     const id = String(cmd?.id || '');
     if (
       id.includes('set-range-values')
       || id.includes('clear-selection')
       || id.includes('paste')
-      || id.includes('cut')
+      || id.endsWith('.cut')
       || id.includes('remove-row')
       || id.includes('insert-row')
       || id.includes('delete-range')
@@ -1067,6 +1077,9 @@ $('sh-export-json').onclick = () => {
 };
 
 function isUserActivelyTypingInCell() {
+  // Univer keeps a hidden contenteditable focused even when no cell is being edited.
+  const wb = univerAPI?.getActiveWorkbook?.();
+  if (typeof wb?.isCellEditing === 'function') return wb.isCellEditing();
   const ae = document.activeElement;
   if (!ae) return false;
   const container = $('univer-container');
@@ -1154,8 +1167,9 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
   }
 }
 
-document.addEventListener('focusout', () => {
-  if ((pendingRemoteSync || pendingRemoteWorkbook) && !isUserActivelyTypingInCell()) {
+document.addEventListener('focusout', resumePendingSync);
+function resumePendingSync() {
+  if (pendingRemoteSync || pendingRemoteWorkbook) {
     setTimeout(() => {
       if (isUserActivelyTypingInCell()) return;
       if (pendingRemoteWorkbook) {
@@ -1167,7 +1181,7 @@ document.addEventListener('focusout', () => {
       }
     }, 180);
   }
-});
+}
 
 function parseSheetObjectRows(sheetSnap) {
   const rawMatrix = extractMatrixFromSheetSnapshot(sheetSnap);
@@ -1430,7 +1444,7 @@ $('sh-load-products').onclick = async () => {
     try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products)); } catch {}
     currentSmartFile = null;
     setSheetRoomUrl('sheets_erp_main');
-    collab?.setRoom('sheets_erp_main');
+    switchSheetRoom('sheets_erp_main');
     syncCollabAuthContext();
     applyErpProductsToWorkbook(products, { forceReload: true, silent: false });
   } catch (err) {
@@ -1877,7 +1891,7 @@ if ($('sh-reset-tabs')) {
     if (!await uiConfirm('確定要重置為預設三頁簽（🏷 條碼標籤、💲 貨價標籤、📦 商品主檔）嗎？')) return;
     currentSmartFile = null;
     setSheetRoomUrl('sheets_erp_main');
-    collab?.setRoom('sheets_erp_main');
+    switchSheetRoom('sheets_erp_main');
     syncCollabAuthContext();
     if (currentUser || localStorage.getItem(PRODUCTS_CACHE_KEY) !== null) {
       const { rows, nextPids } = convertErpProductsToRows(erpProductsList);
@@ -1951,7 +1965,7 @@ async function performSave({ fileName, ext, loc, asNew = false }) {
     currentSmartFile = { id: targetId, name: cleanName, ext: cleanExt };
     const nextRoomId = `sheet_${targetId}`;
     setSheetRoomUrl(nextRoomId);
-    collab?.setRoom(nextRoomId);
+    switchSheetRoom(nextRoomId);
     syncCollabAuthContext();
     let cloudMsg = '';
     if (currentUser && currentUserApproved && collab) {
@@ -1960,7 +1974,7 @@ async function performSave({ fileName, ext, loc, asNew = false }) {
         if (res === 'ok') cloudMsg = '（已同步至雲端，其他電腦可開啟共同編輯）';
         else if (res === 'too_large') cloudMsg = '（檔案含大型圖片超過 900KB，僅存於本機）';
       } catch (err) {
-        console.warn('[sheets-app] cloud save warning:', err);
+        cloudMsg = '（雲端儲存失敗，僅存於本機）';
       }
     }
     updateCurFileBadge();
@@ -2147,7 +2161,7 @@ async function renderSmartCoreFileList() {
       currentSmartFile = { id: f.id, name: f.name, ext: f.ext || 'xlsx' };
       const rId = f.roomId || `sheet_${f.id}`;
       setSheetRoomUrl(rId);
-      collab?.setRoom(rId);
+      switchSheetRoom(rId);
       syncCollabAuthContext();
       initUniver(f.snapshot);
       $('sh-open-modal').style.display = 'none';
@@ -2172,7 +2186,7 @@ async function renderSmartCoreFileList() {
         if (currentSmartFile?.id === f.id) {
           currentSmartFile = null;
           setSheetRoomUrl('sheets_erp_main');
-          collab?.setRoom('sheets_erp_main');
+          switchSheetRoom('sheets_erp_main');
           syncCollabAuthContext();
           updateCurFileBadge();
         }

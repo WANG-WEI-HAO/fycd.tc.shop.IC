@@ -10,7 +10,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from './firebase.js?v=1.32.2';
+} from './firebase.js?v=1.33.0';
 
 const PEER_COLORS = [
   '#2563eb', // 藍
@@ -612,7 +612,7 @@ export function createCollabController(opts = {}) {
 
     // 1) 本機同電腦多分頁通道（含訪客模式下亦可即時顯示鼠標）
     try {
-      if (typeof BroadcastChannel !== 'undefined') {
+      if (!authCtx.isApproved && typeof BroadcastChannel !== 'undefined') {
         bc = new BroadcastChannel(`fycd_collab_v1_${roomId}`);
         bc.onmessage = ev => {
           const data = ev?.data;
@@ -857,6 +857,7 @@ export function createCollabController(opts = {}) {
         ? meta.sheetNames.map(s => safeStr(s, 120)).filter(Boolean).slice(0, 20)
         : undefined;
 
+      if (destroyed || (authCtx.user && !authCtx.canEditDoc)) return 'readonly';
       postLocalBroadcast({
         type: 'snapshot',
         sessionId: mySessionId,
@@ -872,15 +873,22 @@ export function createCollabController(opts = {}) {
       const utf8Bytes = new TextEncoder().encode(snapshotJson).length;
       if (utf8Bytes > MAX_SNAPSHOT_BYTES || snapshotJson.length > 850000) return 'too_large';
 
+      // Firestore may retry after navigation or an account change.
+      const targetRoom = roomId;
+      const session = mySessionId;
+      const uid = authCtx.user.uid;
+      const isCurrent = () => !destroyed && roomId === targetRoom && session === mySessionId &&
+        authCtx.isApproved && authCtx.canEditDoc;
       const docRef = doc(db, 'collab_docs', roomId);
       const committedRev = await runTransaction(db, async tx => {
         const cur = await tx.get(docRef);
+        if (!isCurrent()) throw new Error('文件或編輯權限已變更');
         const commonFields = {
           title,
           ...(ext !== undefined ? { ext } : {}),
           ...(sheetNames !== undefined ? { sheetNames } : {}),
           snapshotJson,
-          updatedBy: authCtx.user.uid,
+          updatedBy: uid,
           updatedByName: safeStr(myDisplayName || '協作者', 100),
           clientSessionId: safeStr(mySessionId, 128)
         };
@@ -894,15 +902,16 @@ export function createCollabController(opts = {}) {
           return nextRev;
         }
         tx.set(docRef, {
-          kind: getEffectiveRoomKind(roomId, kind),
+          kind: getEffectiveRoomKind(targetRoom, kind),
           ...commonFields,
           rev: 1,
           createdAt: serverTimestamp(),
-          createdBy: authCtx.user.uid,
+          createdBy: uid,
           updatedAt: serverTimestamp()
         });
         return 1;
       });
+      if (!isCurrent()) return 'stale';
       remoteDocMeta.exists = true;
       remoteDocMeta.rev = committedRev;
       return 'ok';

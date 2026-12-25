@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.32.2';
+} from './config.js?v=1.33.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.32.2';
+} from './receipt.js?v=1.33.0';
 import {
   app,
   auth,
@@ -51,7 +51,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.32.2';
+} from './firebase.js?v=1.33.0';
 import {
   $,
   fmtTime,
@@ -74,9 +74,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.32.2';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.2';
+} from './utils.js?v=1.33.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.0';
 
 let initialRoutePending = parseRoute();
 
@@ -1027,6 +1027,10 @@ async function checkout() {
       showMsg('error', '實收金額格式錯誤');
       return;
     }
+    if (cart.length > 30) {
+      showMsg('error', '單筆結帳上限為 30 項商品，請分單結帳');
+      return;
+    }
     if (!acc.canDiscountOrCredit && cart.length > 5) {
       showMsg('error', '機動志工單筆原價結帳上限為 5 項商品，請分單結帳');
       btn.disabled = cart.length === 0;
@@ -1199,10 +1203,21 @@ async function voidSale(saleId) {
 
       const revRef = doc(collection(db, 'sales'));
       // 全單沖銷：stockDeltas 必須與原單完全一致（規則比對），含已刪除商品之鍵
-      const stockDeltas = { ...(origDoc.stockDeltas || {}) };
+      const legacy = !Object.hasOwn(origDoc, 'stockDeltas');
+      if (legacy && (!qtyByPid.size || qtyByPid.size !== origDoc.items.length || qtyByPid.size > 30 ||
+          origDoc.items.some(it => !Number.isSafeInteger(it.qty) || it.qty > 200))) {
+        throw new Error('舊單品項或數量不符合沖銷條件，請人工核對庫存');
+      }
+      const stockDeltas = legacy
+        ? Object.fromEntries([...qtyByPid].map(([id, entry]) => [id, entry.qty]))
+        : origDoc.stockDeltas;
+      if (!stockDeltas || Object.keys(stockDeltas).length !== qtyByPid.size ||
+          [...qtyByPid].some(([id, entry]) => stockDeltas[id] !== entry.qty)) {
+        throw new Error('原單庫存異動與明細不符，請人工核對');
+      }
       const absTotal = Math.abs(Number(origDoc.total || 0));
       tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
-      tx.update(origRef, { refundedTotal: absTotal, isFullyVoided: true, returnedQty: origDoc.stockDeltas || {}, lastVoidId: revRef.id });
+      tx.update(origRef, { refundedTotal: absTotal, isFullyVoided: true, returnedQty: stockDeltas, lastVoidId: revRef.id });
       for (const entry of itemSnaps) {
         const pd = entry.snap.data();
         const beforeStock = Number(pd.stock || 0);
@@ -1239,14 +1254,15 @@ async function voidSale(saleId) {
         change: -Math.abs(Number(origDoc.change || 0)),
         terminalId: activeTerminalCode || origDoc.terminalId || 'ADMIN',
         cashierName: operatorName,
-        items: origDoc.items || [],
+        items: origDoc.items,
+        ...(legacy ? { productIds: [...qtyByPid.keys()] } : {}),
         stockDeltas,
         createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
       return seqInfo.receiptNo;
     });
-    showToast('success', `已建立沖銷單 ${res}，庫存已自動回補`);
+    showToast('success', `已建立沖銷單 ${res}，已回補仍在商品清單中的庫存`);
   } catch (err) {
     showToast('error', '沖銷失敗：' + (err?.message || err));
   }
@@ -1279,6 +1295,17 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
       if (!origSnap.exists()) throw new Error('找不到原始銷售單');
       const origDoc = origSnap.data();
       if (origDoc.isVoid || origDoc.isFullyVoided) throw new Error('此單據已沖銷或退貨完畢');
+      const line = origDoc.items?.[itemIdx];
+      if (!line || ['productId', 'price', 'cost', 'qty', 'name'].some(k => line[k] !== item[k])) {
+        throw new Error('銷售明細已變更，請重新開啟原單');
+      }
+      if (origDoc.refundedTotal > 0 && !origDoc.returnedQty) {
+        throw new Error('舊單缺少已退數量，請先人工核對');
+      }
+      const returned = Number(origDoc.returnedQty?.[item.productId] ?? 0);
+      if (!Number.isSafeInteger(returned) || returned < 0 || returned + rQty > line.qty) {
+        throw new Error('可退數量已變更，請重新開啟原單');
+      }
       const origTotal = Math.max(0, Number(origDoc.total || 0));
       const prevRefunded = Math.max(0, Number(origDoc.refundedTotal || 0));
       const remaining = Math.max(0, Math.round((origTotal - prevRefunded) * 100) / 100);
@@ -1299,15 +1326,13 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
       const pRef = doc(db, 'products', item.productId);
       const pSnap = await tx.get(pRef);
       const revRef = doc(collection(db, 'sales'));
-      const stockDeltas = pSnap.exists() ? { [item.productId]: rQty } : {};
+      const stockDeltas = { [item.productId]: rQty };
       tx.set(seqInfo.cRef, { seq: seqInfo.next, updatedAt: serverTimestamp() });
-      const nextReturnedQty = pSnap.exists()
-        ? { ...(origDoc.returnedQty || {}), [item.productId]: Number((origDoc.returnedQty || {})[item.productId] || 0) + rQty }
-        : (origDoc.returnedQty || null);
+      const nextReturnedQty = { ...origDoc.returnedQty, [item.productId]: returned + rQty };
       tx.update(origRef, {
         refundedTotal: nextRefunded,
         ...(fullyReturned ? { isFullyVoided: true } : {}),
-        ...(nextReturnedQty ? { returnedQty: nextReturnedQty } : {}),
+        returnedQty: nextReturnedQty,
         lastVoidId: revRef.id
       });
       if (pSnap.exists()) {
@@ -1348,9 +1373,10 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
         createdAt: serverTimestamp(),
         createdBy: currentUser.uid
       });
-      return seqInfo.receiptNo;
+      return { receiptNo: seqInfo.receiptNo, restocked: pSnap.exists() };
     });
-    showToast('success', `部分退貨完成（單號 ${resNo}），已回補 ${item.name} +${rQty}`);
+    const note = resNo.restocked ? `已回補 ${item.name} +${rQty}` : '商品已刪除，僅記錄退貨，未回補庫存';
+    showToast('success', `部分退貨完成（單號 ${resNo.receiptNo}），${note}`);
   } catch (err) {
     showToast('error', '部分退貨失敗：' + (err?.message || err));
   }

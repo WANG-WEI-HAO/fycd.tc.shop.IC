@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.32.2-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.33.0-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.32.2`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.33.0`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -115,12 +115,32 @@ fycd.tc.shop.IC/
 
 ---
 
+## v1.33.0 協作與退貨注意事項
+
+- 訪客使用同瀏覽器分頁同步。已核准帳號透過 Firestore 同步完整快照，並行修改可能互相覆蓋。切換文件前請先確認儲存狀態。
+- 機動志工單筆最多 5 項，一般結帳最多 30 項。舊單整單沖銷需有可核對的明細，商品不得重複，最多 30 項且每項最多 200 件。已刪除商品只記錄退貨，不回補庫存。
+- 分支尚待 Firestore 模擬器和部署預檢驗證，尤其是大筆交易的規則運算及讀取限制。正式發布前請先完成以下測試。
+
 ## 開發、檢查與部署流程
 
 ### 1. 執行語法與版本一致性檢查
 每次修改後請執行自動檢查（驗證所有 Classic JS / ES Modules 語法、全站 SemVer 版本號同步、核心資料契約與品牌用語規範）：
 ```bash
 npm run check
+```
+
+在專案根目錄測試前端交易與本機雙分頁協作。瀏覽器測試需要 Python Playwright 和 Chromium，會在測試中替換 Firebase 登入與資料服務。
+
+```bash
+node --test tests/transactions.mjs
+python tests/collab.py
+```
+
+使用 Java 21 與測試專用 Firebase CLI 在隔離的示範專案驗證規則。測試會清空該示範專案的本機模擬資料。
+
+```bash
+npm ci --prefix tests
+tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-fycd 'node --test tests/firestore.mjs'
 ```
 
 ### 2. 升級版本號（SemVer）
