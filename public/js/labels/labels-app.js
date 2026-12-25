@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.27.2';
+} from '../config.js?v=1.27.3';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.27.2';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.2';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.2';
-import { parseBtwFile } from './btw-parser.js?v=1.27.2';
-import { parseDocxFile } from './docx-parser.js?v=1.27.2';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.2';
+} from '../firebase.js?v=1.27.3';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.3';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.3';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.3';
+import { parseBtwFile } from './btw-parser.js?v=1.27.3';
+import { parseDocxFile } from './docx-parser.js?v=1.27.3';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.3';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.3';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.27.2';
+} from './tspl-webusb.js?v=1.27.3';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -3465,6 +3465,43 @@ async function toggleRelayHostMode() {
 }
 
 // ---------------- 雲端範本儲存與載入 (F1-03) ----------------
+function stripUndefinedDeep(val) {
+  if (val === undefined) return null;
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(v => stripUndefinedDeep(v));
+  const out = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (v !== undefined) out[k] = stripUndefinedDeep(v);
+  }
+  return out;
+}
+
+function serializeObjectsForFirestore(objects) {
+  return (objects || []).map(obj => {
+    const copy = stripUndefinedDeep(obj);
+    if (copy && Array.isArray(copy.cells)) {
+      copy.cellsJson = JSON.stringify(copy.cells);
+      delete copy.cells;
+    }
+    return copy;
+  });
+}
+
+function hydrateTemplateFromCloud(tpl) {
+  if (!tpl || typeof tpl !== 'object') return tpl;
+  if (Array.isArray(tpl.objects)) {
+    tpl.objects = tpl.objects.map(obj => {
+      if (obj && typeof obj.cellsJson === 'string' && !Array.isArray(obj.cells)) {
+        try {
+          obj.cells = JSON.parse(obj.cellsJson);
+        } catch {}
+      }
+      return obj;
+    });
+  }
+  return tpl;
+}
+
 async function saveTemplateToCloud() {
   if (!currentUser) return toast('err', '請先於主系統完成 Google 登入');
   if (!computeEffectiveAccess(currentUserProfile).canDesignLabels) {
@@ -3474,7 +3511,7 @@ async function saveTemplateToCloud() {
   template.categoryMap = $('prop-tpl-cat').value || '';
   const now = new Date().toISOString();
   const lang = ['TSPL', 'ZPL', 'ESCPOS', 'DRIVER'].includes(template.printerLang) ? template.printerLang : DEFAULT_PRINTER_LANG;
-  const payload = {
+  const payload = stripUndefinedDeep({
     name: template.name.slice(0, 150),
     categoryMap: (template.categoryMap || '').slice(0, 100),
     sourceFileName: (template.sourceFileName || '').slice(0, 200),
@@ -3482,18 +3519,31 @@ async function saveTemplateToCloud() {
     printerLang: lang,
     wifiEndpoint: String(template.wifiEndpoint || '').slice(0, 250),
     dpi: Number(template.dpi) || DEFAULT_PRINTER_DPI,
-    page: template.page,
-    objects: template.objects || [],
+    page: template.page || { labelWidth: 99, labelHeight: 15, cols: 1, rows: 3 },
+    objects: serializeObjectsForFirestore(template.objects || []),
     namedSources: template.namedSources || [],
     formFields: template.formFields || [],
     dbConfig: template.dbConfig || {},
     referencePreview: (template.referencePreview || '').slice(0, 340000),
     updatedAt: now,
     updatedBy: currentUser.uid
-  };
+  });
   try {
     if (template.id) {
-      await updateDoc(doc(db, 'label_templates', template.id), payload);
+      try {
+        await updateDoc(doc(db, 'label_templates', template.id), payload);
+      } catch (upErr) {
+        if (upErr?.code === 'not-found' || /No document to update/i.test(upErr?.message || '')) {
+          const ref = await addDoc(collection(db, 'label_templates'), {
+            ...payload,
+            createdAt: now,
+            createdBy: currentUser.uid
+          });
+          template.id = ref.id;
+        } else {
+          throw upErr;
+        }
+      }
     } else {
       const ref = await addDoc(collection(db, 'label_templates'), {
         ...payload,
@@ -3535,7 +3585,7 @@ function renderCloudLibraryModal() {
     const found = cloudTemplates.find(x => x.id === b.dataset.loadTpl);
     if (!found) return;
     pushUndo();
-    template = clone(found);
+    template = hydrateTemplateFromCloud(clone(found));
     selectedObjId = null;
     $('modal-cloud-lib').classList.add('hidden');
     renderCanvas();
@@ -7265,7 +7315,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.27.2 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.27.3 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7812,7 +7862,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.27.2 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.27.3 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

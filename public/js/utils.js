@@ -1,5 +1,5 @@
 // 共用工具函式：DOM、格式化、會計計算、CSV、圖片壓縮、音效與通知
-import { db, doc } from './firebase.js?v=1.27.2';
+import { db, doc } from './firebase.js?v=1.27.3';
 
 export const $ = id => document.getElementById(id);
 
@@ -283,4 +283,51 @@ if (typeof window !== 'undefined') {
   window.uiAlert = uiAlert;
   window.uiConfirm = uiConfirm;
   window.uiPrompt = uiPrompt;
+}
+
+// 本機儲存備援（localStorage 滿載時自動改存 IndexedDB，避免大文件/試算表暫存失敗）
+function openKvIdb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no indexedDB'));
+    const req = indexedDB.open('fycd_offline_kv', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function safeLocalSave(key, text) {
+  try {
+    localStorage.setItem(key, text);
+    return 'localStorage';
+  } catch {
+    const idb = await openKvIdb();
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(text, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return 'indexedDB';
+  }
+}
+
+export async function safeLocalLoad(key) {
+  try {
+    const v = localStorage.getItem(key);
+    if (v) return v;
+  } catch {}
+  try {
+    const idb = await openKvIdb();
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction('kv', 'readonly');
+      const req = tx.objectStore('kv').get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
 }

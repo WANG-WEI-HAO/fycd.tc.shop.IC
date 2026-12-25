@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.2';
-import { getTaipeiDateISO, uiConfirm } from '../utils.js?v=1.27.2';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.27.2';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.27.2';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.27.2';
-import { initPWA } from '../pwa.js?v=1.27.2';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.3';
+import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.27.3';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.27.3';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.27.3';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.3';
+import { attachUniverTouchController } from '../office-touch.js?v=1.27.3';
+import { initPWA } from '../pwa.js?v=1.27.3';
 
 initPWA();
 
@@ -24,6 +24,18 @@ function toast(msg) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function normalizeDocSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return snap;
+  snap.tableSource = snap.tableSource || {};
+  snap.drawings = snap.drawings || {};
+  snap.drawingsOrder = Array.isArray(snap.drawingsOrder) ? snap.drawingsOrder : [];
+  snap.body = snap.body || { dataStream: '\r\n', paragraphs: [{ startIndex: 0 }], sectionBreaks: [{ startIndex: 1 }] };
+  snap.body.tables = Array.isArray(snap.body.tables) ? snap.body.tables : [];
+  snap.body.customRanges = Array.isArray(snap.body.customRanges) ? snap.body.customRanges : [];
+  snap.body.customBlocks = Array.isArray(snap.body.customBlocks) ? snap.body.customBlocks : [];
+  return snap;
 }
 
 function buildDocSnapshotFromLines(title, lines, opts = {}) {
@@ -128,7 +140,7 @@ function initUniverDoc(initialData) {
     univerDocInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
-    const docData = initialData || buildInitialDocData();
+    const docData = normalizeDocSnapshot(initialData || buildInitialDocData());
     if (typeof univerAPI.createUniverDoc === 'function') {
       univerAPI.createUniverDoc(docData);
     } else if (res.univer?.createUnit) {
@@ -144,21 +156,21 @@ function initUniverDoc(initialData) {
   }
 }
 
-$('doc-save-local').onclick = () => {
+$('doc-save-local').onclick = async () => {
   if (!univerAPI) return toast('文件編輯器尚未就緒');
   try {
     const doc = univerAPI.getActiveDocument?.();
-    const snap = doc?.getSnapshot?.() || doc?.save?.();
+    const snap = doc?.save?.() || doc?.getSnapshot?.();
     if (!snap) return toast('目前版本無法讀取快照');
-    localStorage.setItem(DOCS_CACHE_KEY, JSON.stringify(snap));
+    await safeLocalSave(DOCS_CACHE_KEY, JSON.stringify(snap));
     toast('已暫存文件至本機瀏覽器！');
   } catch (err) {
     toast('暫存失敗：' + (err?.message || err));
   }
 };
 
-$('doc-load-local').onclick = () => {
-  const raw = localStorage.getItem(DOCS_CACHE_KEY);
+$('doc-load-local').onclick = async () => {
+  const raw = await safeLocalLoad(DOCS_CACHE_KEY);
   if (!raw) return toast('尚無暫存的文件');
   try {
     initUniverDoc(JSON.parse(raw));
@@ -421,12 +433,14 @@ document.querySelectorAll('[data-doc-tbl]').forEach(btn => {
 
 $('doc-print').onclick = () => window.print();
 
-try {
-  const cached = localStorage.getItem(DOCS_CACHE_KEY);
-  initUniverDoc(cached ? JSON.parse(cached) : null);
-} catch {
-  initUniverDoc(null);
-}
+(async () => {
+  try {
+    const cached = await safeLocalLoad(DOCS_CACHE_KEY);
+    initUniverDoc(cached ? JSON.parse(cached) : null);
+  } catch {
+    initUniverDoc(null);
+  }
+})();
 
 // 手機版強化觸控與防鍵盤誤觸（單指拖動＋慣性、雙指縮放平移、長按/雙擊編輯）
 reapplyKeyboardLockFn = attachUniverTouchController({

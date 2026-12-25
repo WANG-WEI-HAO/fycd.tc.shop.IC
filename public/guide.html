@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.27.2</span>
+        <span class="ver-pill">v1.27.3</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -787,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.27.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.27.3</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +805,15 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.27.3</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>修復 <span class="code">/docs</span> 插入表格錯誤與工具列衝突 ＋ 全面修復條碼標籤／文件／試算表儲存失敗</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>修復「Cannot insert into missing item」與工具列衝突</strong>：於 <span class="code">docs-app.js</span> 初始化與載入文件快照時自動補齊 <span class="code">tableSource</span> 與 <span class="code">body.tables</span> 容器，並移除上方重複的獨立「插入表格」按鈕，統一整合進 <strong>「⊞ 表格編輯 ▾」</strong>，無論使用系統工具列或 Univer 內建「插入表格」皆可正常插入。</li>
+            <li><strong>修復條碼標籤雲端儲存失敗</strong>：Firestore 不允許二維陣列（表格 <span class="code">cells</span>）與 <span class="code">undefined</span> 欄位；儲存範本時自動將表格儲存格序列化為 <span class="code">cellsJson</span> 並清除 <span class="code">undefined</span>，載入時自動還原，且若原雲端文件已不存在則自動改為新增。</li>
+            <li><strong>修復文件與試算表本機暫存失敗</strong>：於 <span class="code">utils.js</span> 新增 <span class="code">safeLocalSave / safeLocalLoad</span>，當 <span class="code">localStorage</span> 空間已滿時自動無縫改存 IndexedDB。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.27.2</span><span class="changelog-date">2026-12-25</span></div>

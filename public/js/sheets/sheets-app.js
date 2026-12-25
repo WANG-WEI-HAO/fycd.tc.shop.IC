@@ -1,10 +1,10 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.2';
-import { getTaipeiDateISO } from '../utils.js?v=1.27.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.27.2';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.27.2';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.27.3';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.27.3';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.3';
+import { attachUniverTouchController } from '../office-touch.js?v=1.27.3';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.27.3';
 
 initPWA();
 
@@ -187,20 +187,21 @@ const COL_ALIAS = {
   '印張數': 'print', '張數': 'print', '份數': 'print', 'print': 'print', 'count': 'print', 'qty': 'print'
 };
 
-$('sh-save-local').onclick = () => {
+$('sh-save-local').onclick = async () => {
   if (!univerAPI) return toast('試算表尚未就緒');
   try {
     const wb = univerAPI.getActiveWorkbook();
-    const snap = wb.save();
-    localStorage.setItem(SHEETS_CACHE_KEY, JSON.stringify(snap));
+    const snap = wb?.save?.() || wb?.getSnapshot?.();
+    if (!snap) return toast('目前無法讀取試算表快照');
+    await safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(snap));
     toast('已暫存工作簿至本機瀏覽器！');
   } catch (err) {
     toast('暫存失敗：' + (err?.message || err));
   }
 };
 
-$('sh-load-local').onclick = () => {
-  const raw = localStorage.getItem(SHEETS_CACHE_KEY);
+$('sh-load-local').onclick = async () => {
+  const raw = await safeLocalLoad(SHEETS_CACHE_KEY);
   if (!raw) return toast('尚無暫存的工作簿');
   try {
     const snap = JSON.parse(raw);
@@ -406,12 +407,14 @@ onAuthStateChanged(auth, user => {
 });
 
 // 初始化 Univer（若有暫存優先載入）
-try {
-  const cached = localStorage.getItem(SHEETS_CACHE_KEY);
-  initUniver(cached ? JSON.parse(cached) : null);
-} catch {
-  initUniver(null);
-}
+(async () => {
+  try {
+    const cached = await safeLocalLoad(SHEETS_CACHE_KEY);
+    initUniver(cached ? JSON.parse(cached) : null);
+  } catch {
+    initUniver(null);
+  }
+})();
 
 // 手機版強化觸控與防鍵盤誤觸（單指拖動＋慣性、雙指縮放平移、長按/雙擊編輯）
 reapplyKeyboardLockFn = attachUniverTouchController({
