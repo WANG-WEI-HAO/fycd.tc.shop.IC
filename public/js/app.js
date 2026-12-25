@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.30.0';
+} from './config.js?v=1.31.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.30.0';
+} from './receipt.js?v=1.31.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.30.0';
+} from './firebase.js?v=1.31.0';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.30.0';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.30.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.30.0';
+} from './utils.js?v=1.31.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.0';
 
 let initialRoutePending = parseRoute();
 
@@ -737,6 +737,7 @@ function applyRoleUI() {
   if ($('seed-demo-btn')) $('seed-demo-btn').classList.toggle('hidden', !canStock);
   if ($('open-danger-zone-btn')) $('open-danger-zone-btn').classList.toggle('hidden', !access.isAdmin);
   if ($('cms-batch-del-btn')) $('cms-batch-del-btn').classList.toggle('hidden', !access.isAdmin);
+  ['clear-products-btn', 'clear-batches-btn', 'clear-sales-btn'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !access.isAdmin); });
   if ($('stockin-form')) $('stockin-form').classList.toggle('hidden', !canStock);
   if ($('purchase-scan-btn')) $('purchase-scan-btn').classList.toggle('hidden', !canStock);
   if ($('open-ai-purchase-btn')) $('open-ai-purchase-btn').classList.toggle('hidden', !canStock);
@@ -3358,20 +3359,26 @@ function updateDangerConfirmBtn() {
   if ($('execute-danger-wipe-btn')) $('execute-danger-wipe-btn').disabled = !(okText && anyChecked);
 }
 
-if ($('open-danger-zone-btn')) {
-  $('open-danger-zone-btn').onclick = () => {
+function openDangerZone(preset = []) {
+  {
     if (!getEffectiveAccess().isAdmin) return showToast('error', '僅最高權限管理員可使用此功能');
     if ($('dz-cnt-products')) $('dz-cnt-products').textContent = String(products.length);
     if ($('dz-cnt-suppliers')) $('dz-cnt-suppliers').textContent = String(suppliers.length);
     if ($('dz-cnt-sales')) $('dz-cnt-sales').textContent = String(sales.length);
     if ($('dz-cnt-batches')) $('dz-cnt-batches').textContent = String(batches.length);
     if ($('dz-cnt-adjustments')) $('dz-cnt-adjustments').textContent = String(adjustments.length);
-    document.querySelectorAll('.dz-chk').forEach(chk => { chk.checked = false; });
+    document.querySelectorAll('.dz-chk').forEach(chk => { chk.checked = preset.includes(chk.value); });
     if ($('danger-confirm-input')) $('danger-confirm-input').value = '';
     updateDangerConfirmBtn();
     $('danger-zone-modal')?.classList.remove('hidden');
-  };
+  }
 }
+if ($('open-danger-zone-btn')) $('open-danger-zone-btn').onclick = () => openDangerZone([]);
+[
+  ['clear-products-btn', ['products']],
+  ['clear-batches-btn', ['batches', 'inventory_adjustments']],
+  ['clear-sales-btn', ['sales']]
+].forEach(([id, preset]) => { if ($(id)) $(id).onclick = () => openDangerZone(preset); });
 if ($('close-danger-modal-btn')) $('close-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
 if ($('cancel-danger-modal-btn')) $('cancel-danger-modal-btn').onclick = () => $('danger-zone-modal')?.classList.add('hidden');
 if ($('danger-backup-btn')) $('danger-backup-btn').onclick = () => $('export-backup-btn')?.click();
@@ -4235,7 +4242,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.30.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.31.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4349,7 +4356,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.30.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.31.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4411,7 +4418,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.30.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.31.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4484,7 +4491,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.30.0: 批次實盤模式 ----------------
+// ---------------- v1.31.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4591,7 +4598,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.30.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.31.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

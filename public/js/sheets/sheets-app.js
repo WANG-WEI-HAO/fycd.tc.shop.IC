@@ -1,12 +1,12 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.30.0';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.30.0';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.30.0';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.30.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.30.0';
-import { attachUniverTouchController } from '../office-touch.js?v=1.30.0';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.30.0';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.31.0';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.31.0';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.31.0';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.31.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.31.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.31.0';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.31.0';
 
 initPWA();
 
@@ -716,7 +716,9 @@ function updateSheetRangeInPlace(fWb, sheetId, headers, rowArrays) {
 }
 
 function applyErpProductsToWorkbook(products, { forceReload = false, silent = true } = {}) {
-  if (!products || !products.length) return;
+  if (!products) return;
+  // 商品被清空：僅在先前已有資料時，將三頁簽重置為「只留欄位表頭」
+  if (!products.length && !lastAppliedErpDigest) return;
   if (currentSmartFile && !forceReload) return;
   const digest = computeProductsDigest(products);
   if (!forceReload && digest === lastAppliedErpDigest) return;
@@ -743,7 +745,7 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
       Number(snap?.sheets?.sheet_products?.rowCount) || 0
     );
     let patchedInPlace = false;
-    if (!forceReload && wb && maxSheetCap >= rows.length + 5) {
+    if (!forceReload && wb && rows.length && maxSheetCap >= rows.length + 5) {
       const ok1 = updateSheetRangeInPlace(wb, 'sheet_barcode', BARCODE_HEADERS, rows.map(rowToBarcodeValues));
       const ok2 = updateSheetRangeInPlace(wb, 'sheet_shelf', SHELF_HEADERS, rows.map(rowToShelfValues));
       const ok3 = updateSheetRangeInPlace(wb, 'sheet_products', MASTER_HEADERS, rows.map(rowToMasterValues));
@@ -1168,7 +1170,7 @@ onAuthStateChanged(auth, async user => {
     erpProductsList = products;
     erpProductsById = new Map(products.map(p => [p.id, p]));
     try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products)); } catch {}
-    if (products.length > 0 && !currentSmartFile) {
+    if (!currentSmartFile) {
       applyErpProductsToWorkbook(products, { forceReload: false, silent: true });
     }
   }, err => {
