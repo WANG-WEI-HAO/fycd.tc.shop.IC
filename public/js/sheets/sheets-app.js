@@ -1,9 +1,9 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.12';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.12';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.12';
-import { attachUniverTouchController } from '../office-touch.js?v=1.24.12';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.13';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.13';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.13';
+import { attachUniverTouchController } from '../office-touch.js?v=1.24.13';
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';

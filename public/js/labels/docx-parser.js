@@ -164,10 +164,16 @@ export async function parseDocxFile(file) {
   if (!tbl) throw new Error('Word 檔內沒有找到表格，目前僅支援表格型貨架價卡 .docx');
 
   const tblGrid = wFirst(tbl, 'tblGrid');
-  const allColWidths = wChildren(tblGrid, 'gridCol')
+  let allColWidths = wChildren(tblGrid, 'gridCol')
     .map(gc => round2((parseFloat(wAttr(gc, 'w')) || 2000) * TWIP_TO_MM));
 
   const trList = wChildren(tbl, 'tr');
+  if (!allColWidths.length && trList.length) {
+    const inferredCols = Math.max(1, wChildren(trList[0], 'tc').length);
+    const usableW = Math.max(20, pageWidth - marginLeft - marginRight);
+    const eachW = round2(usableW / inferredCols);
+    allColWidths = Array.from({ length: inferredCols }, () => eachW);
+  }
   const rowHeights = trList.map(tr => {
     const trPr = wFirst(tr, 'trPr');
     const trH = wFirst(trPr, 'trHeight');
@@ -181,7 +187,7 @@ export async function parseDocxFile(file) {
   const colWidthsMm = allColWidths.slice(0, takeCols);
   const labelWidth = round2(colWidthsMm.reduce((s, w) => s + w, 0)) || round2(pageWidth - marginLeft - marginRight);
   const firstRowH = rowHeights[0] || 27.8;
-  const usableRows = isTwoUpFourCol ? 1 : Math.min(rowHeights.length, 6);
+  const usableRows = isTwoUpFourCol ? 1 : Math.min(rowHeights.length, 12);
   const rowHeightsMm = isTwoUpFourCol ? [firstRowH] : rowHeights.slice(0, usableRows);
   const labelHeight = round2(rowHeightsMm.reduce((s, h) => s + h, 0));
 

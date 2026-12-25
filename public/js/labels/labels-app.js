@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.12';
+} from '../config.js?v=1.24.13';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.12';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.12';
-import { initPWA } from '../pwa.js?v=1.24.12';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.12';
-import { parseBtwFile } from './btw-parser.js?v=1.24.12';
-import { parseDocxFile } from './docx-parser.js?v=1.24.12';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.12';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.12';
+} from '../firebase.js?v=1.24.13';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.13';
+import { initPWA } from '../pwa.js?v=1.24.13';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.13';
+import { parseBtwFile } from './btw-parser.js?v=1.24.13';
+import { parseDocxFile } from './docx-parser.js?v=1.24.13';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.13';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.13';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.12';
+} from './tspl-webusb.js?v=1.24.13';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -3232,7 +3232,7 @@ $('bt-drop-zone').addEventListener('drop', e => {
   if (!file) return;
   e.preventDefault();
   const lower = file.name.toLowerCase();
-  if (lower.endsWith('.btw') || lower.endsWith('.json')) handleBtwFileImport(file);
+  if (lower.endsWith('.btw') || lower.endsWith('.docx') || lower.endsWith('.json')) handleBtwFileImport(file);
   else if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) handleExcelUpload(file);
 });
 
@@ -4997,7 +4997,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.12 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.13 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5513,7 +5513,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.12 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.13 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
