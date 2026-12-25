@@ -652,6 +652,42 @@
           <h2>盤點與盤損統計</h2>
           <span class="tag stock">管理員 / 倉管</span>
         </div>
+        <div class="diagram">
+          <svg viewBox="0 0 680 124" xmlns="http://www.w3.org/2000/svg">
+            <rect x="10" y="10" width="136" height="30" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+            <text x="78" y="29" text-anchor="middle" font-size="10.5" font-weight="700" fill="#065f46">進貨入庫（+qty）</text>
+
+            <rect x="10" y="47" width="136" height="30" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+            <text x="78" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991b1b">銷售扣庫（−qty）</text>
+
+            <rect x="10" y="84" width="136" height="30" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="78" y="103" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e3a8a">退貨回補（+qty）</text>
+
+            <path d="M150 25 L196 52 M150 62 L196 62 M150 99 L196 72" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr-inv)"/>
+
+            <rect x="202" y="22" width="234" height="80" rx="10" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+            <text x="319" y="46" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f172a">inventory_adjustments 流水帳</text>
+            <text x="319" y="65" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0284c7">beforeStock + delta = afterStock</text>
+            <text x="319" y="83" text-anchor="middle" font-size="9.5" fill="#475569">綁定 serverTimestamp・createdBy・saleId</text>
+            <text x="319" y="96" text-anchor="middle" font-size="9" fill="#64748b">（不可竄改／僅管理員可重置）</text>
+
+            <path d="M484 25 L442 52 M484 62 L442 62 M484 99 L442 72" stroke="#d97706" stroke-width="1.6" marker-end="url(#arr-inv-o)"/>
+
+            <rect x="490" y="10" width="180" height="30" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+            <text x="580" y="29" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">盤點調整 / 期初入帳（±）</text>
+
+            <rect x="490" y="47" width="180" height="30" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+            <text x="580" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#9a3412">報廢耗損（−qty · 計盤損）</text>
+
+            <rect x="490" y="84" width="180" height="30" rx="8" fill="#fdf2f8" stroke="#db2777" stroke-width="1.5"/>
+            <text x="580" y="103" text-anchor="middle" font-size="10.5" font-weight="700" fill="#9d174d">內部領用（−qty · 計成本）</text>
+
+            <defs>
+              <marker id="arr-inv" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#64748b"/></marker>
+              <marker id="arr-inv-o" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#d97706"/></marker>
+            </defs>
+          </svg>
+        </div>
         <ul>
           <li>支援 4 種調整類型：<strong>盤點調整</strong>（填實盤數）、<strong>期初入帳</strong>（填實盤數）、<strong>報廢耗損</strong>（填扣除數）、<strong>內部領用</strong>（填扣除數），並提供<strong>多品項批次實盤模式</strong>。</li>
           <li>輸入後會即時預覽調整前／後差異；若調整後為負數或單次異動 ≥ 50 件會跳出二次確認。</li>
@@ -793,6 +829,50 @@
           <span class="step-badge">11</span>
           <h2>PWA 更新與常見問題</h2>
           <span class="tag">維護</span>
+        </div>
+        <div class="diagram">
+          <svg viewBox="0 0 680 162" xmlns="http://www.w3.org/2000/svg">
+            <rect x="10" y="18" width="150" height="106" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+            <text x="85" y="38" text-anchor="middle" font-size="11.5" font-weight="800" fill="#1e3a8a">瀏覽器 / PWA 前端</text>
+            <text x="85" y="56" text-anchor="middle" font-size="9.5" fill="#334155">/pos ・ /admin/*</text>
+            <text x="85" y="71" text-anchor="middle" font-size="9.5" fill="#334155">/labels ・ /sheets ・ /docs</text>
+            <text x="85" y="88" text-anchor="middle" font-size="9" fill="#0284c7">Service Worker 快取</text>
+            <text x="85" y="103" text-anchor="middle" font-size="9" fill="#059669">同電腦 BroadcastChannel (0元)</text>
+
+            <path d="M164 46 L208 32 M164 71 L208 71 M164 96 L208 110" stroke="#475569" stroke-width="1.6" marker-end="url(#arr-arch)"/>
+
+            <rect x="214" y="12" width="178" height="36" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+            <text x="303" y="28" text-anchor="middle" font-size="10.5" font-weight="800" fill="#92400e">Firebase Auth + App Check</text>
+            <text x="303" y="42" text-anchor="middle" font-size="9" fill="#b45309">Google 登入 · 核准與 email_verified</text>
+
+            <rect x="214" y="53" width="178" height="44" rx="8" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.8"/>
+            <text x="303" y="70" text-anchor="middle" font-size="10.5" font-weight="800" fill="#5b21b6">Cloud Functions (asia-east1)</text>
+            <text x="303" y="83" text-anchor="middle" font-size="8.8" fill="#6d28d9">posCheckout(50/20)・posVoidSale</text>
+            <text x="303" y="94" text-anchor="middle" font-size="8.8" fill="#6d28d9">posPartialReturn・03:30 清理排程</text>
+
+            <rect x="214" y="102" width="178" height="32" rx="8" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.5"/>
+            <text x="303" y="122" text-anchor="middle" font-size="10" font-weight="700" fill="#0c4a6e">Firestore Rules 直連（即時監聽）</text>
+
+            <path d="M396 75 L446 75 M396 118 L446 92" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-arch-g)"/>
+
+            <rect x="452" y="22" width="218" height="92" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+            <text x="561" y="42" text-anchor="middle" font-size="11.5" font-weight="800" fill="#065f46">Cloud Firestore (default)</text>
+            <text x="561" y="59" text-anchor="middle" font-size="9.5" fill="#047857">products・batches・suppliers</text>
+            <text x="561" y="74" text-anchor="middle" font-size="9.5" fill="#047857">sales・inventory_adjustments・daily_closes</text>
+            <text x="561" y="89" text-anchor="middle" font-size="9.5" fill="#047857">collab_docs / presence（400ms 節流）</text>
+            <text x="561" y="104" text-anchor="middle" font-size="9" fill="#64748b">完整保留 fycd_tc_sites* 組織網站規則</text>
+
+            <rect x="10" y="132" width="320" height="24" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+            <text x="170" y="148" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">Artifact Registry：保留最新 2 版・超過 7 天自動清除</text>
+
+            <rect x="342" y="132" width="328" height="24" rx="6" fill="#fff7ed" stroke="#f59e0b" stroke-width="1.2"/>
+            <text x="506" y="148" text-anchor="middle" font-size="9.5" font-weight="700" fill="#9a3412">Blaze 預算警示：每月 NT$ 100（50% / 90% / 100% Email）</text>
+
+            <defs>
+              <marker id="arr-arch" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#475569"/></marker>
+              <marker id="arr-arch-g" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#059669"/></marker>
+            </defs>
+          </svg>
         </div>
         <ul>
           <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.1</span>），對照線上 <span class="code">version.json</span>。</li>
