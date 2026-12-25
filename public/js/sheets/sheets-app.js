@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.3';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.3';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.3';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.3';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.3';
-import { createCollabController } from '../collab-engine.js?v=1.33.3';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.33.3';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.4';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.4';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.4';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.4';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.4';
+import { createCollabController } from '../collab-engine.js?v=1.33.4';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.33.4';
 
 initPWA();
 
@@ -356,26 +356,43 @@ function switchSheetRoom(roomId) {
   collab.setRoom(roomId);
 }
 
-function scheduleCollabWorkbookPush() {
-  if (isApplyingRemoteSync || !collab) return;
+let lastSheetSnapshotDigest = '';
+let lastCollabPushFailed = false;
+
+function computeWorkbookDigest(snap) {
+  try {
+    return JSON.stringify(snap?.sheets || {});
+  } catch {
+    return '';
+  }
+}
+
+function scheduleCollabWorkbookPush(precomputedSnap = null, precomputedDigest = '') {
+  if (isApplyingRemoteSync || !collab || !currentUser || !currentUserApproved) return;
   clearTimeout(collabPushTimer);
-  collab.markEdited();
   collabPushTimer = setTimeout(async () => {
-    if (!univerAPI || isApplyingRemoteSync) return;
+    if (!univerAPI || isApplyingRemoteSync || !currentUser || !currentUserApproved) return;
     try {
       const wb = univerAPI.getActiveWorkbook?.();
-      const snap = wb?.save?.();
+      const snap = precomputedSnap || wb?.save?.();
       if (!snap) return;
+      const digest = precomputedDigest || computeWorkbookDigest(snap);
+      if (digest && digest === lastSheetSnapshotDigest) return;
+      collab.markEdited();
       const sheetNames = (snap.sheetOrder || []).map(id => snap.sheets?.[id]?.name).filter(Boolean);
       const res = await collab.pushSnapshot(snap, {
         title: currentSmartFile?.name || snap.name || `崇元標籤工作簿_${getTaipeiDateISO()}`,
         ext: currentSmartFile?.ext || 'xlsx',
         sheetNames
       });
-      if (res === 'too_large') {
+      if (res === 'ok' || res === 'local') {
+        lastSheetSnapshotDigest = digest;
+        lastCollabPushFailed = false;
+      } else if (res === 'too_large') {
         toast('提醒：此工作簿含大型圖片超過雲端單檔上限（900KB），僅同步本機視窗');
       }
     } catch (err) {
+      lastCollabPushFailed = true;
       setSyncBadge('雲端同步失敗：' + (err?.message || err), 'warn');
     }
   }, 650);
@@ -1220,11 +1237,19 @@ function parseSheetObjectRows(sheetSnap) {
 }
 
 function scheduleLocalSheetToErpSync() {
-  if (isApplyingRemoteSync) return;
-  scheduleCollabWorkbookPush();
+  if (isApplyingRemoteSync || !univerAPI || !currentUser || !currentUserApproved) return;
   clearTimeout(localEditSyncTimer);
-  setSyncBadge('⏳ 偵測到儲存格修改，準備同步…', 'busy');
   localEditSyncTimer = setTimeout(() => {
+    if (!univerAPI || isApplyingRemoteSync || !currentUser || !currentUserApproved) return;
+    const wb = univerAPI.getActiveWorkbook?.();
+    const snap = wb?.save?.();
+    if (!snap || !snap.sheets) return;
+    const digest = computeWorkbookDigest(snap);
+    if (digest && digest === lastSheetSnapshotDigest) {
+      return;
+    }
+    setSyncBadge('⏳ 同步中…', 'busy');
+    scheduleCollabWorkbookPush(snap, digest);
     syncActiveWorkbookToErp({ manual: false }).catch(err => {
       console.warn('[sheets-app] auto-sync warning:', err);
     });
@@ -1440,7 +1465,7 @@ async function syncActiveWorkbookToErp({ manual = false } = {}) {
     } else if (!canSyncErpProducts) {
       setSyncBadge(`🔒 唯讀權限：已同步標籤欄位（需倉管／管理員權限方可修改進銷存主檔）`, 'warn');
       if (manual) toast('目前帳號無庫存管理權限，已同步本機標籤欄位但未改動雲端進銷存主檔');
-    } else {
+    } else if (!lastCollabPushFailed || manual) {
       setSyncBadge(`✓ 進銷存與試算表三頁簽已保持一致（${timeTxt}）`, 'ok');
       if (manual) toast('試算表與進銷存商品庫目前已完全一致！');
     }

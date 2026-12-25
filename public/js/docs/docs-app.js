@@ -1,15 +1,15 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.3';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.3';
-import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.3';
-import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.3';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.3';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.3';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.3';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.3';
-import { createCollabController } from '../collab-engine.js?v=1.33.3';
-import { initPWA } from '../pwa.js?v=1.33.3';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.4';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.4';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.4';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.4';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.4';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.4';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.4';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.4';
+import { createCollabController } from '../collab-engine.js?v=1.33.4';
+import { initPWA } from '../pwa.js?v=1.33.4';
 
 initPWA();
 
@@ -189,21 +189,11 @@ function disposeUniverDoc() {
 }
 
 function scheduleDocCollabPush() {
-  if (isApplyingRemoteDoc) return;
-  const edit = collab?.markEdited();
-  lastLocalDocEditAt = Date.now();
-  if (collab) {
-    collab.updateLocalState({ isEditing: true });
-    clearTimeout(docIdleEditingTimer);
-    docIdleEditingTimer = setTimeout(() => {
-      collab?.updateLocalState({ isEditing: false });
-    }, 1800);
-  }
-  setDocSyncBadge('⏳ 偵測到修改，同步中…', 'busy');
+  if (isApplyingRemoteDoc || !univerAPI || !currentUser || !currentUserApproved) return;
   clearTimeout(localDocPushTimer);
   const targetRoom = activeDocRoomId;
   localDocPushTimer = setTimeout(async () => {
-    if (!univerAPI || isApplyingRemoteDoc) return;
+    if (!univerAPI || isApplyingRemoteDoc || !currentUser || !currentUserApproved) return;
     try {
       const fDoc = univerAPI.getActiveDocument?.();
       const snap = fDoc?.save?.() || fDoc?.getSnapshot?.();
@@ -211,10 +201,18 @@ function scheduleDocCollabPush() {
       const normalized = normalizeDocSnapshot(snap);
       const digest = JSON.stringify(normalized.body || '') + '|' + (normalized.title || '');
       if (digest === lastDocSnapshotDigest) {
-        collab?.cancelUnchanged(edit);
-        setDocSyncBadge('內容未變更', 'ok');
         return;
       }
+      const edit = collab?.markEdited();
+      lastLocalDocEditAt = Date.now();
+      if (collab) {
+        collab.updateLocalState({ isEditing: true });
+        clearTimeout(docIdleEditingTimer);
+        docIdleEditingTimer = setTimeout(() => {
+          collab?.updateLocalState({ isEditing: false });
+        }, 1800);
+      }
+      setDocSyncBadge('⏳ 同步中…', 'busy');
       await safeLocalSave(DOCS_CACHE_KEY, JSON.stringify(normalized));
       if (collab && targetRoom === activeDocRoomId) {
         const res = await collab.pushSnapshot(normalized, { title: currentDocTitle || normalized.title || '共用文件' });
@@ -234,7 +232,7 @@ function scheduleDocCollabPush() {
     } catch (err) {
       setDocSyncBadge('⚠ 同步失敗：' + (err?.message || err), 'warn');
     }
-  }, 480);
+  }, 550);
 }
 
 function bindDocCommandSyncListener() {
@@ -243,28 +241,38 @@ function bindDocCommandSyncListener() {
     if (isApplyingRemoteDoc) return;
     const id = String(cmd?.id || '').toLowerCase();
     if (!id) return;
-    // 略過純游標移動、選取、捲動與 UI 對話框開啟命令
+    // 略過純游標移動、點擊、選取、捲動、縮放與 UI 切換命令
     if (
       id.includes('.operation.')
-      || id.includes('set-selections')
-      || id.includes('set-text-selections')
+      || id.includes('selection')
       || id.includes('move-cursor')
+      || id.includes('caret')
       || id.includes('scroll')
-      || id.includes('select-all')
+      || id.includes('select-')
       || id.includes('focus')
+      || id.includes('zoom')
+      || id.includes('switch-')
+      || id.includes('resize')
+      || id.includes('toggle-')
+      || id.includes('hover')
+      || id.includes('click')
     ) {
       return;
     }
     if (
-      id.startsWith('doc.command.')
-      || id.startsWith('doc.mutation.')
+      id.startsWith('doc.mutation.')
       || id.startsWith('doc.table.')
       || id.includes('rich-text')
-      || id.includes('insert-table')
-      || id.includes('insert-image')
+      || id.includes('insert-')
+      || id.includes('delete-')
+      || id.includes('remove-')
+      || id.includes('replace')
+      || id.includes('paste')
+      || id.includes('cut')
+      || id.includes('set-text')
+      || id.includes('set-style')
       || id.includes('hyper-link')
       || id.includes('comment')
-      || id.includes('replace')
       || id.includes('table-of-contents')
     ) {
       scheduleDocCollabPush();
