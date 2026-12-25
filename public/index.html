@@ -14,7 +14,7 @@
   <title>崇元福利社智慧核｜POS 進銷存管理</title>
   <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <link rel="stylesheet" href="/css/app.css?v=1.26.0" />
+  <link rel="stylesheet" href="/css/app.css?v=1.26.1" />
 </head>
 <body>
   <div id="toast-container"></div>
@@ -75,7 +75,7 @@
         新帳號首次登入後，須經管理員核准才可使用 POS 與後台資料。
       </div>
       <div class="d-flex justify-content-center align-items-center mt-3" style="gap:10px;font-size:0.76rem;">
-        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.26.0</span>
+        <span style="color:rgba(114,239,221,0.72);" data-app-version-label>v1.26.1</span>
         <span style="color:rgba(255,255,255,0.3);">·</span>
         <a href="/guide.html" style="color:#72efdd;text-decoration:none;">查看操作說明書</a>
       </div>
@@ -317,7 +317,7 @@
         <div class="text-center mb-3">
           <h2 class="text-white font-weight-bold page-title mb-0">
             進銷存管理
-            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.26.0</span>
+            <span class="badge badge-pill ml-2 align-middle" style="background:rgba(114,239,221,0.16);color:#72efdd;font-size:0.72rem;font-weight:600;" data-app-version-label>v1.26.1</span>
           </h2>
         </div>
 
@@ -478,8 +478,8 @@
               <div id="cms-batch-bar" class="alert alert-info py-2 px-3 mb-2 d-flex flex-wrap justify-content-between align-items-center hidden" style="gap:8px;">
                 <span class="small font-weight-bold text-dark">已勾選 <span id="cms-sel-count" class="tabular-nums text-primary">0</span> 項商品<button id="cms-select-all-filtered-btn" type="button" class="btn btn-link btn-sm py-0 px-1 ml-1 font-weight-bold hidden" style="vertical-align:baseline;">全選全部篩選結果</button> — 直接套印：</span>
                 <div class="d-flex flex-wrap" style="gap:6px;">
-                  <button id="cms-print-shelf-small" type="button" class="btn btn-success btn-sm py-0 px-2 font-weight-bold" title="A4 橫印 12 張（雙卡同品＝6 品/頁）">🏷 印貨架小卡 (130.7×27.8)</button>
-                  <button id="cms-print-shelf-large" type="button" class="btn btn-primary btn-sm py-0 px-2 font-weight-bold" title="A4 橫印 8 張（雙卡同品＝4 品/頁）">🏷 印貨架大卡 (130.7×40.75)</button>
+                  <button id="cms-print-shelf-small" type="button" class="btn btn-success btn-sm py-0 px-2 font-weight-bold" title="A4 橫印排滿 14 張（7列×2欄，雙卡同品＝7 品/頁）">🏷 印貨架小卡 (130.7×27.8)</button>
+                  <button id="cms-print-shelf-large" type="button" class="btn btn-primary btn-sm py-0 px-2 font-weight-bold" title="A4 橫印排滿 10 張（5列×2欄，雙卡同品＝5 品/頁）">🏷 印貨架大卡 (130.7×40.75)</button>
                   <button id="cms-print-stickers" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 font-weight-bold" title="帶入條碼工作台印製條碼貼紙">║█║ 印條碼貼紙</button>
                   <button id="cms-clear-sel-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">取消勾選</button>
                   <button id="cms-batch-del-btn" type="button" class="btn btn-danger btn-sm py-0 px-2 font-weight-bold hidden">🗑 批次刪除所選</button>
@@ -1269,7 +1269,7 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=1.26.0"></script>
+  <script type="module" src="/js/app.js?v=1.26.1"></script>
 
   <!-- 系統自定義數字鍵盤 -->
   <div id="numpad-overlay" class="numpad-overlay hidden" role="dialog" aria-modal="true" aria-label="自定義數字鍵盤">
@@ -1416,6 +1416,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-  <script src="/js/numpad.js?v=1.26.0" defer></script>
+  <script src="/js/numpad.js?v=1.26.1" defer></script>
 </body>
 </html>

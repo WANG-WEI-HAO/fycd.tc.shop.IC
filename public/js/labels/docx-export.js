@@ -161,13 +161,72 @@ function renderRunXml(text, opts = {}) {
   return lines.map((line, i) => `${i > 0 ? '<w:r><w:br/></w:r>' : ''}<w:r>${rPr}<w:t xml:space="preserve">${escXml(line)}</w:t></w:r>`).join('');
 }
 
-function renderCellXml(cell, widthTwip, rec, tableObj) {
+function measureDocxEm(str) {
+  let em = 0;
+  for (const ch of String(str || '')) {
+    const code = ch.codePointAt(0) || 0;
+    em += (code > 0x2E7F || (code >= 0xFF01 && code <= 0xFF60)) ? 1.02 : 0.58;
+  }
+  return em;
+}
+
+function computeDocxCellFitScale(segRuns, availWmm, availHmm) {
+  if (!segRuns.length || availWmm <= 0 || availHmm <= 0) return 1;
+  const ptToMm = 25.4 / 72;
+  const logicalLines = [[]];
+  for (const sr of segRuns) {
+    const parts = String(sr.text ?? '').split(/\r?\n/);
+    parts.forEach((part, idx) => {
+      if (idx > 0) logicalLines.push([]);
+      if (part.length > 0) {
+        logicalLines[logicalLines.length - 1].push({
+          ems: measureDocxEm(part),
+          sizeMm: (Number(sr.sizePt) || 12) * ptToMm
+        });
+      }
+    });
+  }
+  const nonEmpty = logicalLines.filter(ln => ln.length > 0);
+  if (!nonEmpty.length) return 1;
+
+  const evalLayout = sc => {
+    let maxW = 0;
+    let noWrapH = 0;
+    let wrappedH = 0;
+    for (const ln of nonEmpty) {
+      let lw = 0;
+      let lMax = 0;
+      for (const seg of ln) {
+        lw += seg.ems * seg.sizeMm * sc;
+        if (seg.sizeMm * sc > lMax) lMax = seg.sizeMm * sc;
+      }
+      if (lw > maxW) maxW = lw;
+      const lh = lMax * 1.18;
+      noWrapH += lh;
+      const wraps = Math.max(1, Math.ceil(lw / Math.max(2, availWmm * 0.98)));
+      wrappedH += wraps * lh;
+    }
+    return { maxW, noWrapH, wrappedH };
+  };
+
+  const base = evalLayout(1);
+  if (base.maxW <= availWmm * 0.98 && base.noWrapH <= availHmm * 0.95) return 1;
+  const cleanScale = Math.min(1, (availWmm * 0.95) / Math.max(0.1, base.maxW), (availHmm * 0.93) / Math.max(0.1, base.noWrapH));
+  if (cleanScale >= 0.68 || nonEmpty.length === 1) return Math.max(0.45, cleanScale);
+  for (let sc = 0.92; sc >= 0.45; sc -= 0.04) {
+    if (evalLayout(sc).wrappedH <= availHmm * 0.92) return sc;
+  }
+  return 0.45;
+}
+
+function renderCellXml(cell, widthTwip, rec, tableObj, cellWmm = 0, cellHmm = 0) {
   const isObj = cell && typeof cell === 'object';
   const hAlignRaw = (isObj && (cell.hAlign || cell.align)) || 'left';
   const jc = hAlignRaw === 'right' ? 'right' : (hAlignRaw === 'center' ? 'center' : 'left');
   const vAlignRaw = (isObj && cell.vAlign) || 'middle';
   const vAlign = vAlignRaw === 'middle' ? 'center' : (vAlignRaw === 'bottom' ? 'bottom' : 'top');
-  const padTwip = mmToTwip(isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.8);
+  const padMm = isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.8;
+  const padTwip = mmToTwip(padMm);
   const bg = (isObj && cell.bgColor) ? String(cell.bgColor).replace('#', '') : 'FFFFFF';
   const b = isObj && cell.borders ? cell.borders : {};
   const dMm = Number(tableObj?.strokeMm) || 0.35;
@@ -176,14 +235,26 @@ function renderCellXml(cell, widthTwip, rec, tableObj) {
 
   const tcPr = `<w:tcPr><w:tcW w:w="${widthTwip}" w:type="dxa"/>${gridSpan}<w:tcBorders>${borderTagXml('top', b.t, dMm, dCol)}${borderTagXml('left', b.l, dMm, dCol)}${borderTagXml('bottom', b.b, dMm, dCol)}${borderTagXml('right', b.r, dMm, dCol)}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="${escXml(bg)}"/><w:tcMar><w:top w:w="${padTwip}" w:type="dxa"/><w:bottom w:w="${padTwip}" w:type="dxa"/><w:left w:w="${padTwip}" w:type="dxa"/><w:right w:w="${padTwip}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${vAlign}"/></w:tcPr>`;
 
+  const availWmm = cellWmm > 0 ? Math.max(4, cellWmm - padMm * 2 - dMm) : 0;
+  const availHmm = cellHmm > 0 ? Math.max(3, cellHmm - padMm * 2 - dMm) : 0;
+
   let runsXml = '';
   if (isObj && Array.isArray(cell.runs) && cell.runs.length) {
-    runsXml = cell.runs.map(rn => renderRunXml(resolveDocxToken(rn.text || '', rec), rn)).join('');
+    const resolved = cell.runs.map(rn => ({
+      rn,
+      text: resolveDocxToken(rn.text || '', rec),
+      sizePt: Number(rn.sizePt) || Number(tableObj?.fontPt) || 12
+    }));
+    const sc = (availWmm > 0 && availHmm > 0) ? computeDocxCellFitScale(resolved, availWmm, availHmm) : 1;
+    runsXml = resolved.map(({ rn, text, sizePt }) => renderRunXml(text, { ...rn, sizePt: sizePt * sc })).join('');
   } else {
     const raw = isObj ? (cell.text || '') : String(cell || '');
-    runsXml = renderRunXml(resolveDocxToken(raw, rec), { sizePt: Number(tableObj?.fontPt) || 12, font: 'Microsoft JhengHei', weight: isObj && cell.bold ? 700 : 400 });
+    const resolvedText = resolveDocxToken(raw, rec);
+    const basePt = Number(tableObj?.fontPt) || 12;
+    const sc = (availWmm > 0 && availHmm > 0) ? computeDocxCellFitScale([{ text: resolvedText, sizePt: basePt }], availWmm, availHmm) : 1;
+    runsXml = renderRunXml(resolvedText, { sizePt: basePt * sc, font: 'Microsoft JhengHei', weight: isObj && cell.bold ? 700 : 400 });
   }
-  return `<w:tc>${tcPr}<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0" w:line="260" w:lineRule="auto"/></w:pPr>${runsXml}</w:p></w:tc>`;
+  return `<w:tc>${tcPr}<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0" w:line="245" w:lineRule="auto"/></w:pPr>${runsXml}</w:p></w:tc>`;
 }
 
 /**
@@ -256,11 +327,11 @@ export function buildLabelTableDocxBlob(template, records = []) {
             : 1;
           let spanWidthMm = 0;
           for (let k = 0; k < cs; k++) spanWidthMm += Number(cardColWidthsMm[c + k]) || 0;
-          rowCells += renderCellXml(rawCell, mmToTwip(spanWidthMm), rec || {}, tblObj);
+          rowCells += renderCellXml(rawCell, mmToTwip(spanWidthMm), rec || {}, tblObj, spanWidthMm, rowHmm);
           if (cs > 1) c += cs - 1;
         }
       }
-      rowsXml.push(`<w:tr><w:trPr><w:trHeight w:val="${mmToTwip(rowHmm)}" w:hRule="atLeast"/></w:trPr>${rowCells}</w:tr>`);
+      rowsXml.push(`<w:tr><w:trPr><w:trHeight w:val="${mmToTwip(rowHmm)}" w:hRule="exact"/></w:trPr>${rowCells}</w:tr>`);
     }
   }
 

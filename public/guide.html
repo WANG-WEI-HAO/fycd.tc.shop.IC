@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.26.0</span>
+        <span class="ver-pill">v1.26.1</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -697,18 +697,18 @@
       </article>
 
       <!-- 10. 條碼與貨架標籤設計列印工作台 -->
-      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 貨架小卡 貨架大卡 選商品印貨架卡 雙卡同品 表格 合併儲存格 富文字 docx xlsx google docs sheets 試算表 文件 鎖定紙張 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
+      <article id="sec-labels" class="guide-card" data-keywords="條碼 標籤 貨架小卡 貨架大卡 選商品印貨架卡 雙卡同品 自動排滿整頁 多商品遞補 滿版 表格 合併儲存格 富文字 docx xlsx google docs sheets 試算表 文件 鎖定紙張 bartender btw tspl zpl escpos webusb wifi airprint mopria tsc ttp-345 zebra godex argox xprinter gprinter 店內列印主機 列印 1x3 a4 a5 b5 直印 橫印 等比放大 參照單 套印 範本 雲端範本庫">
         <div class="card-head">
           <span class="step-badge">10</span>
           <h2>條碼與貨架卡工作台（<span class="code">/labels</span> · 含進階試算表 <span class="code">/sheets</span> 與進階文件 <span class="code">/docs</span>）</h2>
           <span class="tag stock">進銷存 / 列印</span>
         </div>
-        <p>點擊頂部導覽列 <strong>「條碼標籤」</strong>（或直達 <span class="code">/labels</span>）即可印製門市所有<strong>貨架價卡（小卡／大卡）</strong>與<strong>條碼貼紙</strong>。系統採用<strong>「日常極簡選商品」＋「進階自由排版」雙軌設計</strong>：一般印貨架卡只要勾選系統既有商品即可一步出紙；遇到特殊欄位或客製版型時，再使用畫布、資料表、進階試算表（<span class="code">/sheets</span>）或進階文件（<span class="code">/docs</span>）。</p>
+        <p>點擊頂部導覽列 <strong>「條碼標籤」</strong>（或直達 <span class="code">/labels</span>）即可印製門市所有<strong>貨架價卡（小卡／大卡）</strong>與<strong>條碼貼紙</strong>。系統採用<strong>「日常極簡選商品」＋「自訂表格一鍵排滿 A4 多品遞補」雙軌設計</strong>：不論選擇 <strong>A4 橫印</strong>或 <strong>A4 直印</strong>，皆會自動計算最大排數×欄數填滿整張紙、絕不浪費紙張。</p>
         <div class="diagram-box">
           <svg viewBox="0 0 680 182" xmlns="http://www.w3.org/2000/svg">
             <!-- 軌道 A：日常最簡流程 -->
             <rect x="8" y="10" width="664" height="74" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8"/>
-            <text x="22" y="29" font-size="11.5" font-weight="800" fill="#15803d">★ 日常最簡流程（免開試算表・10 秒印出）</text>
+            <text x="22" y="29" font-size="11.5" font-weight="800" fill="#15803d">★ 日常最簡流程（免開試算表・A4 直／橫印皆自動填滿不浪費紙張）</text>
             <rect x="22" y="37" width="192" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
             <text x="118" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">1. 點「🏷 選商品印貨架卡」</text>
             <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於產品管理直接勾選商品</text>
@@ -716,24 +716,24 @@
             <polygon points="238,56 231,51 231,61" fill="#16a34a"/>
             <rect x="240" y="37" width="206" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
             <text x="343" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">2. 選「貨架小卡 / 貨架大卡」</text>
-            <text x="343" y="68" text-anchor="middle" font-size="10.5" fill="#475569">130.7×27.8 / 130.7×40.75 · 自動拆規格</text>
+            <text x="343" y="68" text-anchor="middle" font-size="10.5" fill="#475569">A4橫14/10張・A4直20/14張滿版</text>
             <line x1="446" y1="56" x2="470" y2="56" stroke="#16a34a" stroke-width="2"/>
             <polygon points="470,56 463,51 463,61" fill="#16a34a"/>
             <rect x="472" y="37" width="186" height="38" rx="8" fill="#16a34a"/>
             <text x="565" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3. 直接列印 / 下載 .docx</text>
-            <text x="565" y="68" text-anchor="middle" font-size="10.5" fill="#dcfce7">預設雙卡同品・A4 整頁排好</text>
+            <text x="565" y="68" text-anchor="middle" font-size="10.5" fill="#dcfce7">多商品自動依序遞補排滿整頁</text>
 
             <!-- 軌道 B：進階客製流程 -->
             <rect x="8" y="96" width="664" height="76" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,3"/>
-            <text x="22" y="115" font-size="11.5" font-weight="700" fill="#334155">⚙ 特殊版型／自訂欄位進階流程（需要特殊排版時才用）</text>
+            <text x="22" y="115" font-size="11.5" font-weight="700" fill="#334155">⚙ 自訂表格／特殊版型流程（調好單張表格後點「⚡ 自動排滿整頁」即讓所有商品遞補進來）</text>
             <rect x="22" y="123" width="192" height="38" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
-            <text x="118" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369a1">匯入 .btw / .docx 或開新檔</text>
-            <text x="118" y="154" text-anchor="middle" font-size="10" fill="#334155">貼紙耗材 / A4·A5 / 鎖定紙張防跑版</text>
+            <text x="118" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0369a1">調好表格或匯入 .btw/.docx</text>
+            <text x="118" y="154" text-anchor="middle" font-size="10" fill="#334155">任意調整單卡寬高・長品名自動縮字</text>
             <line x1="214" y1="142" x2="238" y2="142" stroke="#64748b" stroke-width="2"/>
             <polygon points="238,142 231,137 231,147" fill="#64748b"/>
             <rect x="240" y="123" width="206" height="38" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.4"/>
-            <text x="343" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">類 Word 表格 / 進階試算表</text>
-            <text x="343" y="154" text-anchor="middle" font-size="10" fill="#334155">框選合併儲存格・/sheets・/docs</text>
+            <text x="343" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">點「⚡ 自動排滿整頁」</text>
+            <text x="343" y="154" text-anchor="middle" font-size="10" fill="#334155">A4 直／橫皆自動排滿＋多品連續遞補</text>
             <line x1="446" y1="142" x2="470" y2="142" stroke="#64748b" stroke-width="2"/>
             <polygon points="470,142 463,137 463,147" fill="#64748b"/>
             <rect x="472" y="123" width="186" height="38" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
@@ -742,17 +742,18 @@
           </svg>
         </div>
         <ul>
-          <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」＋ 套板自由加行與改版（最推薦日常流程）</strong>：
+          <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」＋ A4 直／橫印自動填滿整頁（最推薦日常流程）</strong>：
             <ul>
-              <li><strong>直覺尺寸命名（不列年份）</strong>：內建 <strong>「貨架小卡（<span class="code">130.7×27.8 mm</span> · A4 橫印 12 張）」</strong> 與 <strong>「貨架大卡（<span class="code">130.7×40.75 mm</span> · A4 橫印 8 張）」</strong>，預設開啟<strong>「雙卡同品」</strong>（每項商品左右並排各印 2 張），亦可選擇含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span>）」</strong>。</li>
-              <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 產品管理」勾選商品（支援一鍵全選全部篩選商品）直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，搜尋／篩選分類勾選系統商品（自動從品名尾端括號如 <span class="code">（520g）</span> 拆出重量規格，點「全選顯示／清空」採原地切換毫秒級反應），按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
-              <li><strong>✨ 套板彈性多加一行／加一列／調字級與載入畫布改版</strong>：雖為套板仍可自由客製！於「選商品印貨架卡」視窗步驟 ① 的 <strong>「✨ 套板彈性加行」</strong> 可直接切換 <strong>「➕ 多加第 3 行文字（備註／產地／促銷語、商品條碼號或有效日期）」</strong> 或 <strong>「➕ 表格下方多加一列橫格」</strong>（支援統一填寫或逐品填寫，未填商品自動收合不留空白行），並可即時微調<strong>品名字級、第 3 行字級與售價大字 <span class="code">pt</span></strong>；想深度改版還可點左下角 <strong>「🎨 載入畫布自由改版」</strong> 直接進入畫布編輯並按「💾 儲存」存成自訂雲端範本。</li>
+              <li><strong>A4 橫印與直印皆自動填滿不浪費紙張</strong>：內建 4 組滿版置中規格——<strong>「貨架小卡 A4橫（<span class="code">130.7×27.8 mm</span> · 7排×2欄＝14張/頁）」</strong>、<strong>「貨架小卡 A4直（<span class="code">100×28.7 mm</span> · 10排×2欄＝20張/頁）」</strong>、<strong>「貨架大卡 A4橫（<span class="code">130.7×40.75 mm</span> · 5排×2欄＝10張/頁）」</strong>、<strong>「貨架大卡 A4直（<span class="code">100×41 mm</span> · 7排×2欄＝14張/頁）」</strong>，以及含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span> · A4直14張 / A4橫15張）」</strong>。</li>
+              <li><strong>「⚡ 自動排滿整頁」一鍵多商品連續遞補</strong>：在 A4 直印或橫印畫布上自由拉好單張表格大小與排版後，直接點擊工具列（或畫布上方提示橫幅、手機懸浮膠囊、右側屬性欄）的 <strong>「⚡ 自動排滿整頁」</strong>（或 <strong>「📐 滿版均分拉滿」</strong>），即自動算出整張 A4 最大排數×欄數、上下左右置中對齊，並<strong>把所有系統商品（或已勾選商品清單）自動依序遞補進同一頁所有格位即時預覽</strong>，絕不會一個商品印一張紙！點擊 <strong>「🔄 直/橫印」</strong> 亦會保持價卡水平閱讀並自動重新排滿旋轉後的 A4 紙張。</li>
+              <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 產品管理」勾選商品直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>（若畫布上已有自訂表格會自動切換為「維持目前版型」保留您的設計），自由切換 <strong>A4 橫印／直印、上下排數×左右欄數、單卡寬高、「✨ 依尺寸排滿」或「📐 滿版均分拉滿」</strong>，勾選商品後按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
             </ul>
           </li>
-          <li><strong>類 Word 表格編輯器、單格合併列印（Mail Merge）與紙張鎖定保護</strong>：
+          <li><strong>類 Word 表格編輯器、長品名自動縮字防裁切與紙張鎖定保護</strong>：
             <ul>
-              <li><strong>雙擊儲存格編輯、一鍵加行／加列與富文字混排（Runs）</strong>：在畫布上<strong>雙擊任一表格儲存格</strong>即可直接開啟該格的富文字與框線編輯器；右側屬性面板、手機長按選單與富文字視窗皆內建 <strong>「➕ 此格多加一行」</strong>、<strong>「➕ 下方加一列」</strong> 與 <strong>「➕ 右側加一欄」</strong> 快捷鈕，右側儲存格文字框亦支援直接按 <span class="code">Enter</span> 多行編輯並即時同步混排字級。在格子內拖曳（或 <span class="code">Shift+點選</span>）可框選多格按 <strong>「⊞ 合併選取」</strong>；移動整張表格請拖曳左上角 <strong>「⠿ 移動表格」</strong> 把手。</li>
-              <li><strong>空值斜線與空行自動收合、整版置中與裁切線</strong>：支援 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}/{{unit}}/{{veget}}</span>、<span class="code">{{price}}</span>、<span class="code">{{note}}</span>（及 <span class="code">«品名»</span> 語法），當欄位為空時自動省略多餘斜線與空白換行；列印設定支援 <strong>「整版水平置中」</strong> 與 <strong>「裁切線：無框線／灰虛線／實線外框」</strong>。</li>
+              <li><strong>長品名與四位數售價智慧自動縮字防溢位</strong>：當遇到字數較長的商品名稱（如 11 字以上禮盒品名）或四位數售價時，畫布、瀏覽器列印與原生 <span class="code">.docx</span> 匯出皆會<strong>自動微幅縮減該格字級並鎖定儲存格列高上限</strong>，確保第二行重量／素別絕不被切半、表格高度也絕不撐爆影響相鄰價卡或溢到下一頁。</li>
+              <li><strong>雙擊儲存格編輯、一鍵加行／加列與富文字混排（Runs）</strong>：在畫布上<strong>雙擊任一表格儲存格</strong>即可直接開啟該格的富文字與框線編輯器；右側屬性面板、手機長按選單與富文字視窗皆內建 <strong>「➕ 此格多加一行」</strong>、<strong>「➕ 下方加一列」</strong> 與 <strong>「➕ 右側加一欄」</strong> 快捷鈕，在格子內拖曳（或 <span class="code">Shift+點選</span>）可框選多格按 <strong>「⊞ 合併選取」</strong>；移動整張表格請拖曳左上角 <strong>「⠿ 移動表格」</strong> 把手。</li>
+              <li><strong>空值斜線與空行自動收合、整版置中與裁切線</strong>：支援 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}/{{unit}}/{{veget}}</span>、<span class="code">{{price}}</span>（及 <span class="code">«品名»</span> 語法），當欄位為空時自動省略多餘斜線與空白換行；列印設定支援 <strong>「整版水平置中」</strong> 與 <strong>「裁切線：無框線／灰虛線／實線外框」</strong>。</li>
               <li><strong>「🔒 鎖定紙張」與「🔒 鎖定字級」</strong>：預設鎖定紙張外框尺寸避免誤拖邊緣跑版（需手動拉紙張時再點「🔒 鎖定紙張」解鎖）；拖拉表格或文字四角斜向控制點時，亦可切換「鎖定字級」或「等比縮放字級」。</li>
             </ul>
           </li>
@@ -760,13 +761,13 @@
             <ul>
               <li><strong>何時使用</strong>：唯有遇到系統未建檔商品、複雜公式、多工作表或特殊公告通知單排版時，才需開啟底部 <strong>「📊 自訂欄位資料表」</strong>（支援 Excel <span class="code">Ctrl+V</span> 整塊貼上）、頂部 <strong>「進階試算表（<span class="code">/sheets</span>）」</strong> 或 <strong>「進階文件（<span class="code">/docs</span>）」</strong>（100% 本機自託管 Univer 引擎，零外部 CDN 依賴，編輯後一鍵拋轉回 <span class="code">/labels</span> 套印）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
-              <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含雙列加行與跨欄合併貨架卡）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
+              <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含精確鎖定列高與長品名自動縮字）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
             </ul>
           </li>
           <li><strong>單一精簡工具列、<span class="code">.btw / .docx</span> 匯入、A4/A5 放大參照單與毫米尺規參考線</strong>：
             <ul>
               <li>點擊 <strong>「📄 開新空白」</strong>（<span class="code">Alt+N</span>）或 <strong>「🧹 清空」</strong> 快速起稿；支援拖曳匯入原版 BarTender <span class="code">.btw</span>（含原版半透明預覽底圖對位與雲端 6 大標準貼紙套板）或 Word <span class="code">.docx</span> 價卡表格。</li>
-              <li>工具列內建 <strong>紙張下拉選單</strong>（貨架小卡／大卡、貼紙 <span class="code">99×15 / 70×50 / 100×80</span>、A4 / A5 / B5 直橫印與多格參照表）、<strong>「🔄 直/橫印」</strong>、<strong>「🔍 等比放大」</strong> 與 <strong>「貨架插卡自動排滿計算器」</strong>；上方與左側毫米尺規支援點兩下或拖曳拉出磁吸參考線，搭配 9 宮格錨點與 <span class="code">Shift+點選</span> 多物件對齊列。</li>
+              <li>工具列內建 <strong>紙張下拉選單</strong>（貨架小卡／大卡 A4橫／直滿版、貼紙 <span class="code">99×15 / 70×50 / 100×80</span>、A4 / A5 / B5 直橫印與多格參照表）、<strong>「⚡ 自動排滿整頁」</strong>、<strong>「🔄 直/橫印」</strong>、<strong>「🔍 等比放大」</strong> 與 <strong>「貨架插卡自動排滿計算器」</strong>；上方與左側毫米尺規支援點兩下或拖曳拉出磁吸參考線，搭配 9 宮格錨點與 <span class="code">Shift+點選</span> 多物件對齊列。</li>
             </ul>
           </li>
           <li><strong>像素級條碼、多廠牌條碼機（預設 <span class="code">TSC TTP-345</span>）與四大列印通道（<span class="code">Ctrl+P</span>）</strong>：
@@ -786,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.0</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.1</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -806,11 +807,20 @@
           <span class="tag">持續維護</span>
         </div>
         <div class="changelog-item">
+          <div><span class="changelog-ver">v1.26.1</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>A4 直印／橫印自動調整填滿整頁不浪費紙張 ＋「⚡ 自動排滿整頁」一鍵多商品連續遞補 ＋ 長品名自動縮字防裁切</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>貨架小卡／大卡 A4 橫印與直印全面填滿整頁</strong>：將貨架小卡 A4 橫印由 6 排升級為 <strong>7 排×2 欄＝14 張滿版</strong>（<span class="code">130.7×27.8 mm</span>）、貨架大卡 A4 橫印由 4 排升級為 <strong>5 排×2 欄＝10 張滿版</strong>（<span class="code">130.7×40.75 mm</span>），並新增 <strong>貨架小卡 A4 直印 10 排×2 欄＝20 張滿版</strong>（<span class="code">100×28.7 mm</span>）與 <strong>貨架大卡 A4 直印 7 排×2 欄＝14 張滿版</strong>（<span class="code">100×41 mm</span>）；點擊「🔄 直/橫印」或切換 A4 直橫紙張時，皆會保持橫式價卡閱讀方向並自動調整欄列與寬度填滿 A4 紙張。</li>
+            <li><strong>新增「⚡ 自動排滿整頁」一鍵多商品遞補與畫布全頁即時預覽</strong>：於頂部工具列、畫布上方智慧提示列、手機懸浮膠囊、右側屬性欄與「🏷 選商品印貨架卡」視窗新增 <strong>「⚡ 自動排滿整頁 / ✨ 依尺寸排滿 / 📐 滿版均分拉滿」</strong> 與上下排數×左右欄數設定；在 A4 直印或橫印調好單張表格大小後一鍵點擊，即自動排滿整張 A4 並將系統商品依序遞補進同頁所有格位（設計畫布第 <span class="code">#2..#N</span> 格即時渲染連續商品內容，不再一個商品印一張紙，且開啟選商品視窗時自動保留目前自訂表格版型）。</li>
+            <li><strong>長品名與四位數售價智慧自動縮字防裁切</strong>：於畫布、瀏覽器列印與原生 <span class="code">.docx</span> 匯出同步加入儲存格可用寬高自動縮字演算法與嚴格列高鎖定（<span class="code">max-height</span> / <span class="code">w:hRule="exact"</span>），徹底解決長品名折行導致第二行規格被切半或撐爆列高溢頁的問題。</li>
+          </ul>
+        </div>
+        <div class="changelog-item">
           <div><span class="changelog-ver">v1.26.0</span><span class="changelog-date">2026-12-25</span></div>
-          <p><strong>全選毫秒級效能優化 ＋ 全站柔和載入過渡動畫 ＋ 貨架卡套板自由多加一行／一鍵進畫布改版</strong>：</p>
+          <p><strong>全選毫秒級效能優化 ＋ 全站柔和載入過渡動畫 ＋ 貨架卡雙擊儲存格編輯</strong>：</p>
           <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
             <li><strong>大表全選／取消勾選毫秒級秒勾</strong>：將 <span class="code">/labels</span>「選商品印貨架卡」、「📊 資料表」、「列印紀錄表」與 <span class="code">/admin/products</span> 全面重構為單一 <span class="code">tbody</span> 事件委派 ＋ 原地切換 <span class="code">.checked</span>（不再重繪數千個 DOM 輸入框）並加上 <span class="code">content-visibility: auto</span> 虛擬化渲染與搜尋防抖；產品管理亦支援跨分頁「一鍵全選全部篩選結果」。</li>
-            <li><strong>貨架卡套板彈性多加一行／加列與畫布雙擊改版</strong>：於「🏷 選商品印貨架卡」新增 <strong>「✨ 套板彈性加行」</strong>（可一鍵<strong>多加第 3 行備註／產地／促銷語、條碼號、有效日期</strong>或<strong>表格下方多加一列橫格</strong>，支援統一填或逐品填、空值自動收合不留空白行，並可自由微調品名、第 3 行與售價字級 <span class="code">pt</span>，原生 <span class="code">.docx</span> 同步支援多列跨欄輸出）與 <strong>「🎨 載入畫布自由改版」</strong>；畫布新增<strong>雙擊儲存格直接開啟富文字編輯器</strong>、右側多行 <span class="code">&lt;textarea&gt;</span> 與 <strong>「➕ 此格多加一行 / ➕ 下方加一列 / ➕ 右側加一欄」</strong> 一鍵按鈕。</li>
+            <li><strong>表格雙擊儲存格快速編輯與一鍵加行／加列</strong>：畫布新增<strong>雙擊儲存格直接開啟富文字編輯器</strong>、右側多行 <span class="code">&lt;textarea&gt;</span> 與 <strong>「➕ 此格多加一行 / ➕ 下方加一列 / ➕ 右側加一欄」</strong> 快捷按鈕。</li>
             <li><strong>全站極速柔和載入與過渡動畫</strong>：新增跨頁頂部青綠光暈載入進度條（<span class="code">/pos</span> ↔ <span class="code">/labels</span> ↔ <span class="code">/sheets</span> ↔ <span class="code">/docs</span> ↔ <span class="code">/guide.html</span>）、Univer 引擎雙環載入指示器、SPA 分頁／檢視頁籤淡入位移（<span class="code">160–170ms</span>）與桌面／手機對話框柔和彈出過渡（完整支援 <span class="code">prefers-reduced-motion</span> 且列印時自動停用）。</li>
           </ul>
         </div>
