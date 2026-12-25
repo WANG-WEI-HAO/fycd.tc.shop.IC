@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.28.5';
+} from '../config.js?v=1.28.6';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.28.5';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.5';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.5';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.5';
-import { parseBtwFile } from './btw-parser.js?v=1.28.5';
-import { parseDocxFile } from './docx-parser.js?v=1.28.5';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.5';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.5';
+} from '../firebase.js?v=1.28.6';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.28.6';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.28.6';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.28.6';
+import { parseBtwFile } from './btw-parser.js?v=1.28.6';
+import { parseDocxFile } from './docx-parser.js?v=1.28.6';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.28.6';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.6';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.28.5';
+} from './tspl-webusb.js?v=1.28.6';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1019,6 +1019,77 @@ function ensureInlineCellObj(obj, r, c) {
   return raw;
 }
 
+let activeInlineRunIdx = 0; // number index or 'all'
+
+function renderInlineRunsBar(obj, cell) {
+  const bar = $('insp-cell-runs-bar');
+  if (!bar) return;
+  const runs = Array.isArray(cell?.runs) ? cell.runs : [];
+  if (runs.length <= 1) {
+    activeInlineRunIdx = 0;
+  } else if (activeInlineRunIdx !== 'all' && (typeof activeInlineRunIdx !== 'number' || activeInlineRunIdx < 0 || activeInlineRunIdx >= runs.length)) {
+    activeInlineRunIdx = 0;
+  }
+  const pills = [];
+  if (runs.length > 1) {
+    runs.forEach((rn, i) => {
+      const labelTxt = String(rn.text ?? '').replace(/\r?\n/g, '↵').trim() || `第${i + 1}段`;
+      const short = labelTxt.length > 10 ? labelTxt.slice(0, 10) + '…' : labelTxt;
+      pills.push(`<button type="button" class="bt-run-pill${activeInlineRunIdx === i ? ' active' : ''}" data-run-idx="${i}" title="僅調整此段：${labelTxt.replace(/"/g, '&quot;')}">${i + 1}. ${short}</button>`);
+    });
+    pills.push(`<button type="button" class="bt-run-pill${activeInlineRunIdx === 'all' ? ' active' : ''}" data-run-idx="all" title="一次套用全部段落">全部</button>`);
+  }
+  pills.push(`<button type="button" class="bt-run-pill is-util" data-run-act="add" title="在此格新增一個獨立樣式段落">＋分段</button>`);
+  const rawCombined = runs.map(x => x.text ?? '').join('');
+  if (rawCombined.includes('\n')) {
+    pills.push(`<button type="button" class="bt-run-pill is-util" data-run-act="split" title="依換行拆成獨立段落，每行可個別調字級與顏色">✂拆行</button>`);
+  }
+  bar.innerHTML = pills.join('');
+
+  bar.querySelectorAll('[data-run-idx]').forEach(btn => {
+    btn.onclick = () => {
+      const v = btn.dataset.runIdx;
+      activeInlineRunIdx = v === 'all' ? 'all' : Number(v);
+      syncCellInlineRichUI(obj);
+    };
+  });
+  bar.querySelector('[data-run-act="add"]')?.addEventListener('click', () => {
+    pushUndo();
+    const targets = getActiveTableTargetCells(obj);
+    targets.forEach(({ r, c }) => {
+      const cObj = ensureInlineCellObj(obj, r, c);
+      cObj.runs.push({ text: '新文字', font: cObj.runs[0]?.font || 'Microsoft JhengHei', weight: 400, sizePt: Number(obj.fontPt) || 14, color: '#000000' });
+      activeInlineRunIdx = cObj.runs.length - 1;
+    });
+    syncCellInlineRichUI(obj);
+    renderCanvasKeepFocus();
+  });
+  bar.querySelector('[data-run-act="split"]')?.addEventListener('click', () => {
+    pushUndo();
+    const targets = getActiveTableTargetCells(obj);
+    targets.forEach(({ r, c }) => {
+      const cObj = ensureInlineCellObj(obj, r, c);
+      const nextRuns = [];
+      cObj.runs.forEach(rn => {
+        const parts = String(rn.text ?? '').split(/(\r?\n)/);
+        let buf = '';
+        for (let i = 0; i < parts.length; i++) {
+          buf += parts[i];
+          if (parts[i] === '\n' || parts[i] === '\r\n' || i === parts.length - 1) {
+            if (buf.length) nextRuns.push({ ...rn, text: buf });
+            buf = '';
+          }
+        }
+      });
+      if (nextRuns.length) cObj.runs = nextRuns;
+    });
+    activeInlineRunIdx = 0;
+    syncCellInlineRichUI(obj);
+    renderCanvasKeepFocus();
+    toast('ok', '已依換行拆成獨立段落，點上方膠囊即可個別調整！');
+  });
+}
+
 function syncCellInlineRichUI(obj) {
   if (!obj || obj.type !== 'table') return;
   const target = getActiveTableTargetCells(obj)[0] || { r: 0, c: 0 };
@@ -1026,15 +1097,19 @@ function syncCellInlineRichUI(obj) {
   const raw = obj.cells?.[target.r]?.[target.c];
   const isObj = raw && typeof raw === 'object';
   const runs = isObj && Array.isArray(raw.runs) ? raw.runs : null;
-  const firstRun = runs?.[0] || null;
-  const fullText = runs ? runs.map(x => x.text ?? '').join('') : String(isObj ? (raw.text ?? '') : (raw ?? ''));
-  if ($('insp-cell-text') && document.activeElement !== $('insp-cell-text')) $('insp-cell-text').value = fullText;
-  if ($('insp-cell-font')) $('insp-cell-font').value = firstRun?.font || 'Microsoft JhengHei';
-  if ($('insp-cell-pt') && document.activeElement !== $('insp-cell-pt')) $('insp-cell-pt').value = firstRun?.sizePt ?? Number(obj.fontPt) ?? 10;
-  if ($('insp-cell-bold')) $('insp-cell-bold').classList.toggle('active', Boolean((Number(firstRun?.weight) || 400) >= 700 || firstRun?.bold));
-  if ($('insp-cell-italic')) $('insp-cell-italic').classList.toggle('active', Boolean(firstRun?.italic));
-  if ($('insp-cell-under')) $('insp-cell-under').classList.toggle('active', Boolean(firstRun?.underline));
-  if ($('insp-cell-color')) $('insp-cell-color').value = firstRun?.color || '#000000';
+  renderInlineRunsBar(obj, isObj ? raw : { runs: [{ text: String(raw ?? '') }] });
+  const isSingleRun = runs && activeInlineRunIdx !== 'all' && runs[activeInlineRunIdx];
+  const refRun = isSingleRun ? runs[activeInlineRunIdx] : (runs?.[0] || null);
+  const displayText = isSingleRun
+    ? String(refRun.text ?? '')
+    : (runs ? runs.map(x => x.text ?? '').join('') : String(isObj ? (raw.text ?? '') : (raw ?? '')));
+  if ($('insp-cell-text') && document.activeElement !== $('insp-cell-text')) $('insp-cell-text').value = displayText;
+  if ($('insp-cell-font')) $('insp-cell-font').value = refRun?.font || 'Microsoft JhengHei';
+  if ($('insp-cell-pt') && document.activeElement !== $('insp-cell-pt')) $('insp-cell-pt').value = refRun?.sizePt ?? Number(obj.fontPt) ?? 10;
+  if ($('insp-cell-bold')) $('insp-cell-bold').classList.toggle('active', Boolean((Number(refRun?.weight) || 400) >= 700 || refRun?.bold));
+  if ($('insp-cell-italic')) $('insp-cell-italic').classList.toggle('active', Boolean(refRun?.italic));
+  if ($('insp-cell-under')) $('insp-cell-under').classList.toggle('active', Boolean(refRun?.underline));
+  if ($('insp-cell-color')) $('insp-cell-color').value = refRun?.color || '#000000';
   if ($('insp-cell-bg')) $('insp-cell-bg').value = (isObj && raw.bgColor) ? raw.bgColor : '#ffffff';
   if ($('insp-cell-halign')) $('insp-cell-halign').value = (isObj && (raw.hAlign || raw.align)) || 'left';
   if ($('insp-cell-valign')) $('insp-cell-valign').value = (isObj && raw.vAlign) || 'middle';
@@ -1202,7 +1277,7 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
     return 0.45;
   };
 
-  let html = `<table style="width:100%;height:100%;border-collapse:collapse;table-layout:fixed;font-family:&quot;Noto Sans TC&quot;,&quot;Microsoft JhengHei&quot;,sans-serif;font-size:${defaultFontSize};line-height:1.15;">`;
+  let html = `<table style="width:100%;height:100%;margin:0;box-sizing:border-box;border-collapse:collapse;table-layout:fixed;font-family:&quot;Noto Sans TC&quot;,&quot;Microsoft JhengHei&quot;,sans-serif;font-size:${defaultFontSize};line-height:1.15;">`;
   if (colWidths) {
     html += '<colgroup>' + colWidths.map(cw => {
       const pct = sumColW > 0 ? ((Number(cw) || 0) / sumColW) * 100 : (100 / cols);
@@ -1289,7 +1364,7 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
       const isActiveCell = !isPrint && isCellInSelectedRange(obj.id, r, c);
       const cellDataAttrs = isPrint ? '' : ` data-cell-r="${r}" data-cell-c="${c}"`;
       const activeCellCss = isActiveCell ? 'box-shadow:inset 0 0 0 2px #0284c7;outline:1px solid #0284c7;outline-offset:-1px;background-image:linear-gradient(rgba(2,132,199,0.16),rgba(2,132,199,0.16));' : '';
-      html += `<td${spanAttrs}${cellDataAttrs} style="${bCss}${activeCellCss}padding:${pad};background-color:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;cursor:${isPrint ? 'default' : 'cell'};"><div style="max-height:${maxInnerH};overflow:hidden;line-height:1.15;">${contentHtml}</div></td>`;
+      html += `<td${spanAttrs}${cellDataAttrs} style="${bCss}${activeCellCss}box-sizing:border-box;padding:${pad};background-color:${bg};color:${fg};font-weight:${fw};text-align:${ta};vertical-align:${va};overflow:hidden;word-break:break-word;cursor:${isPrint ? 'default' : 'cell'};"><div style="box-sizing:border-box;max-height:${maxInnerH};overflow:hidden;line-height:1.15;">${contentHtml}</div></td>`;
     }
     html += '</tr>';
   }
@@ -3207,7 +3282,8 @@ async function executeBrowserPrint() {
   const safePageW = isLargeSheet ? Math.max(10, pageW - 0.6) : pageW;
   const safePageH = isLargeSheet ? Math.max(10, pageH - 0.6) : pageH;
 
-  $('bt-dynamic-page-style').textContent = `@page { size: ${buildCssPageSizeRule(pageW, pageH)}; margin: 0; }`;
+  $('bt-dynamic-page-style').textContent = `@page { size: ${buildCssPageSizeRule(pageW, pageH)}; margin: 0; }
+@media print { html, body, #bt-print-mount { width: ${safePageW.toFixed(2)}mm !important; margin: 0 !important; padding: 0 !important; } }`;
 
   const mount = $('bt-print-mount');
   mount.innerHTML = '';
@@ -3303,6 +3379,7 @@ async function executeBrowserPrint() {
             wrap.style.borderTop = `${strokeMm.toFixed(3)}mm ${strokeStyle === 'double' ? 'solid' : strokeStyle} ${strokeColor}`;
           }
         } else if (obj.type === 'table') {
+          wrap.style.boxSizing = 'border-box';
           wrap.style.overflow = 'hidden';
           wrap.innerHTML = buildTableHtml(obj, cell.record, true, 1);
         } else if (obj.type === 'image' && obj.dataUrl) {
@@ -3351,6 +3428,9 @@ async function executeBrowserPrint() {
   saveLocalDraft();
   $('modal-print').classList.add('hidden');
   await recordPrintJob('css', pack);
+  if (document.fonts?.ready) {
+    await Promise.race([document.fonts.ready, new Promise(res => setTimeout(res, 250))]);
+  }
   setTimeout(() => window.print(), 60);
 }
 
@@ -4677,6 +4757,19 @@ function updateActiveCellsStyle(fn) {
   syncCellInlineRichUI(o);
   renderCanvasKeepFocus();
 }
+function forEachTargetRun(cell, fn) {
+  if (activeInlineRunIdx !== 'all' && typeof activeInlineRunIdx === 'number' && cell.runs[activeInlineRunIdx]) {
+    fn(cell.runs[activeInlineRunIdx], activeInlineRunIdx);
+  } else {
+    cell.runs.forEach((rn, i) => fn(rn, i));
+  }
+}
+function getRefRun(cell) {
+  if (activeInlineRunIdx !== 'all' && typeof activeInlineRunIdx === 'number' && cell.runs[activeInlineRunIdx]) {
+    return cell.runs[activeInlineRunIdx];
+  }
+  return cell.runs[0];
+}
 if ($('insp-cell-text')) $('insp-cell-text').oninput = e => {
   const o = getSelectedObj();
   if (!o || o.type !== 'table') return;
@@ -4684,7 +4777,9 @@ if ($('insp-cell-text')) $('insp-cell-text').oninput = e => {
   const targets = getActiveTableTargetCells(o);
   targets.forEach(({ r, c }) => {
     const cell = ensureInlineCellObj(o, r, c);
-    if (cell.runs.length <= 1) {
+    if (activeInlineRunIdx !== 'all' && typeof activeInlineRunIdx === 'number' && cell.runs[activeInlineRunIdx]) {
+      cell.runs[activeInlineRunIdx] = { ...cell.runs[activeInlineRunIdx], text: val };
+    } else if (cell.runs.length <= 1) {
       cell.runs[0] = { ...cell.runs[0], text: val };
     } else {
       const styleRef = { ...cell.runs[0] };
@@ -4694,12 +4789,12 @@ if ($('insp-cell-text')) $('insp-cell-text').oninput = e => {
   });
   renderCanvasKeepFocus();
 };
-if ($('insp-cell-font')) $('insp-cell-font').onchange = e => { pushUndo(); updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.font = e.target.value; })); };
-if ($('insp-cell-pt')) $('insp-cell-pt').oninput = e => { const pt = Math.max(4, Number(e.target.value) || 10); updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.sizePt = pt; })); };
-if ($('insp-cell-bold')) $('insp-cell-bold').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const isB = (Number(c.runs[0]?.weight) || 400) >= 700 || c.runs[0]?.bold; c.runs.forEach(rn => { rn.weight = isB ? 400 : 800; rn.bold = !isB; }); }); };
-if ($('insp-cell-italic')) $('insp-cell-italic').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !c.runs[0]?.italic; c.runs.forEach(rn => { rn.italic = next; }); }); };
-if ($('insp-cell-under')) $('insp-cell-under').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !c.runs[0]?.underline; c.runs.forEach(rn => { rn.underline = next; }); }); };
-if ($('insp-cell-color')) $('insp-cell-color').oninput = e => updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.color = e.target.value; }));
+if ($('insp-cell-font')) $('insp-cell-font').onchange = e => { pushUndo(); updateActiveCellsStyle(c => forEachTargetRun(c, rn => { rn.font = e.target.value; })); };
+if ($('insp-cell-pt')) $('insp-cell-pt').oninput = e => { const pt = Math.max(4, Number(e.target.value) || 10); updateActiveCellsStyle(c => forEachTargetRun(c, rn => { rn.sizePt = pt; })); };
+if ($('insp-cell-bold')) $('insp-cell-bold').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const ref = getRefRun(c); const isB = (Number(ref?.weight) || 400) >= 700 || ref?.bold; forEachTargetRun(c, rn => { rn.weight = isB ? 400 : 800; rn.bold = !isB; }); }); };
+if ($('insp-cell-italic')) $('insp-cell-italic').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !getRefRun(c)?.italic; forEachTargetRun(c, rn => { rn.italic = next; }); }); };
+if ($('insp-cell-under')) $('insp-cell-under').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !getRefRun(c)?.underline; forEachTargetRun(c, rn => { rn.underline = next; }); }); };
+if ($('insp-cell-color')) $('insp-cell-color').oninput = e => updateActiveCellsStyle(c => forEachTargetRun(c, rn => { rn.color = e.target.value; }));
 if ($('insp-cell-bg')) $('insp-cell-bg').oninput = e => updateActiveCellsStyle(c => { c.bgColor = e.target.value; });
 if ($('insp-cell-bg-clear')) $('insp-cell-bg-clear').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { delete c.bgColor; }); };
 if ($('insp-cell-halign')) $('insp-cell-halign').onchange = e => { pushUndo(); updateActiveCellsStyle(c => { c.hAlign = e.target.value; c.align = e.target.value; }); };
@@ -7520,7 +7615,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.28.5 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.28.6 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8067,7 +8162,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.28.5 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.28.6 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
