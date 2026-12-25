@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.0';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.0';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.0';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.0';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.0';
-import { createCollabController } from '../collab-engine.js?v=1.33.0';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.33.0';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.33.1';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.1';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.1';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.33.1';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.1';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.1';
+import { createCollabController } from '../collab-engine.js?v=1.33.1';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.33.1';
 
 initPWA();
 
@@ -44,10 +44,27 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
+function toShortSyncLabel(raw, tone) {
+  const s = String(raw || '').trim();
+  if (!s) return tone === 'busy' ? '同步中…' : tone === 'warn' ? '待處理' : '已同步';
+  if (/失敗|錯誤/.test(s)) return '同步失敗';
+  if (/衝突/.test(s)) return '已衝突';
+  if (/待.*審核|核准/.test(s)) return '待審核';
+  if (/尚未登入|未登入/.test(s)) return '未登入';
+  if (/唯讀/.test(s)) return '唯讀';
+  if (/過大/.test(s)) return '過大';
+  if (/準備同步|正在寫入|同步中/.test(s)) return '同步中…';
+  if (/已載入/.test(s)) return '已載入';
+  if (/已本機暫存|本機/.test(s)) return '僅本機';
+  if (/已同步|保持一致|雙向同步中/.test(s)) return '已同步';
+  return s.length > 6 ? `${s.slice(0, 6)}…` : s;
+}
+
 function setSyncBadge(text, tone = 'ok') {
   const el = $('sh-erp-sync-badge');
   if (!el) return;
-  el.textContent = text;
+  el.textContent = toShortSyncLabel(text, tone);
+  el.title = String(text || '');
   if (tone === 'busy') {
     el.style.background = '#fef3c7';
     el.style.color = '#92400e';

@@ -1,15 +1,15 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.0';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.0';
-import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.0';
-import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.0';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.0';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.0';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.0';
-import { attachUniverTouchController } from '../office-touch.js?v=1.33.0';
-import { createCollabController } from '../collab-engine.js?v=1.33.0';
-import { initPWA } from '../pwa.js?v=1.33.0';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.33.1';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.33.1';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.33.1';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.33.1';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.33.1';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.33.1';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.33.1';
+import { attachUniverTouchController } from '../office-touch.js?v=1.33.1';
+import { createCollabController } from '../collab-engine.js?v=1.33.1';
+import { initPWA } from '../pwa.js?v=1.33.1';
 
 initPWA();
 
@@ -124,10 +124,28 @@ function updateDocTitleBadge() {
   if ($('doc-cloud-cur-label')) $('doc-cloud-cur-label').textContent = txt;
 }
 
+function toShortDocSyncLabel(raw, tone) {
+  const s = String(raw || '').trim();
+  if (!s) return tone === 'busy' ? '同步中…' : tone === 'warn' ? '待處理' : '已同步';
+  if (/失敗|錯誤/.test(s)) return '同步失敗';
+  if (/衝突/.test(s)) return '已衝突';
+  if (/待.*審核|核准/.test(s)) return '待審核';
+  if (/尚未儲存/.test(s)) return '未儲存';
+  if (/未變更/.test(s)) return '已儲存';
+  if (/過大/.test(s)) return '過大';
+  if (/無雲端|僅本機/.test(s)) return '僅本機';
+  if (/本機多分頁/.test(s)) return '本機';
+  if (/同步中/.test(s)) return '同步中…';
+  if (/已載入/.test(s)) return '已載入';
+  if (/已同步|共同編輯中/.test(s)) return '已同步';
+  return s.length > 6 ? `${s.slice(0, 6)}…` : s;
+}
+
 function setDocSyncBadge(text, tone = 'ok') {
   const el = $('doc-sync-badge');
   if (!el) return;
-  el.textContent = text;
+  el.textContent = toShortDocSyncLabel(text, tone);
+  el.title = String(text || '');
   if (tone === 'busy') {
     el.style.background = '#fef3c7';
     el.style.color = '#92400e';

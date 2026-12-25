@@ -10,7 +10,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from './firebase.js?v=1.33.0';
+} from './firebase.js?v=1.33.1';
 
 const PEER_COLORS = [
   '#2563eb', // 藍
@@ -159,63 +159,87 @@ function injectCollabStyles() {
     .fycd-collab-bar {
       display: inline-flex;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       gap: 4px;
-      max-width: 100%;
+      height: 26px;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .fycd-collab-count {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
-      padding: 2px 8px;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
       border-radius: 99px;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       background: #e0f2fe;
       color: #075985;
       border: 1px solid #7dd3fc;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .fycd-collab-count.is-multi {
       background: #dcfce7;
       color: #166534;
       border-color: #86efac;
     }
-    .fycd-collab-chip {
+    .fycd-collab-avatars {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 99px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #0f172a;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: background 0.15s ease, transform 0.1s ease;
+      flex-wrap: nowrap;
     }
-    .fycd-collab-chip:hover {
-      background: #e2e8f0;
-    }
-    .fycd-collab-chip.is-self {
-      cursor: default;
-      opacity: 0.9;
-    }
-    .fycd-collab-chip.is-editing {
-      border-color: var(--peer-color, #2563eb);
-      background: #eff6ff;
-    }
-    .fycd-collab-dot {
-      width: 8px;
-      height: 8px;
+    .fycd-collab-avatar {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      margin-left: -5px;
       border-radius: 50%;
+      font-size: 10.5px;
+      font-weight: 800;
+      line-height: 1;
+      color: #ffffff;
       background: var(--peer-color, #2563eb);
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+      cursor: pointer;
       flex-shrink: 0;
+      transition: transform 0.12s ease;
     }
-    @media (max-width: 768px) {
-      .fycd-collab-chip-loc { display: none; }
+    .fycd-collab-avatar:first-child {
+      margin-left: 0;
+    }
+    .fycd-collab-avatar:hover {
+      transform: scale(1.12);
+      z-index: 3;
+    }
+    .fycd-collab-avatar.is-self {
+      cursor: default;
+      opacity: 0.92;
+    }
+    .fycd-collab-avatar.is-editing {
+      box-shadow: 0 0 0 2px var(--peer-color, #2563eb);
+    }
+    .fycd-collab-avatar.is-overflow {
+      background: #475569;
+      cursor: default;
+      font-size: 9.5px;
+    }
+    .fycd-collab-edit-dot {
+      position: absolute;
+      right: -1px;
+      bottom: -1px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      border: 1.5px solid #ffffff;
     }
   `;
   document.head.appendChild(st);
@@ -369,63 +393,72 @@ export function createCollabController(opts = {}) {
     return labels;
   }
 
+  function avatarInitial(name) {
+    const clean = String(name || '協').trim();
+    return clean ? Array.from(clean)[0].toUpperCase() : '協';
+  }
+
   function renderPresenceBar(peers, labels) {
     if (!barEl) return;
     barEl.className = 'fycd-collab-bar';
     barEl.innerHTML = '';
 
     const totalOnline = 1 + peers.length;
-    const countEl = document.createElement('span');
-    countEl.className = `fycd-collab-count${totalOnline > 1 ? ' is-multi' : ''}`;
-    countEl.textContent = `👥 ${totalOnline} 人在線`;
-    countEl.title = totalOnline > 1
-      ? `目前有 ${totalOnline} 個視窗／電腦正在共同檢視或編輯`
-      : '目前僅您開啟此頁面（另一台電腦或分頁開啟後將即時顯示鼠標）';
-    barEl.appendChild(countEl);
+    const avatarWrap = document.createElement('div');
+    avatarWrap.className = 'fycd-collab-avatars';
 
-    // 自己
-    const selfChip = document.createElement('span');
-    selfChip.className = 'fycd-collab-chip is-self';
-    selfChip.style.setProperty('--peer-color', myColor);
-    const selfDot = document.createElement('span');
-    selfDot.className = 'fycd-collab-dot';
-    const selfTxt = document.createElement('span');
-    selfTxt.textContent = `我 · ${myDisplayName}`;
-    selfChip.append(selfDot, selfTxt);
-    barEl.appendChild(selfChip);
+    // 自己（固定 24px 圓形頭像）
+    const selfAvatar = document.createElement('span');
+    selfAvatar.className = 'fycd-collab-avatar is-self';
+    selfAvatar.style.setProperty('--peer-color', myColor);
+    selfAvatar.textContent = avatarInitial(myDisplayName || '我');
+    selfAvatar.title = `我 · ${myDisplayName || '協作者'}`;
+    avatarWrap.appendChild(selfAvatar);
 
-    // 其他線上人員
-    peers.forEach(p => {
+    // 其他線上人員（最多顯示 4 位頭像，其餘合併 +N）
+    const MAX_VISIBLE = 4;
+    peers.slice(0, MAX_VISIBLE).forEach(p => {
       const lbl = labels.get(p.sessionId) || p.displayName || '協作者';
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `fycd-collab-chip${p.isEditing ? ' is-editing' : ''}`;
-      chip.style.setProperty('--peer-color', p.color || '#2563eb');
-      const dot = document.createElement('span');
-      dot.className = 'fycd-collab-dot';
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = lbl;
-      chip.append(dot, nameSpan);
-
-      const locParts = [];
-      if (kind === 'sheet' && p.cellA1) locParts.push(p.cellA1);
-      if (p.isEditing) locParts.push('編輯中');
-      if (locParts.length) {
-        const locSpan = document.createElement('span');
-        locSpan.className = 'fycd-collab-chip-loc';
-        locSpan.style.color = p.color || '#2563eb';
-        locSpan.textContent = `· ${locParts.join(' ')}`;
-        chip.appendChild(locSpan);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `fycd-collab-avatar${p.isEditing ? ' is-editing' : ''}`;
+      btn.style.setProperty('--peer-color', p.color || '#2563eb');
+      btn.textContent = avatarInitial(lbl);
+      if (p.isEditing) {
+        const dot = document.createElement('span');
+        dot.className = 'fycd-collab-edit-dot';
+        btn.appendChild(dot);
       }
-
-      chip.title = onJumpToPeer
-        ? `點擊跳轉至「${lbl}」目前位置${p.sheetName ? `（${p.sheetName} ${p.cellA1 || ''}）` : ''}`
-        : `${lbl}${p.isEditing ? '（正在編輯）' : '（檢視中）'}`;
-      chip.onclick = () => {
+      const loc = [p.sheetName, kind === 'sheet' ? p.cellA1 : ''].filter(Boolean).join(' ');
+      const stateTxt = p.isEditing ? '編輯中' : '檢視中';
+      btn.title = onJumpToPeer
+        ? `${lbl}（${stateTxt}${loc ? ` · ${loc}` : ''}）— 點擊跳轉`
+        : `${lbl}（${stateTxt}${loc ? ` · ${loc}` : ''}）`;
+      btn.setAttribute('aria-label', btn.title);
+      btn.onclick = () => {
         if (onJumpToPeer) onJumpToPeer(p);
       };
-      barEl.appendChild(chip);
+      avatarWrap.appendChild(btn);
     });
+
+    if (peers.length > MAX_VISIBLE) {
+      const extra = peers.length - MAX_VISIBLE;
+      const more = document.createElement('span');
+      more.className = 'fycd-collab-avatar is-overflow';
+      more.textContent = `+${extra}`;
+      more.title = `另有 ${extra} 位在線`;
+      avatarWrap.appendChild(more);
+    }
+
+    barEl.appendChild(avatarWrap);
+
+    const countEl = document.createElement('span');
+    countEl.className = `fycd-collab-count${totalOnline > 1 ? ' is-multi' : ''}`;
+    countEl.textContent = `${totalOnline}`;
+    countEl.title = totalOnline > 1
+      ? `共 ${totalOnline} 人在線`
+      : '僅你在線';
+    barEl.appendChild(countEl);
   }
 
   function renderOverlays(peers, labels) {
