@@ -1,8 +1,9 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.5';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.5';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.5';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.6';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.6';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.6';
+import { attachUniverTouchController } from '../office-touch.js?v=1.24.6';
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';
@@ -407,85 +408,14 @@ try {
   initUniver(null);
 }
 
-// 手機版防鍵盤誤觸保護（瀏覽模式 / 編輯模式切換）
-(() => {
-  const btn = $('sh-mobile-mode-btn');
-  const shield = $('sh-touch-shield');
-  if (!btn || !shield) return;
-  const isTouchOrNarrow = window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-  let readMode = isTouchOrNarrow;
-
-  function applyKeyboardLock() {
-    shield.classList.toggle('hidden', !readMode);
-    btn.classList.toggle('is-edit', !readMode);
-    btn.textContent = readMode ? '👁 瀏覽模式（鎖鍵盤）' : '✎ 編輯模式（可打字）';
-    document.querySelectorAll('#univer-container [contenteditable], #univer-container textarea, #univer-container input').forEach(el => {
-      if (readMode) {
-        el.setAttribute('inputmode', 'none');
-        el.blur?.();
-      } else {
-        el.removeAttribute('inputmode');
-      }
-    });
-  }
-
-  btn.onclick = () => {
-    readMode = !readMode;
-    applyKeyboardLock();
-    toast(readMode ? '已切換為瀏覽模式（鍵盤已鎖定）' : '已切換為編輯模式（可點擊儲存格打字）');
-  };
-  shield.addEventListener('click', () => toast('滑動即可捲動試算表；點兩下或點上方按鈕可開啟編輯'));
-
-  // 手指滑動轉譯為 Univer Canvas 的 wheel 捲動事件（解決瀏覽模式滑不動、瀏覽器搶捲動問題）
-  let lastX = 0;
-  let lastY = 0;
-  let moved = false;
-  let lastTapAt = 0;
-  shield.addEventListener('touchstart', e => {
-    if (!readMode || e.touches.length !== 1) return;
-    lastX = e.touches[0].clientX;
-    lastY = e.touches[0].clientY;
-    moved = false;
-  }, { passive: true });
-  shield.addEventListener('touchmove', e => {
-    if (!readMode || e.touches.length !== 1) return;
-    e.preventDefault();
-    const t = e.touches[0];
-    const dx = lastX - t.clientX;
-    const dy = lastY - t.clientY;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-    lastX = t.clientX;
-    lastY = t.clientY;
-    const canvas = document.querySelector('#univer-container canvas');
-    if (canvas) {
-      canvas.dispatchEvent(new WheelEvent('wheel', {
-        deltaX: dx * 1.4,
-        deltaY: dy * 1.4,
-        clientX: t.clientX,
-        clientY: t.clientY,
-        bubbles: true,
-        cancelable: true
-      }));
-    }
-  }, { passive: false });
-  shield.addEventListener('touchend', () => {
-    if (!readMode || moved) return;
-    const now = Date.now();
-    if (now - lastTapAt < 320) {
-      readMode = false;
-      applyKeyboardLock();
-      toast('已進入編輯模式（可點擊儲存格打字）');
-      lastTapAt = 0;
-    } else {
-      lastTapAt = now;
-    }
-  });
-
-  reapplyKeyboardLockFn = applyKeyboardLock;
-  applyKeyboardLock();
-  // Univer 非同步建立內部編輯器後再補套一次
-  setTimeout(applyKeyboardLock, 1200);
-})();
+// 手機版強化觸控與防鍵盤誤觸（單指拖動＋慣性、雙指縮放平移、長按/雙擊編輯）
+reapplyKeyboardLockFn = attachUniverTouchController({
+  containerSelector: '#univer-container',
+  shield: $('sh-touch-shield'),
+  modeBtn: $('sh-mobile-mode-btn'),
+  toast,
+  targetLabel: '儲存格'
+});
 
 // 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
 (() => {

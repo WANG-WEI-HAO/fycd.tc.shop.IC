@@ -1,10 +1,11 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.5';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.5';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.5';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.5';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.5';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.6';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.6';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.6';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.6';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.6';
+import { attachUniverTouchController } from '../office-touch.js?v=1.24.6';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
@@ -270,84 +271,14 @@ try {
   initUniverDoc(null);
 }
 
-// 手機版防鍵盤誤觸保護（瀏覽模式 / 編輯模式切換）
-(() => {
-  const btn = $('doc-mobile-mode-btn');
-  const shield = $('doc-touch-shield');
-  if (!btn || !shield) return;
-  const isTouchOrNarrow = window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-  let readMode = isTouchOrNarrow;
-
-  function applyKeyboardLock() {
-    shield.classList.toggle('hidden', !readMode);
-    btn.classList.toggle('is-edit', !readMode);
-    btn.textContent = readMode ? '👁 瀏覽模式（鎖鍵盤）' : '✎ 編輯模式（可打字）';
-    document.querySelectorAll('#univer-doc-container [contenteditable], #univer-doc-container textarea, #univer-doc-container input').forEach(el => {
-      if (readMode) {
-        el.setAttribute('inputmode', 'none');
-        el.blur?.();
-      } else {
-        el.removeAttribute('inputmode');
-      }
-    });
-  }
-
-  btn.onclick = () => {
-    readMode = !readMode;
-    applyKeyboardLock();
-    toast(readMode ? '已切換為瀏覽模式（鍵盤已鎖定）' : '已切換為編輯模式（可點擊文件打字）');
-  };
-  shield.addEventListener('click', () => toast('滑動即可捲動文件；點兩下或點上方按鈕可開啟編輯'));
-
-  // 手指滑動轉譯為 Univer Docs Canvas 的 wheel 捲動事件
-  let lastX = 0;
-  let lastY = 0;
-  let moved = false;
-  let lastTapAt = 0;
-  shield.addEventListener('touchstart', e => {
-    if (!readMode || e.touches.length !== 1) return;
-    lastX = e.touches[0].clientX;
-    lastY = e.touches[0].clientY;
-    moved = false;
-  }, { passive: true });
-  shield.addEventListener('touchmove', e => {
-    if (!readMode || e.touches.length !== 1) return;
-    e.preventDefault();
-    const t = e.touches[0];
-    const dx = lastX - t.clientX;
-    const dy = lastY - t.clientY;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-    lastX = t.clientX;
-    lastY = t.clientY;
-    const canvas = document.querySelector('#univer-doc-container canvas');
-    if (canvas) {
-      canvas.dispatchEvent(new WheelEvent('wheel', {
-        deltaX: dx * 1.4,
-        deltaY: dy * 1.4,
-        clientX: t.clientX,
-        clientY: t.clientY,
-        bubbles: true,
-        cancelable: true
-      }));
-    }
-  }, { passive: false });
-  shield.addEventListener('touchend', () => {
-    if (!readMode || moved) return;
-    const now = Date.now();
-    if (now - lastTapAt < 320) {
-      readMode = false;
-      applyKeyboardLock();
-      toast('已進入編輯模式（可點擊文件打字）');
-      lastTapAt = 0;
-    } else {
-      lastTapAt = now;
-    }
-  });
-
-  reapplyKeyboardLockFn = applyKeyboardLock;
-  applyKeyboardLock();
-  setTimeout(applyKeyboardLock, 1200);
-})();
+// 手機版強化觸控與防鍵盤誤觸（單指拖動＋慣性、雙指縮放平移、長按/雙擊編輯）
+reapplyKeyboardLockFn = attachUniverTouchController({
+  containerSelector: '#univer-doc-container',
+  shield: $('doc-touch-shield'),
+  modeBtn: $('doc-mobile-mode-btn'),
+  toast,
+  targetLabel: '文件內容'
+});
 
 // 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
 (() => {
