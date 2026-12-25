@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.0';
+} from './config.js?v=1.34.1';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.0';
+} from './receipt.js?v=1.34.1';
 import {
   app,
   auth,
@@ -53,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.0';
+} from './firebase.js?v=1.34.1';
 import {
   $,
   fmtTime,
@@ -76,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.0';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.0';
+} from './utils.js?v=1.34.1';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.1';
 
 let initialRoutePending = parseRoute();
 
@@ -1212,7 +1212,22 @@ async function voidSale(saleId) {
   const now = new Date().toISOString();
   const operatorName = getOperatorName();
   try {
-    const res = await runTransaction(db, async tx => {
+    let res = null;
+    try {
+      const callVoid = httpsCallable(functions, 'posVoidSale');
+      const resp = await callVoid({
+        saleId,
+        reason: reason || '退貨沖銷',
+        operatorName,
+        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN'
+      });
+      res = resp?.data?.receiptNo || null;
+    } catch (cfErr) {
+      const cfCode = String(cfErr?.code || '');
+      if (cfCode !== 'functions/not-found' && cfCode !== 'functions/unimplemented') throw cfErr;
+    }
+    if (!res) {
+      res = await runTransaction(db, async tx => {
       const origRef = doc(db, 'sales', saleId);
       const origSnap = await tx.get(origRef);
       if (!origSnap.exists()) throw new Error('找不到原始銷售單');
@@ -1294,7 +1309,8 @@ async function voidSale(saleId) {
         createdBy: currentUser.uid
       });
       return seqInfo.receiptNo;
-    });
+      });
+    }
     showToast('success', `已建立沖銷單 ${res}，已回補仍在商品清單中的庫存`);
   } catch (err) {
     showToast('error', '沖銷失敗：' + (err?.message || err));
@@ -1322,7 +1338,23 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   const operatorName = getOperatorName();
   const noLabel = orig.receiptNo || orig.id.slice(0, 8);
   try {
-    const resNo = await runTransaction(db, async tx => {
+    let resNo = null;
+    try {
+      const callPartial = httpsCallable(functions, 'posPartialReturn');
+      const resp = await callPartial({
+        saleId,
+        itemIdx,
+        qty: rQty,
+        operatorName,
+        terminalId: activeTerminalCode || orig.terminalId || 'ADMIN'
+      });
+      resNo = resp?.data?.receiptNo || null;
+    } catch (cfErr) {
+      const cfCode = String(cfErr?.code || '');
+      if (cfCode !== 'functions/not-found' && cfCode !== 'functions/unimplemented') throw cfErr;
+    }
+    if (!resNo) {
+      resNo = await runTransaction(db, async tx => {
       const origRef = doc(db, 'sales', saleId);
       const origSnap = await tx.get(origRef);
       if (!origSnap.exists()) throw new Error('找不到原始銷售單');
@@ -1407,7 +1439,8 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
         createdBy: currentUser.uid
       });
       return { receiptNo: seqInfo.receiptNo, restocked: pSnap.exists() };
-    });
+      });
+    }
     const note = resNo.restocked ? `已回補 ${item.name} +${rQty}` : '商品已刪除，僅記錄退貨，未回補庫存';
     showToast('success', `部分退貨完成（單號 ${resNo.receiptNo}），${note}`);
   } catch (err) {

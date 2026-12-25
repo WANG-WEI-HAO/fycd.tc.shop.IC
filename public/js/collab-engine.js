@@ -10,7 +10,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp
-} from './firebase.js?v=1.34.0';
+} from './firebase.js?v=1.34.1';
 
 const PEER_COLORS = [
   '#2563eb', // 藍
@@ -23,9 +23,9 @@ const PEER_COLORS = [
   '#4f46e5'  // 靛藍
 ];
 
-const PEER_STALE_MS = 45000;
-const PRESENCE_THROTTLE_MS = 220;
-const CLOUD_HEARTBEAT_MS = 15000;
+const PEER_STALE_MS = 95000;
+const PRESENCE_THROTTLE_MS = 400;
+const CLOUD_HEARTBEAT_MS = 40000;
 const LOCAL_HEARTBEAT_MS = 4000;
 const MAX_SNAPSHOT_BYTES = 820000;
 
@@ -132,7 +132,7 @@ function injectCollabStyles() {
       align-items: flex-start;
       pointer-events: none;
       will-change: transform;
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
       z-index: 68;
     }
     .fycd-remote-cursor-svg {

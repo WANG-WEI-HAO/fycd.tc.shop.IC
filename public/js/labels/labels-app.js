@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.34.0';
+} from '../config.js?v=1.34.1';
 import {
   auth,
   db,
@@ -22,14 +22,14 @@ import {
   serverTimestamp,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.34.0';
-import { fmtTime, toIsoString, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt, escHtml } from '../utils.js?v=1.34.0';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.34.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.34.0';
-import { parseBtwFile } from './btw-parser.js?v=1.34.0';
-import { parseDocxFile } from './docx-parser.js?v=1.34.0';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.34.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.0';
+} from '../firebase.js?v=1.34.1';
+import { fmtTime, toIsoString, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt, escHtml } from '../utils.js?v=1.34.1';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.34.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.34.1';
+import { parseBtwFile } from './btw-parser.js?v=1.34.1';
+import { parseDocxFile } from './docx-parser.js?v=1.34.1';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.34.1';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -48,7 +48,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.34.0';
+} from './tspl-webusb.js?v=1.34.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -7902,7 +7902,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.34.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.34.1 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8449,7 +8449,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.34.0 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.34.1 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
