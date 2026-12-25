@@ -1,11 +1,12 @@
-// 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
-// 與進銷存商品主檔 (Firestore products) 及 /labels 條碼・貨價標籤工作台雙向即時連動。
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.29.2';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.29.2';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.29.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.29.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.29.2';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.29.2';
+// 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
+// 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.30.0';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, onSnapshot, writeBatch, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.30.0';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.30.0';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.30.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.30.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.30.0';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.30.0';
 
 initPWA();
 
@@ -331,6 +332,113 @@ function disposeUniver() {
   univerAPI = null;
 }
 
+let crosshairEnabled = localStorage.getItem('fycd_sheets_crosshair') !== '0';
+let watermarkEnabled = false;
+
+function syncCrosshairMenuLabel() {
+  const btn = $('sh-tool-crosshair');
+  if (btn) btn.textContent = `🎯 十字對帳光標：${crosshairEnabled ? '開' : '關'}`;
+}
+
+function applySmartErpSheetEnhancements(options = {}) {
+  if (!univerAPI) return { dvCount: 0, filterCount: 0, cfCount: 0 };
+  const {
+    onlyActive = false,
+    enableFilter = true,
+    enableDv = true,
+    enableCf = true
+  } = options;
+  const wb = univerAPI.getActiveWorkbook?.();
+  if (!wb) return { dvCount: 0, filterCount: 0, cfCount: 0 };
+
+  const prevSync = isApplyingRemoteSync;
+  isApplyingRemoteSync = true;
+  let dvCount = 0;
+  let filterCount = 0;
+  let cfCount = 0;
+
+  try {
+    const snap = wb.save?.() || {};
+    const targetSheets = onlyActive
+      ? [wb.getActiveSheet?.()].filter(Boolean)
+      : (wb.getSheets?.() || []);
+
+    for (const fSheet of targetSheets) {
+      const sid = fSheet.getSheetId?.();
+      const rawSh = sid ? snap.sheets?.[sid] : null;
+      const headerRowObj = rawSh?.cellData?.[0] || {};
+      const colIndices = Object.keys(headerRowObj).map(Number).filter(Number.isFinite);
+      if (!colIndices.length) continue;
+      const maxHeaderCol = Math.max(...colIndices);
+      const rowKeys = rawSh?.cellData ? Object.keys(rawSh.cellData).map(Number).filter(Number.isFinite) : [0, 1];
+      const maxPopRow = Math.max(2, ...rowKeys);
+      const dvEndRow = Math.max(60, maxPopRow + 30);
+
+      // 1) 表頭自動篩選 (Filter)
+      if (enableFilter && typeof fSheet.getFilter === 'function') {
+        try {
+          if (!fSheet.getFilter()) {
+            const fRange = fSheet.getRange(0, 0, maxPopRow + 1, maxHeaderCol + 1);
+            if (fRange?.createFilter?.()) filterCount++;
+          }
+        } catch {}
+      }
+
+      // 2) 素別 / 單位 / 啟用狀態 下拉選單資料驗證 (Data Validation)
+      if (enableDv && typeof univerAPI.newDataValidation === 'function') {
+        for (let c = 0; c <= maxHeaderCol; c++) {
+          const hText = String(headerRowObj[c]?.v || '').trim();
+          let listValues = null;
+          if (hText === '素別' || hText === '素食') {
+            listValues = ['全素', '奶素', '蛋奶素', '五辛素', '植物五辛素'];
+          } else if (hText === '單位') {
+            listValues = ['包', '盒', '罐', '瓶', '袋', '箱', '組', '條', '斤', '個'];
+          } else if (hText === '啟用狀態' || hText === '啟用') {
+            listValues = ['啟用', '停用'];
+          }
+          if (listValues) {
+            try {
+              const rule = univerAPI.newDataValidation()
+                .requireValueInList(listValues, true)
+                .setOptions({ allowBlank: true, showErrorMessage: false })
+                .build();
+              fSheet.getRange(1, c, dvEndRow, 1)?.setDataValidation?.(rule);
+              dvCount++;
+            } catch {}
+          }
+        }
+      }
+
+      // 3) 低庫存自動紅底警示 (Conditional Formatting)
+      if (enableCf && typeof fSheet.newConditionalFormattingRule === 'function') {
+        for (let c = 0; c <= maxHeaderCol; c++) {
+          const hText = String(headerRowObj[c]?.v || '').trim();
+          if (hText === '庫存') {
+            try {
+              const existingRules = fSheet.getConditionalFormattingRules?.() || [];
+              if (!existingRules.length || options.forceCf) {
+                const stockRange = fSheet.getRange(1, c, dvEndRow, 1);
+                let builder = fSheet.newConditionalFormattingRule()
+                  .whenNumberLessThanOrEqualTo(5)
+                  .setBackground('#FEE2E2')
+                  .setBold(true);
+                if (typeof builder.setFontColor === 'function') builder = builder.setFontColor('#B91C1C');
+                else if (typeof builder.setColor === 'function') builder = builder.setColor('#B91C1C');
+                const cfRule = builder.setRanges([stockRange.getRange()]).build();
+                fSheet.addConditionalFormattingRule?.(cfRule);
+                cfCount++;
+              }
+            } catch {}
+          }
+        }
+      }
+    }
+  } finally {
+    isApplyingRemoteSync = prevSync;
+  }
+  return { dvCount, filterCount, cfCount };
+}
+
 function bindUniverEditSyncListener() {
   if (!univerAPI || typeof univerAPI.onCommandExecuted !== 'function') return;
   cmdDisposable = univerAPI.onCommandExecuted(cmd => {
@@ -344,6 +452,8 @@ function bindUniverEditSyncListener() {
       || id.includes('remove-row')
       || id.includes('insert-row')
       || id.includes('delete-range')
+      || id.includes('replace')
+      || id.includes('sort-range')
     ) {
       scheduleLocalSheetToErpSync();
     }
@@ -352,7 +462,7 @@ function bindUniverEditSyncListener() {
 
 function initUniver(initialData, opts = {}) {
   const container = $('univer-container');
-  if (!window.UniverPresets || !window.UniverPresetSheetsCore || !window.UniverCore || !window.UniverDesign) {
+  if (typeof createFullSheetsUniver !== 'function') {
     if (container) {
       container.innerHTML = `
         <div class="sh-fallback">
@@ -366,30 +476,17 @@ function initUniver(initialData, opts = {}) {
   try {
     disposeUniver();
     container.innerHTML = '';
-    const { createUniver } = window.UniverPresets;
-    const { LocaleType, merge } = window.UniverCore;
-    const { defaultTheme } = window.UniverDesign;
-    const { UniverSheetsCorePreset } = window.UniverPresetSheetsCore;
 
-    const hasZhTW = Boolean(window.UniverPresetSheetsCoreZhTW && LocaleType.ZH_TW);
-    const activeLocale = hasZhTW ? LocaleType.ZH_TW : LocaleType.EN_US;
-    const activeBundle = hasZhTW
-      ? merge({}, window.UniverPresetSheetsCoreZhTW)
-      : merge({}, window.UniverPresetSheetsCoreEnUS || {});
-
-    const res = createUniver({
-      locale: activeLocale,
-      locales: { [activeLocale]: activeBundle },
-      theme: defaultTheme,
-      presets: [
-        UniverSheetsCorePreset({ container: 'univer-container' })
-      ]
-    });
+    const res = createFullSheetsUniver({ container: 'univer-container' });
     univerInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
     const wbData = ensureLinkedLabelTabs(initialData || buildInitialWorkbookData());
-    univerAPI.createUniverSheet(wbData);
+    if (typeof univerAPI.createWorkbook === 'function') {
+      univerAPI.createWorkbook(wbData);
+    } else if (typeof univerAPI.createUniverSheet === 'function') {
+      univerAPI.createUniverSheet(wbData);
+    }
     if (opts.activeSheetId) {
       try {
         const wb = univerAPI.getActiveWorkbook?.();
@@ -397,13 +494,27 @@ function initUniver(initialData, opts = {}) {
         if (targetSh && typeof wb.setActiveSheet === 'function') wb.setActiveSheet(targetSh);
       } catch {}
     }
+
+    try {
+      if (typeof univerAPI.setCrosshairHighlightEnabled === 'function') {
+        univerAPI.setCrosshairHighlightEnabled(crosshairEnabled);
+      }
+    } catch {}
+    syncCrosshairMenuLabel();
+
+    setTimeout(() => {
+      try {
+        applySmartErpSheetEnhancements({ enableFilter: true, enableDv: true, enableCf: true });
+      } catch {}
+    }, 80);
+
     bindUniverEditSyncListener();
     updateCurFileBadge();
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
     if (!opts.silentToast) {
-      toast('試算表已就緒（與進銷存商品庫・條碼標籤・貨價標籤雙向連動）！');
+      toast('試算表 v1.7.0 已就緒（含篩選、排序、下拉驗證、條件格式、圖片與進銷存雙向連動）！');
     }
   } catch (err) {
     console.error('[sheets-app] init error:', err);
@@ -1117,12 +1228,13 @@ reapplyKeyboardLockFn = attachUniverTouchController({
   targetLabel: '儲存格'
 });
 
-// 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
+// 匯入 / 匯出 / 進階工具 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
 (() => {
   const pairs = [
     { btn: $('sh-dd-file-btn'), menu: $('sh-dd-file-menu') },
     { btn: $('sh-dd-import-btn'), menu: $('sh-dd-import-menu') },
-    { btn: $('sh-dd-export-btn'), menu: $('sh-dd-export-menu') }
+    { btn: $('sh-dd-export-btn'), menu: $('sh-dd-export-menu') },
+    { btn: $('sh-dd-tools-btn'), menu: $('sh-dd-tools-menu') }
   ].filter(p => p.btn && p.menu);
 
   function closeAll() {
@@ -1163,6 +1275,123 @@ reapplyKeyboardLockFn = attachUniverTouchController({
   window.addEventListener('resize', closeAll);
   document.querySelector('.sh-actions')?.addEventListener('scroll', closeAll, { passive: true });
 })();
+
+// ---------------- Univer v1.7.0 開源擴充工具快捷操作 ----------------
+if ($('sh-tool-find')) {
+  $('sh-tool-find').onclick = async () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    try {
+      await univerAPI.executeCommand?.('ui.operation.open-replace-dialog');
+    } catch {
+      try { await univerAPI.executeCommand?.('ui.operation.open-find-dialog'); } catch {}
+    }
+  };
+}
+
+if ($('sh-tool-crosshair')) {
+  $('sh-tool-crosshair').onclick = () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    crosshairEnabled = !crosshairEnabled;
+    try {
+      localStorage.setItem('fycd_sheets_crosshair', crosshairEnabled ? '1' : '0');
+      univerAPI.setCrosshairHighlightEnabled?.(crosshairEnabled);
+    } catch {}
+    syncCrosshairMenuLabel();
+    toast(crosshairEnabled ? '🎯 已開啟十字對帳光標（點選儲存格時高亮整列與整欄）' : '已關閉十字對帳光標');
+  };
+}
+
+if ($('sh-tool-filter')) {
+  $('sh-tool-filter').onclick = () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    try {
+      const wb = univerAPI.getActiveWorkbook?.();
+      const fSheet = wb?.getActiveSheet?.();
+      if (!fSheet) return;
+      const curFilter = fSheet.getFilter?.();
+      if (curFilter) {
+        curFilter.remove?.();
+        toast('已移除目前頁簽的表頭篩選器');
+      } else {
+        applySmartErpSheetEnhancements({ onlyActive: true, enableFilter: true, enableDv: false, enableCf: false });
+        toast('🔽 已於目前頁簽表頭開啟下拉篩選器！');
+      }
+    } catch (err) {
+      toast('切換篩選器失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('sh-tool-dv')) {
+  $('sh-tool-dv').onclick = () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    const { dvCount } = applySmartErpSheetEnhancements({ onlyActive: false, enableFilter: false, enableDv: true, enableCf: false });
+    toast(dvCount ? `📋 已於 ${dvCount} 個欄位（素別／單位／啟用狀態）掛載下拉選單驗證！` : '目前工作表未偵測到「素別／單位／啟用」表頭，亦可使用工具列「資料驗證」自訂範圍');
+  };
+}
+
+if ($('sh-tool-cf')) {
+  $('sh-tool-cf').onclick = () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    const { cfCount } = applySmartErpSheetEnhancements({ onlyActive: false, enableFilter: false, enableDv: false, enableCf: true, forceCf: true });
+    toast(cfCount ? '🚨 已為「庫存 ≤ 5」套用自動紅底粗體警示！' : '未偵測到「庫存」欄位，可先切至「📦 商品主檔」頁簽或由上方工具列設定條件式格式');
+  };
+}
+
+if ($('sh-tool-image') && $('sh-image-input')) {
+  $('sh-tool-image').onclick = () => {
+    $('sh-image-input').value = '';
+    $('sh-image-input').click();
+  };
+  $('sh-image-input').onchange = e => {
+    const file = e.target.files?.[0];
+    if (!file || !univerAPI) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const dataUrl = String(reader.result || '');
+        const wb = univerAPI.getActiveWorkbook?.();
+        const fSheet = wb?.getActiveSheet?.();
+        if (!fSheet) return;
+        const activeRange = fSheet.getActiveRange?.();
+        const col = activeRange?.getColumn?.() ?? 1;
+        const row = activeRange?.getRow?.() ?? 1;
+        await fSheet.insertImage?.(dataUrl, col, row, 0, 0);
+        toast(`🖼 已插入圖片「${file.name}」（可拖移與縮放）！`);
+      } catch (err) {
+        toast('插入圖片失敗：' + (err?.message || err));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+}
+
+if ($('sh-tool-watermark')) {
+  $('sh-tool-watermark').onclick = () => {
+    if (!univerAPI) return toast('試算表尚未就緒');
+    watermarkEnabled = !watermarkEnabled;
+    try {
+      if (watermarkEnabled) {
+        const tEnum = univerAPI.Enum?.IWatermarkTypeEnum?.Text ?? 'Text';
+        univerAPI.addWatermark?.(tEnum, {
+          content: '崇元福利社智慧核',
+          fontSize: 16,
+          color: 'rgba(15, 23, 42, 0.08)',
+          rotate: -24,
+          repeat: true,
+          spacingX: 180,
+          spacingY: 110
+        });
+        toast('💧 已開啟「崇元福利社智慧核」背景浮水印');
+      } else {
+        univerAPI.deleteWatermark?.();
+        toast('已關閉背景浮水印');
+      }
+    } catch (err) {
+      toast('浮水印切換失敗：' + (err?.message || err));
+    }
+  };
+}
 
 
 

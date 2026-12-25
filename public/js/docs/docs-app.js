@@ -1,12 +1,13 @@
-// 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
-// 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.29.2';
-import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.29.2';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.29.2';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.29.2';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.29.2';
-import { attachUniverTouchController } from '../office-touch.js?v=1.29.2';
-import { initPWA } from '../pwa.js?v=1.29.2';
+// 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
+// 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.30.0';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.30.0';
+import { getTaipeiDateISO, uiConfirm, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.30.0';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.30.0';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.30.0';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.30.0';
+import { attachUniverTouchController } from '../office-touch.js?v=1.30.0';
+import { initPWA } from '../pwa.js?v=1.30.0';
 
 initPWA();
 
@@ -16,6 +17,7 @@ let univerDocInstance = null;
 let univerAPI = null;
 let toastTimer = null;
 let reapplyKeyboardLockFn = null;
+let docWatermarkEnabled = false;
 
 function toast(msg) {
   const el = $('doc-toast');
@@ -47,7 +49,7 @@ function buildDocSnapshotFromLines(title, lines, opts = {}) {
     stream += normalized[i] + '\r';
     paragraphs.push({
       startIndex: stream.length - 1,
-      paragraphStyle: opts.firstBold && i === 0 ? { spaceBelow: { v: 6 } } : undefined
+      paragraphStyle: opts.firstBold && i === 0 ? { namedStyleType: 2, spaceBelow: { v: 6 } } : undefined
     });
   }
   stream += '\n';
@@ -81,7 +83,7 @@ function buildInitialDocData() {
     `崇元福利社文件_${today}`,
     [
       `崇元福利社公告_${today}`,
-      '在此直接撰寫公告、會議紀錄、採購說明或福利社通知單（支援標題、字級、粗斜體、顏色、項目清單與表格）。',
+      '在此直接撰寫公告、會議紀錄、採購說明或福利社通知單（支援標題大綱目錄、圖片圖文混排、超連結、尋找取代、段落批註與表格）。',
       '',
       '若要製作「貨架價卡」或「條碼小貼紙」，請點上方「條碼標籤」。',
       ''
@@ -104,11 +106,11 @@ function disposeUniverDoc() {
 
 function initUniverDoc(initialData) {
   const container = $('univer-doc-container');
-  if (!window.UniverPresets || !window.UniverPresetDocsCore || !window.UniverCore || !window.UniverDesign) {
+  if (typeof createFullDocsUniver !== 'function') {
     if (container) {
       container.innerHTML = `
         <div class="doc-fallback">
-          <h3>⚠️ 目前無法載入 Univer Docs CDN 資源</h3>
+          <h3>⚠️ 目前無法載入 Univer Docs 資源</h3>
           <p>請確認網路連線正常，或前往 <a href="/labels" style="color:#0284c7;font-weight:700;">條碼標籤工作台</a> 繼續編輯與列印。</p>
         </div>`;
     }
@@ -118,38 +120,23 @@ function initUniverDoc(initialData) {
   try {
     disposeUniverDoc();
     container.innerHTML = '';
-    const { createUniver } = window.UniverPresets;
-    const { LocaleType, merge } = window.UniverCore;
-    const { defaultTheme } = window.UniverDesign;
-    const { UniverDocsCorePreset } = window.UniverPresetDocsCore;
 
-    const hasZhTW = Boolean(window.UniverPresetDocsCoreZhTW && LocaleType.ZH_TW);
-    const activeLocale = hasZhTW ? LocaleType.ZH_TW : LocaleType.EN_US;
-    const activeBundle = hasZhTW
-      ? merge({}, window.UniverPresetDocsCoreZhTW)
-      : merge({}, window.UniverPresetDocsCoreEnUS || {});
-
-    const res = createUniver({
-      locale: activeLocale,
-      locales: { [activeLocale]: activeBundle },
-      theme: defaultTheme,
-      presets: [
-        UniverDocsCorePreset({ container: 'univer-doc-container' })
-      ]
-    });
+    const res = createFullDocsUniver({ container: 'univer-doc-container', toc: true });
     univerDocInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
     const docData = normalizeDocSnapshot(initialData || buildInitialDocData());
-    if (typeof univerAPI.createUniverDoc === 'function') {
+    if (typeof univerAPI.createDocument === 'function') {
+      univerAPI.createDocument(docData);
+    } else if (typeof univerAPI.createUniverDoc === 'function') {
       univerAPI.createUniverDoc(docData);
     } else if (res.univer?.createUnit) {
-      res.univer.createUnit(window.UniverCore.UniverInstanceType?.UNIVER_DOC || 1, docData);
+      res.univer.createUnit(window.UniverCore?.UniverInstanceType?.UNIVER_DOC || 1, docData);
     }
     if (typeof reapplyKeyboardLockFn === 'function') {
       setTimeout(reapplyKeyboardLockFn, 300);
     }
-    toast('Univer Docs 文件編輯器已就緒！');
+    toast('Univer Docs v1.7.0 文件編輯器已就緒（含圖片、超連結、目錄大綱、尋找取代與批註）！');
   } catch (err) {
     console.error('[docs-app] init error:', err);
     container.innerHTML = `<div class="doc-fallback"><h3>初始化失敗</h3><p>${String(err?.message || err)}</p><p><a href="/labels">← 返回條碼標籤工作台</a></p></div>`;
@@ -451,12 +438,13 @@ reapplyKeyboardLockFn = attachUniverTouchController({
   targetLabel: '文件內容'
 });
 
-// 匯入 / 匯出 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
+// 匯入 / 匯出 / 表格 / 進階工具 下拉選單控制（採用 fixed 定位避免手機橫向捲動容器裁切）
 (() => {
   const pairs = [
     { btn: $('doc-dd-import-btn'), menu: $('doc-dd-import-menu') },
     { btn: $('doc-dd-export-btn'), menu: $('doc-dd-export-menu') },
-    { btn: $('doc-dd-table-btn'), menu: $('doc-dd-table-menu') }
+    { btn: $('doc-dd-table-btn'), menu: $('doc-dd-table-menu') },
+    { btn: $('doc-dd-tools-btn'), menu: $('doc-dd-tools-menu') }
   ].filter(p => p.btn && p.menu);
 
   function closeAll() {
@@ -497,4 +485,126 @@ reapplyKeyboardLockFn = attachUniverTouchController({
   window.addEventListener('resize', closeAll);
   document.querySelector('.doc-actions')?.addEventListener('scroll', closeAll, { passive: true });
 })();
+
+// ---------------- Univer Docs v1.7.0 開源擴充工具快捷操作 ----------------
+if ($('doc-tool-image') && $('doc-image-input')) {
+  $('doc-tool-image').onclick = () => {
+    $('doc-image-input').value = '';
+    $('doc-image-input').click();
+  };
+  $('doc-image-input').onchange = e => {
+    const file = e.target.files?.[0];
+    if (!file || !univerAPI) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        await ensureDocCursorFocus();
+        const dataUrl = String(reader.result || '');
+        const doc = univerAPI.getActiveDocument?.();
+        if (doc && typeof doc.insertImage === 'function') {
+          await doc.insertImage({
+            source: dataUrl,
+            imageSourceType: 'BASE64'
+          });
+          toast(`🖼 已插入圖片「${file.name}」（點擊圖片可縮放與切換文繞圖）！`);
+        } else {
+          await univerAPI.executeCommand?.('doc.command.insert-float-image');
+        }
+      } catch (err) {
+        toast('插入圖片失敗：' + (err?.message || err));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+}
+
+if ($('doc-tool-link')) {
+  $('doc-tool-link').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    try {
+      let ok = await univerAPI.executeCommand?.('doc.operation.show-hyper-link-edit-popup');
+      if (ok === false) {
+        await ensureDocCursorFocus();
+        ok = await univerAPI.executeCommand?.('doc.operation.show-hyper-link-edit-popup');
+      }
+      if (ok === false) toast('請先在文件內選取一段文字或點選游標位置，再插入超連結');
+    } catch (err) {
+      toast('開啟超連結視窗失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('doc-tool-find')) {
+  $('doc-tool-find').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    try {
+      await univerAPI.executeCommand?.('ui.operation.open-replace-dialog');
+    } catch {
+      try { await univerAPI.executeCommand?.('ui.operation.open-find-dialog'); } catch {}
+    }
+  };
+}
+
+if ($('doc-tool-toc')) {
+  $('doc-tool-toc').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    try {
+      await ensureDocCursorFocus();
+      let ok = await univerAPI.executeCommand?.('doc.command.insert-table-of-contents');
+      if (ok === false) {
+        ok = await univerAPI.executeCommand?.('doc.operation.open-table-of-contents-dialog');
+      }
+      if (ok !== false) {
+        toast('📑 已依文件內標題（H1～H3）生成目錄大綱！');
+      } else {
+        toast('請先將段落設為「標題 1 / 標題 2」並點擊插入位置，再插入目錄');
+      }
+    } catch (err) {
+      toast('插入目錄大綱失敗：' + (err?.message || err));
+    }
+  };
+}
+
+if ($('doc-tool-comment')) {
+  $('doc-tool-comment').onclick = async () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    try {
+      await univerAPI.executeCommand?.('docs.operation.show-comment-panel');
+      await univerAPI.executeCommand?.('docs.operation.start-add-comment');
+      toast('💬 已開啟批註面板（選取文字後即可新增段落批註）');
+    } catch {
+      try {
+        await univerAPI.executeCommand?.('docs.operation.toggle-comment-panel');
+      } catch {}
+    }
+  };
+}
+
+if ($('doc-tool-watermark')) {
+  $('doc-tool-watermark').onclick = () => {
+    if (!univerAPI) return toast('文件編輯器尚未就緒');
+    docWatermarkEnabled = !docWatermarkEnabled;
+    try {
+      if (docWatermarkEnabled) {
+        const tEnum = univerAPI.Enum?.IWatermarkTypeEnum?.Text ?? 'Text';
+        univerAPI.addWatermark?.(tEnum, {
+          content: '崇元福利社智慧核',
+          fontSize: 16,
+          color: 'rgba(15, 23, 42, 0.08)',
+          rotate: -24,
+          repeat: true,
+          spacingX: 180,
+          spacingY: 110
+        });
+        toast('💧 已開啟「崇元福利社智慧核」文件浮水印');
+      } else {
+        univerAPI.deleteWatermark?.();
+        toast('已關閉文件浮水印');
+      }
+    } catch (err) {
+      toast('浮水印切換失敗：' + (err?.message || err));
+    }
+  };
+}
+
 

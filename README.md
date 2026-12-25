@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.29.2-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.30.0-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.29.2`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.30.0`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -59,8 +59,8 @@
 | :--- | :--- |
 | `/pos` | POS 收銀台（掃碼、快速選單、折扣、保留訂單、結帳收據） |
 | `/labels` | 條碼與貨架標籤工作台（選商品印貨架小卡／大卡、相容 `.btw / .docx`、貼紙與 A4/A5 參照單） |
-| `/sheets` | 進階試算表工作區（自託管 Univer Sheets，與進銷存商品主檔及條碼／貨價標籤三頁簽雙向同步、系統檔案庫／`.xlsx`／Google Sheets 匯出拋轉） |
-| `/docs` | 進階文件工作區（自託管 Univer Docs，特殊公告、通知單與 `.docx`／Google Docs 匯出） |
+| `/sheets` | 進階試算表工作區（自託管 Univer v1.7.0 Sheets，含篩選、排序、尋找取代、資料驗證、條件式格式、圖片、超連結、註解、十字準線等進階工具；與進銷存商品主檔及條碼／貨價標籤三頁簽雙向同步、系統檔案庫／`.xlsx`／Google Sheets 匯出拋轉） |
+| `/docs` | 進階文件工作區（自託管 Univer v1.7.0 Docs，含圖片、超連結、尋找取代、自動目錄、留言；特殊公告、通知單與 `.docx`／Google Docs 匯出） |
 | `/admin/overview` | 進銷存管理 — 營運總覽、日結關帳與月份報表 |
 | `/admin/products` | 進銷存管理 — 產品管理（含標籤連動規格欄位）、勾選商品一鍵印貨架小卡／大卡、低庫存叫貨清單 |
 | `/admin/purchases` | 進銷存管理 — 整批進貨單、供應商應付核銷與進貨套印 |

@@ -5,15 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>文件工作區（Univer Docs）｜崇元福利社智慧核</title>
   <link rel="icon" type="image/png" href="/icons/icon-192.png?v=3" />
-  <!-- 本機自託管 Univer Docs Core 0.15.5（零外部 CDN 依賴，僅開 /docs 時載入） -->
-  <script src="/vendor/univer/react.production.min.js"></script>
-  <script src="/vendor/univer/react-dom.production.min.js"></script>
-  <script src="/vendor/univer/rxjs.umd.min.js"></script>
-  <script src="/vendor/univer/presets.js"></script>
-  <script src="/vendor/univer/docs-core.js"></script>
-  <script src="/vendor/univer/docs-en-US.js"></script>
-  <script src="/vendor/univer/docs-zh-TW.js"></script>
-  <link rel="stylesheet" href="/vendor/univer/docs-core.css" />
+  <!-- 本機自託管 Univer Docs Open-Source Full Suite v1.7.0（零外部 CDN 依賴，僅開 /docs 時按需載入） -->
+  <link rel="stylesheet" href="/vendor/univer/univer-docs-full.css?v=1.30.0" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; height: 100%; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: #f1f5f9; }
@@ -71,7 +64,7 @@
     <header class="doc-header">
       <div class="doc-brand">
         <span>📘 崇元福利社智慧核 · 文件工作區</span>
-        <span class="doc-ver" data-app-version-label>v1.29.2</span>
+        <span class="doc-ver" data-app-version-label>v1.30.0</span>
       </div>
       <nav class="doc-nav">
         <a href="/pos" class="doc-pill">POS 收銀</a>
@@ -86,6 +79,7 @@
       <div class="doc-actions">
         <button type="button" class="doc-btn doc-btn-mode" id="doc-mobile-mode-btn" title="瀏覽模式可避免手機誤觸跳出鍵盤">👁 瀏覽模式（鎖鍵盤）</button>
         <input type="file" id="doc-file-input" accept=".docx,.txt,.json" style="display:none;" />
+        <input type="file" id="doc-image-input" accept="image/*" style="display:none;" />
 
         <div class="doc-dd">
           <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-import-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📥 匯入 ▾</button>
@@ -120,6 +114,20 @@
             <button type="button" class="doc-dd-item" data-doc-tbl="del-row" role="menuitem">➖ 刪除目前列</button>
             <button type="button" class="doc-dd-item" data-doc-tbl="del-col" role="menuitem">➖ 刪除目前欄</button>
             <button type="button" class="doc-dd-item" data-doc-tbl="del-table" style="color:#dc2626;" role="menuitem">🗑 刪除整個表格</button>
+          </div>
+        </div>
+
+        <div class="doc-dd">
+          <button type="button" class="doc-btn doc-dd-btn" id="doc-dd-tools-btn" aria-haspopup="menu" aria-expanded="false" style="border-color:#059669;color:#047857;font-weight:700;">🧰 進階工具 ▾</button>
+          <div class="doc-dd-menu" id="doc-dd-tools-menu" role="menu">
+            <button type="button" class="doc-dd-item is-accent" id="doc-tool-image" role="menuitem">🖼 插入圖片（圖文混排）…</button>
+            <button type="button" class="doc-dd-item" id="doc-tool-link" role="menuitem">🔗 插入／編輯超連結</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" id="doc-tool-find" role="menuitem">🔍 尋找與取代（Ctrl+F / H）</button>
+            <button type="button" class="doc-dd-item" id="doc-tool-toc" role="menuitem">📑 插入自動目錄大綱（TOC）</button>
+            <button type="button" class="doc-dd-item" id="doc-tool-comment" role="menuitem">💬 新增段落批註留言</button>
+            <div class="doc-dd-sep"></div>
+            <button type="button" class="doc-dd-item" id="doc-tool-watermark" role="menuitem">💧 切換「崇元福利社」浮水印</button>
           </div>
         </div>
         <button type="button" class="doc-btn doc-btn-primary" id="doc-print">🖨 列印 / PDF</button>
@@ -170,6 +178,6 @@
 
   <div id="doc-toast" class="doc-toast"></div>
 
-  <script type="module" src="/js/docs/docs-app.js?v=1.29.2"></script>
+  <script type="module" src="/js/docs/docs-app.js?v=1.30.0"></script>
 </body>
 </html>
