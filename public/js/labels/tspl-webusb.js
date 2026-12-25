@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.25.2';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.26.0';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;
@@ -289,22 +289,40 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
         const headerRow = Boolean(obj.headerRow);
         const defaultFontPx = Math.max(7, Math.round(((Number(obj.fontPt) || 8) / 72) * dpi));
         const rec = cellRecord.record || {};
-        const mapTok = k => {
-          const key = k.trim();
-          if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商') return rec.company ?? rec.supplier ?? '崇元';
-          if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱') return rec.porduct_name ?? rec.product_name ?? '示範商品';
-          if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格') return rec.weight ?? rec.spec ?? '300g';
-          if (key === 'unit' || key === '單位') return rec.unit ?? '包';
-          if (key === 'veget' || key === '素食' || key === '素別') return rec.veget ?? '全素';
-          if (key === 'price' || key === '售價' || key === '訂價' || key === '價格') return rec.price ?? '250';
-          if (key === 'barcode' || key === '條碼') return rec.barcode ?? '471000000001';
-          if (key === 'category' || key === '分類') return rec.category ?? '一般類';
-          if (key === 'valid_date' || key === '效期') return rec.valid_date ?? '';
-          return rec[key] ?? '';
+        const hasRealRec = Object.keys(rec).length > 0;
+        const resolveCell = raw => {
+          let hadEmptyToken = false;
+          const pick = (val, fallback) => {
+            const out = val !== undefined && val !== null ? String(val).trim() : (hasRealRec ? '' : fallback);
+            if (!out) hadEmptyToken = true;
+            return out;
+          };
+          const mapTok = k => {
+            const key = k.trim();
+            if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商' || key === '品牌') return pick(rec.company ?? rec.supplier, '崇元');
+            if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱' || key === '名稱') return pick(rec.porduct_name ?? rec.product_name ?? rec.name, '示範商品');
+            if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格' || key === '容量') return pick(rec.weight ?? rec.spec, '300g');
+            if (key === 'unit' || key === '單位' || key === '包裝') return pick(rec.unit, '包');
+            if (key === 'veget' || key === '素食' || key === '素別' || key === '素食別') return pick(rec.veget, '全素');
+            if (key === 'price' || key === '售價' || key === '訂價' || key === '價格' || key === '單價') return pick(rec.price, '250');
+            if (key === 'barcode' || key === '條碼' || key === '商品條碼') return pick(rec.barcode, '471000000001');
+            if (key === 'category' || key === '分類') return pick(rec.category, '一般類');
+            if (key === 'valid_date' || key === '效期' || key === '有效日期') return pick(rec.valid_date, '');
+            if (key === 'note' || key === 'extra_line' || key === '備註' || key === '第3行' || key === '第三行' || key === '產地') return pick(rec.note ?? rec.extra_line, '');
+            return pick(rec[key], '');
+          };
+          let out = String(raw ?? '')
+            .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => mapTok(k))
+            .replace(/«\s*([^»]+?)\s*»/g, (_, k) => mapTok(k));
+          if (hadEmptyToken) {
+            if (out.replace(/[\s/]+/g, '') === '') return '';
+            out = out
+              .split(/\r?\n/)
+              .map(line => line.replace(/\/{2,}/g, '/').replace(/^\s*\/\s*|\s*\/\s*$/g, '').trim())
+              .join('\n');
+          }
+          return out;
         };
-        const resolveCell = raw => String(raw ?? '')
-          .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => mapTok(k))
-          .replace(/«\s*([^»]+?)\s*»/g, (_, k) => mapTok(k));
 
         const skip = Array.from({ length: rows }, () => Array(cols).fill(false));
         for (let r = 0; r < rows; r++) {

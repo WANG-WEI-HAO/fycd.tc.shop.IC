@@ -76,22 +76,38 @@ function escXml(s) {
 
 function resolveDocxToken(raw, rec) {
   const r = rec || {};
+  const hasRealRec = Object.keys(r).length > 0;
+  let hadEmptyToken = false;
+  const pick = (val, fallback) => {
+    const out = val !== undefined && val !== null ? String(val).trim() : (hasRealRec ? '' : fallback);
+    if (!out) hadEmptyToken = true;
+    return out;
+  };
   const map = k => {
     const key = k.trim();
-    if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商') return r.company ?? r.supplier ?? '崇元';
-    if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱') return r.porduct_name ?? r.product_name ?? '示範商品';
-    if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格') return r.weight ?? r.spec ?? '';
-    if (key === 'unit' || key === '單位') return r.unit ?? '';
-    if (key === 'veget' || key === '素食' || key === '素別') return r.veget ?? '';
-    if (key === 'price' || key === '售價' || key === '訂價' || key === '價格') return r.price ?? '';
-    if (key === 'barcode' || key === '條碼') return r.barcode ?? '';
-    if (key === 'category' || key === '分類') return r.category ?? '';
-    if (key === 'valid_date' || key === '效期') return r.valid_date ?? '';
-    return r[key] ?? '';
+    if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商' || key === '品牌') return pick(r.company ?? r.supplier, '崇元');
+    if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱' || key === '名稱') return pick(r.porduct_name ?? r.product_name ?? r.name, '示範商品');
+    if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格' || key === '容量') return pick(r.weight ?? r.spec, '');
+    if (key === 'unit' || key === '單位' || key === '包裝') return pick(r.unit, '');
+    if (key === 'veget' || key === '素食' || key === '素別' || key === '素食別') return pick(r.veget, '');
+    if (key === 'price' || key === '售價' || key === '訂價' || key === '價格' || key === '單價') return pick(r.price, '');
+    if (key === 'barcode' || key === '條碼' || key === '商品條碼') return pick(r.barcode, '');
+    if (key === 'category' || key === '分類') return pick(r.category, '');
+    if (key === 'valid_date' || key === '效期' || key === '有效日期') return pick(r.valid_date, '');
+    if (key === 'note' || key === 'extra_line' || key === '備註' || key === '第3行' || key === '第三行' || key === '產地') return pick(r.note ?? r.extra_line, '');
+    return pick(r[key], '');
   };
-  return String(raw ?? '')
+  let out = String(raw ?? '')
     .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => map(k))
     .replace(/«\s*([^»]+?)\s*»/g, (_, k) => map(k));
+  if (hadEmptyToken) {
+    if (out.replace(/[\s/]+/g, '') === '') return '';
+    out = out
+      .split(/\r?\n/)
+      .map(line => line.replace(/\/{2,}/g, '/').replace(/^\s*\/\s*|\s*\/\s*$/g, '').trim())
+      .join('\n');
+  }
+  return out;
 }
 
 function wrapDocxPackage(bodyXml, pageWmm = 210, pageHmm = 297, mTop = 9, mBottom = 9, mLeft = 10, mRight = 10) {
@@ -204,11 +220,14 @@ export function buildLabelTableDocxBlob(template, records = []) {
     return wrapDocxPackage(tblXml, pageW, pageH, mT, mB, mL, mR);
   }
 
+  const cardRows = Math.max(1, Number(tblObj.rows) || 1);
   const cardCols = Math.max(1, Number(tblObj.cols) || 2);
   const cardColWidthsMm = Array.isArray(tblObj.colWidthsMm) && tblObj.colWidthsMm.length === cardCols
     ? tblObj.colWidthsMm.map(Number)
     : Array(cardCols).fill((Number(tblObj.w) || Number(p.labelWidth) || 130) / cardCols);
-  const cardRowH = Number((tblObj.rowHeightsMm && tblObj.rowHeightsMm[0]) || tblObj.h || p.labelHeight || 27.8);
+  const cardRowHeightsMm = Array.isArray(tblObj.rowHeightsMm) && tblObj.rowHeightsMm.length === cardRows
+    ? tblObj.rowHeightsMm.map(Number)
+    : Array(cardRows).fill((Number(tblObj.h) || Number(p.labelHeight) || 27.8) / cardRows);
 
   // 若為雙欄並排（如貨架小卡／大卡），把單列擴展為 2 張卡並排（4 欄）
   const slotList = [];
@@ -224,15 +243,25 @@ export function buildLabelTableDocxBlob(template, records = []) {
 
   const rowsXml = [];
   for (let i = 0; i < slotList.length; i += colsOnPage) {
-    let rowCells = '';
-    for (let s = 0; s < colsOnPage; s++) {
-      const rec = slotList[i + s];
-      const cellArr = tblObj.cells?.[0] || [];
-      for (let c = 0; c < cardCols; c++) {
-        rowCells += renderCellXml(rec ? (cellArr[c] ?? '') : '', mmToTwip(cardColWidthsMm[c]), rec || {}, tblObj);
+    for (let r = 0; r < cardRows; r++) {
+      let rowCells = '';
+      const rowHmm = Number(cardRowHeightsMm[r]) || (27.8 / cardRows);
+      for (let s = 0; s < colsOnPage; s++) {
+        const rec = slotList[i + s];
+        const cellArr = tblObj.cells?.[r] || [];
+        for (let c = 0; c < cardCols; c++) {
+          const rawCell = rec ? (cellArr[c] ?? '') : '';
+          const cs = (rawCell && typeof rawCell === 'object')
+            ? Math.max(1, Math.min(cardCols - c, Number(rawCell.colspan) || 1))
+            : 1;
+          let spanWidthMm = 0;
+          for (let k = 0; k < cs; k++) spanWidthMm += Number(cardColWidthsMm[c + k]) || 0;
+          rowCells += renderCellXml(rawCell, mmToTwip(spanWidthMm), rec || {}, tblObj);
+          if (cs > 1) c += cs - 1;
+        }
       }
+      rowsXml.push(`<w:tr><w:trPr><w:trHeight w:val="${mmToTwip(rowHmm)}" w:hRule="atLeast"/></w:trPr>${rowCells}</w:tr>`);
     }
-    rowsXml.push(`<w:tr><w:trPr><w:trHeight w:val="${mmToTwip(cardRowH)}" w:hRule="atLeast"/></w:trPr>${rowCells}</w:tr>`);
   }
 
   const tblXml = `<w:tbl><w:tblPr><w:tblW w:w="${mmToTwip(totalW)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>${gridXml}${rowsXml.join('')}</w:tbl>`;

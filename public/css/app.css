@@ -1279,3 +1279,39 @@ body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
   }
 }
 
+/* 極速柔和分頁與對話框過渡動畫（不殘留 transform，零阻礙收銀結帳） */
+@keyframes fycdViewEnter {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes fycdBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes fycdModalCardIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.975); }
+  to   { opacity: 1; transform: none; }
+}
+.fycd-view-enter {
+  animation: fycdViewEnter 0.17s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.modal-backdrop-custom:not(.hidden) {
+  animation: fycdBackdropIn 0.15s ease-out;
+}
+.modal-backdrop-custom:not(.hidden) > .card {
+  animation: fycdModalCardIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media print {
+  .fycd-view-enter,
+  .modal-backdrop-custom:not(.hidden),
+  .modal-backdrop-custom:not(.hidden) > .card {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fycd-view-enter,
+  .modal-backdrop-custom:not(.hidden),
+  .modal-backdrop-custom:not(.hidden) > .card {
+    animation: none !important;
+  }
+}

@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.25.2';
+} from './config.js?v=1.26.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.25.2';
+} from './receipt.js?v=1.26.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.25.2';
+} from './firebase.js?v=1.26.0';
 import {
   $,
   fmtTime,
@@ -66,9 +66,9 @@ import {
   playScanBeep,
   compressImageToBase64,
   extractFirstJson
-} from './utils.js?v=1.25.2';
-import { initPWA } from './pwa.js?v=1.25.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.25.2';
+} from './utils.js?v=1.26.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.26.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.26.0';
 
 let initialRoutePending = parseRoute();
 
@@ -668,6 +668,9 @@ function switchToPage(page, opts = {}) {
   let nextPage = page;
   if (nextPage === 'admin' && !access.admin) nextPage = 'pos';
   if (nextPage === 'pos' && !access.pos) nextPage = 'admin';
+  const prevTab = adminTab;
+  const wasPosHidden = $('page-pos').classList.contains('hidden');
+  const wasAdminHidden = $('page-admin').classList.contains('hidden');
   if (nextPage === 'admin') {
     if (tab && access.tabs.includes(tab)) adminTab = tab;
     else if (!access.tabs.includes(adminTab)) adminTab = access.tabs[0] || 'products';
@@ -686,8 +689,12 @@ function switchToPage(page, opts = {}) {
   if (!skipHistory) {
     syncRouteUrl(nextPage, adminTab, { replace: replace || nextPage !== page });
   }
-  if (nextPage === 'admin') {
+  if (nextPage === 'pos' && wasPosHidden) {
+    triggerViewEnter($('page-pos'));
+  } else if (nextPage === 'admin') {
     renderAdmin();
+    if (wasAdminHidden) triggerViewEnter($('page-admin'));
+    else if (prevTab !== adminTab) triggerViewEnter($('admin-' + adminTab));
   }
 }
 function applyRoleUI() {
@@ -1489,6 +1496,21 @@ function renderAdmin() {
       bar.classList.remove('hidden');
       if ($('cms-sel-count')) $('cms-sel-count').textContent = String(selectedProductIds.size);
     }
+    const selAllFilteredBtn = $('cms-select-all-filtered-btn');
+    if (selAllFilteredBtn) {
+      const allFilteredSelected = plist.length > 0 && plist.every(p => selectedProductIds.has(p.id));
+      if (selectedProductIds.size > 0 && plist.length > shownList.length && !allFilteredSelected) {
+        selAllFilteredBtn.textContent = `（點此一鍵全選全部 ${plist.length} 項）`;
+        selAllFilteredBtn.classList.remove('hidden');
+        selAllFilteredBtn.onclick = () => {
+          plist.forEach(p => selectedProductIds.add(p.id));
+          $('cms-tbody')?.querySelectorAll('.cms-row-chk').forEach(chk => { chk.checked = true; });
+          updateCmsBatchBar();
+        };
+      } else {
+        selAllFilteredBtn.classList.add('hidden');
+      }
+    }
     const checkAll = $('cms-check-all');
     if (checkAll && shownList.length) {
       checkAll.checked = shownList.every(p => selectedProductIds.has(p.id));
@@ -1520,14 +1542,14 @@ function renderAdmin() {
         </td>
       </tr>`;
   }).join('') : `<tr><td colspan="10" class="text-center text-muted py-4">沒有符合條件的商品。</td></tr>`;
-  $('cms-tbody').querySelectorAll('.cms-row-chk').forEach(chk => {
-    chk.onchange = () => {
-      const id = chk.dataset.chkProd;
-      if (chk.checked) selectedProductIds.add(id);
-      else selectedProductIds.delete(id);
-      updateCmsBatchBar();
-    };
-  });
+  $('cms-tbody').onchange = e => {
+    const chk = e.target.closest?.('.cms-row-chk');
+    if (!chk) return;
+    const id = chk.dataset.chkProd;
+    if (chk.checked) selectedProductIds.add(id);
+    else selectedProductIds.delete(id);
+    updateCmsBatchBar();
+  };
   const checkAllEl = $('cms-check-all');
   if (checkAllEl) {
     checkAllEl.onchange = () => {
@@ -2884,9 +2906,11 @@ document.querySelectorAll('.admin-tab').forEach(a => a.onclick = e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   if (!getRoleAccess().tabs.includes(a.dataset.tab)) return;
+  const prev = adminTab;
   adminTab = a.dataset.tab;
   syncRouteUrl('admin', adminTab);
   renderAdmin();
+  if (prev !== adminTab) triggerViewEnter($('admin-' + adminTab));
 });
 $('cms-search').addEventListener('input', debounce(renderAdmin, 120));
 $('cms-cat-filter').addEventListener('change', renderAdmin);
@@ -3217,7 +3241,9 @@ if ($('cms-print-stickers')) $('cms-print-stickers').onclick = () => launchSelec
 if ($('cms-clear-sel-btn')) {
   $('cms-clear-sel-btn').onclick = () => {
     selectedProductIds.clear();
-    renderAdmin();
+    document.querySelectorAll('#cms-tbody .cms-row-chk').forEach(chk => { chk.checked = false; });
+    if ($('cms-check-all')) $('cms-check-all').checked = false;
+    $('cms-batch-bar')?.classList.add('hidden');
   };
 }
 
@@ -3487,6 +3513,7 @@ function openLabelStudioWithPayload(payload) {
   } catch (err) {
     return showToast('error', '無法寫入套印暫存：' + (err?.message || err));
   }
+  startNavProgress();
   window.location.href = '/labels';
 }
 
@@ -4129,7 +4156,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.25.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.26.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4243,7 +4270,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.25.2: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.26.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4305,7 +4332,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.25.2: 低庫存叫貨清單 ----------------
+// ---------------- v1.26.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4378,7 +4405,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.25.2: 批次實盤模式 ----------------
+// ---------------- v1.26.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4485,7 +4512,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.25.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.26.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');

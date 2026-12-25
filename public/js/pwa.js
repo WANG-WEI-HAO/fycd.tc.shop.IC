@@ -1,8 +1,120 @@
 // PWA 安裝提示、Service Worker 註冊與版本更新通知（絕不自動觸發重整迴圈）
-import { APP_VERSION } from './config.js?v=1.25.2';
-import { $, compareSemVer } from './utils.js?v=1.25.2';
+import { APP_VERSION } from './config.js?v=1.26.0';
+import { $, compareSemVer } from './utils.js?v=1.26.0';
+
+let navBarTimer = null;
+
+function ensureNavProgressBar() {
+  if (typeof document === 'undefined') return null;
+  if (!document.getElementById('fycd-nav-anim-style')) {
+    const st = document.createElement('style');
+    st.id = 'fycd-nav-anim-style';
+    st.textContent = `
+      #fycd-nav-progress {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        z-index: 99999;
+        pointer-events: none;
+        opacity: 0;
+        transform-origin: left center;
+        transform: scaleX(0);
+        background: linear-gradient(90deg, #38bdf8 0%, #72efdd 55%, #10b981 100%);
+        box-shadow: 0 0 10px rgba(114, 239, 221, 0.75), 0 0 4px rgba(56, 189, 248, 0.6);
+        transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+      }
+      #fycd-nav-progress.is-active {
+        opacity: 1;
+      }
+      @media print {
+        #fycd-nav-progress { display: none !important; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #fycd-nav-progress { transition: opacity 0.12s linear !important; }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+  let bar = document.getElementById('fycd-nav-progress');
+  if (!bar && document.body) {
+    bar = document.createElement('div');
+    bar.id = 'fycd-nav-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+  }
+  return bar;
+}
+
+export function startNavProgress() {
+  const bar = ensureNavProgressBar();
+  if (!bar) return;
+  if (navBarTimer) { clearTimeout(navBarTimer); navBarTimer = null; }
+  bar.style.transition = 'none';
+  bar.style.transform = 'scaleX(0.14)';
+  bar.classList.add('is-active');
+  void bar.offsetWidth;
+  bar.style.transition = 'transform 1.6s cubic-bezier(0.12, 0.8, 0.24, 0.98), opacity 0.2s ease';
+  bar.style.transform = 'scaleX(0.84)';
+}
+
+export function finishNavProgress() {
+  const bar = ensureNavProgressBar();
+  if (!bar) return;
+  if (navBarTimer) { clearTimeout(navBarTimer); navBarTimer = null; }
+  bar.classList.add('is-active');
+  bar.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease';
+  bar.style.transform = 'scaleX(1)';
+  navBarTimer = setTimeout(() => {
+    bar.classList.remove('is-active');
+    navBarTimer = setTimeout(() => {
+      bar.style.transition = 'none';
+      bar.style.transform = 'scaleX(0)';
+    }, 240);
+  }, 160);
+}
+
+export function triggerViewEnter(el) {
+  if (!el) return;
+  el.classList.remove('fycd-view-enter');
+  void el.offsetWidth;
+  el.classList.add('fycd-view-enter');
+  el.addEventListener('animationend', () => {
+    el.classList.remove('fycd-view-enter');
+  }, { once: true });
+}
+
+function initNavTransitions() {
+  if (typeof document === 'undefined' || document.documentElement.dataset.navAnimBound) return;
+  document.documentElement.dataset.navAnimBound = '1';
+  const bar = ensureNavProgressBar();
+  if (bar) {
+    bar.style.transition = 'none';
+    bar.style.transform = 'scaleX(0.38)';
+    bar.classList.add('is-active');
+    requestAnimationFrame(() => finishNavProgress());
+  }
+  window.addEventListener('pageshow', () => finishNavProgress());
+
+  document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a) return;
+    if (a.hasAttribute('data-page') || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+    const rawHref = a.getAttribute('href') || '';
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:')) return;
+    try {
+      const url = new URL(a.href, window.location.origin);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      startNavProgress();
+    } catch {}
+  });
+}
 
 export function initPWA() {
+  initNavTransitions();
   // PWA 安裝提示
   let deferredInstallPrompt = null;
   const installBtn = $('pwa-install-btn');

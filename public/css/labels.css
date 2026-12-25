@@ -1644,4 +1644,65 @@ input, select, textarea { font-family: inherit; user-select: text; }
   margin-top: 2px;
 }
 
+/* 大量商品列 (300~1000+ 筆) 虛擬化渲染加速：避免視窗外數千個 input 同步重排 */
+#qs-tbody tr,
+#bt-grid-tbody tr,
+#pr-records-tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
+}
 
+/* 標籤工作台啟動、檢視頁籤與對話框柔和過渡動畫 */
+@keyframes btAppBootIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes btViewEnter {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes btBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes btDialogIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.975); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes btDialogSheetUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: none; }
+}
+.bt-app {
+  animation: btAppBootIn 0.18s ease-out;
+}
+.fycd-view-enter {
+  animation: btViewEnter 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bt-modal-backdrop:not(.hidden) {
+  animation: btBackdropIn 0.14s ease-out;
+}
+.bt-modal-backdrop:not(.hidden) > .bt-dialog {
+  animation: btDialogIn 0.19s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (max-width: 767px) {
+  .bt-modal-backdrop:not(.hidden) > .bt-dialog {
+    animation: btDialogSheetUp 0.21s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@media print {
+  .bt-app,
+  .fycd-view-enter,
+  .bt-modal-backdrop:not(.hidden),
+  .bt-modal-backdrop:not(.hidden) > .bt-dialog {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bt-app,
+  .fycd-view-enter,
+  .bt-modal-backdrop:not(.hidden),
+  .bt-modal-backdrop:not(.hidden) > .bt-dialog {
+    animation: none !important;
+  }
+}

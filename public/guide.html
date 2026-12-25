@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.25.2</span>
+        <span class="ver-pill">v1.26.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -742,16 +742,17 @@
           </svg>
         </div>
         <ul>
-          <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」（最推薦日常流程）</strong>：
+          <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」＋ 套板自由加行與改版（最推薦日常流程）</strong>：
             <ul>
               <li><strong>直覺尺寸命名（不列年份）</strong>：內建 <strong>「貨架小卡（<span class="code">130.7×27.8 mm</span> · A4 橫印 12 張）」</strong> 與 <strong>「貨架大卡（<span class="code">130.7×40.75 mm</span> · A4 橫印 8 張）」</strong>，預設開啟<strong>「雙卡同品」</strong>（每項商品左右並排各印 2 張），亦可選擇含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span>）」</strong>。</li>
-              <li><strong>兩處一鍵入口</strong>：① 於「進銷存管理 → 產品管理」勾選商品後直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，搜尋／篩選分類勾選系統商品（自動從品名尾端括號如 <span class="code">（520g）</span> 拆出重量規格，並可直接於列上微調品名、規格、單位、素別與組數），按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
+              <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 產品管理」勾選商品（支援一鍵全選全部篩選商品）直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>，搜尋／篩選分類勾選系統商品（自動從品名尾端括號如 <span class="code">（520g）</span> 拆出重量規格，點「全選顯示／清空」採原地切換毫秒級反應），按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
+              <li><strong>✨ 套板彈性多加一行／加一列／調字級與載入畫布改版</strong>：雖為套板仍可自由客製！於「選商品印貨架卡」視窗步驟 ① 的 <strong>「✨ 套板彈性加行」</strong> 可直接切換 <strong>「➕ 多加第 3 行文字（備註／產地／促銷語、商品條碼號或有效日期）」</strong> 或 <strong>「➕ 表格下方多加一列橫格」</strong>（支援統一填寫或逐品填寫，未填商品自動收合不留空白行），並可即時微調<strong>品名字級、第 3 行字級與售價大字 <span class="code">pt</span></strong>；想深度改版還可點左下角 <strong>「🎨 載入畫布自由改版」</strong> 直接進入畫布編輯並按「💾 儲存」存成自訂雲端範本。</li>
             </ul>
           </li>
           <li><strong>類 Word 表格編輯器、單格合併列印（Mail Merge）與紙張鎖定保護</strong>：
             <ul>
-              <li><strong>框選合併／分割儲存格與局部富文字混排（Runs）</strong>：在表格儲存格內拖曳（或 <span class="code">Shift+點選</span>）即可框選多格按 <strong>「⊞ 合併選取」</strong>，手機長按或滑鼠右鍵可叫出<strong>儲存格快捷選單</strong>；點擊 <strong>「✎ 富文字 / 框線」</strong> 可在同一格內混排不同字級（如 <span class="code">48pt / 72pt</span> 售價數字＋<span class="code">20pt</span>「元」）並設定個別四邊框線；要移動整張表格請拖曳左上角 <strong>「⠿ 移動表格」</strong> 把手。</li>
-              <li><strong>空值斜線自動收合、整版置中與裁切線</strong>：支援 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}/{{unit}}/{{veget}}</span>、<span class="code">{{price}}</span>（及 <span class="code">«品名»</span> 語法），當欄位為空時自動省略多餘斜線（如 <span class="code">300g//全素</span> → <span class="code">300g/全素</span>）；列印設定支援 <strong>「整版水平置中」</strong> 與 <strong>「裁切線：無框線／灰虛線／實線外框」</strong>。</li>
+              <li><strong>雙擊儲存格編輯、一鍵加行／加列與富文字混排（Runs）</strong>：在畫布上<strong>雙擊任一表格儲存格</strong>即可直接開啟該格的富文字與框線編輯器；右側屬性面板、手機長按選單與富文字視窗皆內建 <strong>「➕ 此格多加一行」</strong>、<strong>「➕ 下方加一列」</strong> 與 <strong>「➕ 右側加一欄」</strong> 快捷鈕，右側儲存格文字框亦支援直接按 <span class="code">Enter</span> 多行編輯並即時同步混排字級。在格子內拖曳（或 <span class="code">Shift+點選</span>）可框選多格按 <strong>「⊞ 合併選取」</strong>；移動整張表格請拖曳左上角 <strong>「⠿ 移動表格」</strong> 把手。</li>
+              <li><strong>空值斜線與空行自動收合、整版置中與裁切線</strong>：支援 <span class="code">{{company}}</span>、<span class="code">{{product_name}}</span>、<span class="code">{{weight}}/{{unit}}/{{veget}}</span>、<span class="code">{{price}}</span>、<span class="code">{{note}}</span>（及 <span class="code">«品名»</span> 語法），當欄位為空時自動省略多餘斜線與空白換行；列印設定支援 <strong>「整版水平置中」</strong> 與 <strong>「裁切線：無框線／灰虛線／實線外框」</strong>。</li>
               <li><strong>「🔒 鎖定紙張」與「🔒 鎖定字級」</strong>：預設鎖定紙張外框尺寸避免誤拖邊緣跑版（需手動拉紙張時再點「🔒 鎖定紙張」解鎖）；拖拉表格或文字四角斜向控制點時，亦可切換「鎖定字級」或「等比縮放字級」。</li>
             </ul>
           </li>
@@ -759,7 +760,7 @@
             <ul>
               <li><strong>何時使用</strong>：唯有遇到系統未建檔商品、複雜公式、多工作表或特殊公告通知單排版時，才需開啟底部 <strong>「📊 自訂欄位資料表」</strong>（支援 Excel <span class="code">Ctrl+V</span> 整塊貼上）、頂部 <strong>「進階試算表（<span class="code">/sheets</span>）」</strong> 或 <strong>「進階文件（<span class="code">/docs</span>）」</strong>（100% 本機自託管 Univer 引擎，零外部 CDN 依賴，編輯後一鍵拋轉回 <span class="code">/labels</span> 套印）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
-              <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
+              <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含雙列加行與跨欄合併貨架卡）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
             </ul>
           </li>
           <li><strong>單一精簡工具列、<span class="code">.btw / .docx</span> 匯入、A4/A5 放大參照單與毫米尺規參考線</strong>：
@@ -778,21 +779,21 @@
       </article>
 
       <!-- 11. PWA 更新與常見問題 -->
-      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝">
+      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝 動畫 過渡 效能 全選">
         <div class="card-head">
           <span class="step-badge">11</span>
           <h2>PWA 更新與常見問題</h2>
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.25.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
             </ul>
           </li>
-          <li><strong>直達網址路由</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>，可加入書籤、重新整理保留頁面並支援瀏覽器上一頁／下一頁；舊版 <span class="code">#pos</span> / <span class="code">#admin</span> 也會自動轉換。</li>
-          <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
+          <li><strong>直達網址路由與柔和載入過渡動畫</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>；跨頁切換時頂部顯示青綠光暈載入進度條，分頁／頁籤與對話框皆具備極速柔和過渡動畫（自動相容系統 <span class="code">prefers-reduced-motion</span> 減低動態偏好，列印時自動關閉零干擾）。</li>
+          <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、大表單一 <span class="code">tbody</span> 事件委派與 <span class="code">content-visibility: auto</span> 虛擬化渲染（數百筆商品全選／取消勾選皆為毫秒級原地切換）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
           <li><strong>列印手冊與明細</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>（80mm 窄版列印）。</li>
         </ul>
       </article>
@@ -803,6 +804,15 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.26.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>全選毫秒級效能優化 ＋ 全站柔和載入過渡動畫 ＋ 貨架卡套板自由多加一行／一鍵進畫布改版</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>大表全選／取消勾選毫秒級秒勾</strong>：將 <span class="code">/labels</span>「選商品印貨架卡」、「📊 資料表」、「列印紀錄表」與 <span class="code">/admin/products</span> 全面重構為單一 <span class="code">tbody</span> 事件委派 ＋ 原地切換 <span class="code">.checked</span>（不再重繪數千個 DOM 輸入框）並加上 <span class="code">content-visibility: auto</span> 虛擬化渲染與搜尋防抖；產品管理亦支援跨分頁「一鍵全選全部篩選結果」。</li>
+            <li><strong>貨架卡套板彈性多加一行／加列與畫布雙擊改版</strong>：於「🏷 選商品印貨架卡」新增 <strong>「✨ 套板彈性加行」</strong>（可一鍵<strong>多加第 3 行備註／產地／促銷語、條碼號、有效日期</strong>或<strong>表格下方多加一列橫格</strong>，支援統一填或逐品填、空值自動收合不留空白行，並可自由微調品名、第 3 行與售價字級 <span class="code">pt</span>，原生 <span class="code">.docx</span> 同步支援多列跨欄輸出）與 <strong>「🎨 載入畫布自由改版」</strong>；畫布新增<strong>雙擊儲存格直接開啟富文字編輯器</strong>、右側多行 <span class="code">&lt;textarea&gt;</span> 與 <strong>「➕ 此格多加一行 / ➕ 下方加一列 / ➕ 右側加一欄」</strong> 一鍵按鈕。</li>
+            <li><strong>全站極速柔和載入與過渡動畫</strong>：新增跨頁頂部青綠光暈載入進度條（<span class="code">/pos</span> ↔ <span class="code">/labels</span> ↔ <span class="code">/sheets</span> ↔ <span class="code">/docs</span> ↔ <span class="code">/guide.html</span>）、Univer 引擎雙環載入指示器、SPA 分頁／檢視頁籤淡入位移（<span class="code">160–170ms</span>）與桌面／手機對話框柔和彈出過渡（完整支援 <span class="code">prefers-reduced-motion</span> 且列印時自動停用）。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.25.2</span><span class="changelog-date">2026-12-25</span></div>
@@ -1159,6 +1169,32 @@
         card.classList.toggle('hidden', !text.includes(q));
       });
     });
+
+    // 跨頁頂部載入進度條回饋
+    (() => {
+      const bar = document.createElement('div');
+      bar.style.cssText = 'position:fixed;top:0;left:0;right:0;height:3px;z-index:99999;pointer-events:none;opacity:1;transform-origin:left center;transform:scaleX(0.38);background:linear-gradient(90deg,#38bdf8,#72efdd 55%,#10b981);box-shadow:0 0 10px rgba(114,239,221,0.75);transition:transform 0.24s cubic-bezier(0.22,1,0.36,1),opacity 0.24s ease;';
+      document.body.appendChild(bar);
+      const finish = () => {
+        bar.style.transform = 'scaleX(1)';
+        setTimeout(() => { bar.style.opacity = '0'; setTimeout(() => { bar.style.transform = 'scaleX(0)'; }, 240); }, 150);
+      };
+      requestAnimationFrame(finish);
+      window.addEventListener('pageshow', finish);
+      document.addEventListener('click', e => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (!a || (a.target && a.target !== '_self')) return;
+        const h = a.getAttribute('href') || '';
+        if (!h || h.startsWith('#') || h.startsWith('javascript:')) return;
+        bar.style.transition = 'none';
+        bar.style.transform = 'scaleX(0.15)';
+        bar.style.opacity = '1';
+        void bar.offsetWidth;
+        bar.style.transition = 'transform 1.5s cubic-bezier(0.12,0.8,0.24,0.98),opacity 0.2s ease';
+        bar.style.transform = 'scaleX(0.84)';
+      });
+    })();
   </script>
 </body>
 </html>

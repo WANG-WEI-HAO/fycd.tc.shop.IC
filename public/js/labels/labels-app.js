@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.25.2';
+} from '../config.js?v=1.26.0';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.25.2';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.25.2';
-import { initPWA } from '../pwa.js?v=1.25.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.25.2';
-import { parseBtwFile } from './btw-parser.js?v=1.25.2';
-import { parseDocxFile } from './docx-parser.js?v=1.25.2';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.25.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.25.2';
+} from '../firebase.js?v=1.26.0';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.0';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.0';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.0';
+import { parseBtwFile } from './btw-parser.js?v=1.26.0';
+import { parseDocxFile } from './docx-parser.js?v=1.26.0';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.0';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.0';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.25.2';
+} from './tspl-webusb.js?v=1.26.0';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -681,13 +681,15 @@ function resolveTableCellText(rawText, rec) {
     if (key === 'barcode' || key === '條碼' || key === '商品條碼') return pick(r.barcode, '471000000001');
     if (key === 'category' || key === '分類') return pick(r.category, '一般類');
     if (key === 'valid_date' || key === '效期' || key === '有效日期') return pick(r.valid_date, '');
+    if (key === 'note' || key === 'extra_line' || key === '備註' || key === '第3行' || key === '第三行' || key === '產地') return pick(r.note ?? r.extra_line, '');
     return pick(r[key], '');
   };
   let out = String(rawText ?? '')
     .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => mapToken(k))
     .replace(/«\s*([^»]+?)\s*»/g, (_, k) => mapToken(k));
-  // 若有佔位符為空值，自動收合多餘斜線分隔符（例：150g//全素 → 150g/全素，300g/ → 300g）
+  // 若有佔位符為空值，自動收合多餘斜線分隔符（例：150g//全素 → 150g/全素）；若整段僅剩換行或斜線則收合為空字串避免空白行
   if (hadEmptyToken) {
+    if (out.replace(/[\s/]+/g, '') === '') return '';
     out = out
       .split(/\r?\n/)
       .map(line => line.replace(/\/{2,}/g, '/').replace(/^\s*\/\s*|\s*\/\s*$/g, '').trim())
@@ -1533,10 +1535,22 @@ function attachObjectInteractions(el, obj) {
     });
   }
 
-  // 雙擊（或手機觸控連點兩下）物件開啟原版樹狀屬性視窗
+  // 雙擊（或手機觸控連點兩下）物件：表格直接開啟該儲存格富文字/加行編輯器，其餘開啟樹狀屬性視窗
   bindDoubleActivate(el, `obj:${obj.id}`, e => {
     e.stopPropagation();
     selectedObjId = obj.id;
+    if (obj.type === 'table') {
+      const td = e?.target?.closest?.('td[data-cell-r][data-cell-c]');
+      if (td) {
+        const rr = Number(td.dataset.cellR);
+        const cc = Number(td.dataset.cellC);
+        if (Number.isFinite(rr) && Number.isFinite(cc)) {
+          activeTableCell = { objId: obj.id, r: rr, c: cc };
+        }
+      }
+      $('btn-tbl-edit-rich')?.click();
+      return;
+    }
     openObjectPropsModal();
   });
 
@@ -1653,26 +1667,56 @@ function renderInspector() {
     const cellsBox = $('insp-tbl-cells');
     if (cellsBox) {
       obj.cells = Array.isArray(obj.cells) ? obj.cells : [];
+      const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       let html = '';
       for (let r = 0; r < rows; r++) {
         if (!Array.isArray(obj.cells[r])) obj.cells[r] = [];
-        html += `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:3px;">`;
+        html += `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:4px;">`;
         for (let c = 0; c < cols; c++) {
           const cur = obj.cells[r][c];
-          const val = typeof cur === 'string' ? cur : (cur?.text || '');
-          html += `<input type="text" class="bt-input-sm" data-tbl-r="${r}" data-tbl-c="${c}" value="${String(val).replace(/"/g, '&quot;')}" placeholder="R${r + 1}C${c + 1}" style="width:100%;font-size:11px;padding:2px 4px;" />`;
+          const hasRuns = cur && typeof cur === 'object' && Array.isArray(cur.runs) && cur.runs.length > 0;
+          const val = hasRuns
+            ? cur.runs.map(rn => rn.text || '').join('')
+            : (typeof cur === 'string' ? cur : (cur?.text || ''));
+          const lineCnt = Math.min(4, Math.max(2, String(val).split(/\r?\n/).length));
+          html += `<textarea rows="${lineCnt}" class="bt-input-sm" data-tbl-r="${r}" data-tbl-c="${c}" placeholder="R${r + 1}C${c + 1}（可按 Enter 多加一行）" style="width:100%;font-size:11px;padding:3px 5px;line-height:1.35;resize:vertical;height:auto;">${escHtml(val)}</textarea>`;
         }
         html += '</div>';
       }
       cellsBox.innerHTML = html;
       cellsBox.querySelectorAll('[data-tbl-r]').forEach(inp => {
+        inp.onfocus = e => {
+          const r = Number(e.target.dataset.tblR);
+          const c = Number(e.target.dataset.tblC);
+          activeTableCell = { objId: obj.id, r, c };
+          if ($('insp-tbl-target-cell')) $('insp-tbl-target-cell').value = `${r},${c}`;
+        };
         inp.oninput = e => {
           const r = Number(e.target.dataset.tblR);
           const c = Number(e.target.dataset.tblC);
+          const nextText = e.target.value;
           if (!Array.isArray(obj.cells[r])) obj.cells[r] = [];
           const prev = obj.cells[r][c];
-          if (typeof prev === 'object' && prev !== null) prev.text = e.target.value;
-          else obj.cells[r][c] = e.target.value;
+          if (typeof prev === 'object' && prev !== null) {
+            prev.text = nextText;
+            if (Array.isArray(prev.runs) && prev.runs.length) {
+              // 若為售價格混排（如 {{price}} + 元，同行不同字級），保留尾綴片段樣式
+              if (prev.runs.length === 2 && !String(prev.runs[0].text || '').includes('\n') && prev.runs[1].text && nextText.endsWith(prev.runs[1].text)) {
+                prev.runs[0].text = nextText.slice(0, nextText.length - prev.runs[1].text.length);
+              } else {
+                const lines = nextText.split('\n');
+                prev.runs = lines.map((ln, idx) => {
+                  const base = prev.runs[Math.min(idx, prev.runs.length - 1)] || prev.runs[0];
+                  return {
+                    ...clone(base),
+                    text: idx < lines.length - 1 ? `${ln}\n` : ln
+                  };
+                });
+              }
+            }
+          } else {
+            obj.cells[r][c] = nextText;
+          }
           renderCanvasKeepFocus();
         };
       });
@@ -2192,10 +2236,41 @@ function syncCopiesModeUI() {
   $('pr-copies-fixed-wrap').classList.toggle('hidden', isField);
 }
 
+function bindPrintRecordsDelegation(tb) {
+  if (!tb || tb.dataset.delegatedBound) return;
+  tb.dataset.delegatedBound = '1';
+  tb.addEventListener('change', e => {
+    const chk = e.target.closest?.('input[data-pr-chk]');
+    if (!chk) return;
+    const i = Number(chk.dataset.prChk);
+    if (chk.checked) recordSelectedSet.add(i);
+    else recordSelectedSet.delete(i);
+    const allChks = tb.querySelectorAll('input[data-pr-chk]');
+    const chkAll = $('pr-check-all');
+    if (chkAll && allChks.length) {
+      chkAll.checked = Array.from(allChks).every(c => c.checked);
+    }
+    updatePrintPackSummary();
+  });
+  tb.addEventListener('input', e => {
+    const inp = e.target.closest?.('input[data-pr-qty]');
+    if (!inp) return;
+    const idx = Number(inp.dataset.prQty);
+    recordCopiesOverride.set(idx, Math.max(0, Number(inp.value) || 0));
+    if (!recordSelectedSet.has(idx)) {
+      recordSelectedSet.add(idx);
+      const rowChk = inp.closest('tr')?.querySelector('input[data-pr-chk]');
+      if (rowChk) rowChk.checked = true;
+    }
+    updatePrintPackSummary();
+  });
+}
+
 function renderPrintRecordsTable() {
   const q = ($('pr-search-rec')?.value || '').trim().toLowerCase();
   const tb = $('pr-records-tbody');
   if (!tb) return;
+  bindPrintRecordsDelegation(tb);
   tb.innerHTML = dbRecords.map((rec, idx) => {
     const name = normalizeCellValue(lookupRecordField(rec, 'porduct_name') ?? '');
     const bc = normalizeCellValue(lookupRecordField(rec, 'barcode') ?? '');
@@ -2215,17 +2290,10 @@ function renderPrintRecordsTable() {
         <td><input type="number" min="0" data-pr-qty="${idx}" value="${copies}" class="bt-input-sm" style="width:70px;text-align:right;" /></td>
       </tr>`;
   }).join('');
-
-  tb.querySelectorAll('[data-pr-chk]').forEach(chk => chk.onchange = () => {
-    const i = Number(chk.dataset.prChk);
-    if (chk.checked) recordSelectedSet.add(i); else recordSelectedSet.delete(i);
-    updatePrintPackSummary();
-  });
-  tb.querySelectorAll('[data-pr-qty]').forEach(inp => inp.oninput = () => {
-    recordCopiesOverride.set(Number(inp.dataset.prQty), Math.max(0, Number(inp.value) || 0));
-    recordSelectedSet.add(Number(inp.dataset.prQty));
-    updatePrintPackSummary();
-  });
+  const visibleChks = tb.querySelectorAll('input[data-pr-chk]');
+  if ($('pr-check-all')) {
+    $('pr-check-all').checked = visibleChks.length > 0 && Array.from(visibleChks).every(c => c.checked);
+  }
 }
 
 // 渲染「列印預覽（1x3 底紙或 A4/A5 整頁真實拼版）」頁籤
@@ -3004,6 +3072,8 @@ function consumeInboundHandoffIfPresent() {
       valid_date: it.validDate || '',
       unit: it.unit || '',
       veget: it.veget ?? '全素',
+      note: it.note || '',
+      extra_line: it.note || '',
       category: it.category || '',
       count: Number(it.qty) || 1,
       print: Number(it.print ?? it.qty) || 1
@@ -3083,8 +3153,9 @@ $('rec-cur-input').onchange = e => {
   renderCanvas();
 };
 
-// 底部三大檢視頁籤切換
+// 底部四大檢視頁籤切換
 document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
+  const prevView = activeView;
   activeView = btn.dataset.btView;
   closeMobileDrawers();
   document.querySelectorAll('[data-bt-view]').forEach(b => b.classList.toggle('active', b === btn));
@@ -3099,6 +3170,9 @@ document.querySelectorAll('[data-bt-view]').forEach(btn => btn.onclick = () => {
   if (activeView === 'form') renderDataEntryForm();
   if (activeView === 'grid' && typeof renderInlineGridView === 'function') renderInlineGridView();
   if (activeView === 'preview') renderBackingPreviewView();
+  if (prevView !== activeView) {
+    triggerViewEnter($('view-' + activeView));
+  }
 });
 
 // 工具箱新增物件
@@ -4462,9 +4536,21 @@ if ($('pr-cut-line')) {
   };
 }
 $('pr-check-all').onchange = e => {
-  if (e.target.checked) dbRecords.forEach((_, i) => recordSelectedSet.add(i));
-  else recordSelectedSet.clear();
-  renderPrintRecordsTable();
+  const checked = Boolean(e.target.checked);
+  const tb = $('pr-records-tbody');
+  const visibleChks = tb ? tb.querySelectorAll('input[data-pr-chk]') : [];
+  if (visibleChks.length && ($('pr-search-rec')?.value || '').trim()) {
+    visibleChks.forEach(chk => {
+      chk.checked = checked;
+      const idx = Number(chk.dataset.prChk);
+      if (checked) recordSelectedSet.add(idx);
+      else recordSelectedSet.delete(idx);
+    });
+  } else {
+    if (checked) dbRecords.forEach((_, i) => recordSelectedSet.add(i));
+    else recordSelectedSet.clear();
+    visibleChks.forEach(chk => { chk.checked = checked; });
+  }
   updatePrintPackSummary();
 };
 $('pr-round-3x-btn').onclick = () => {
@@ -5000,6 +5086,123 @@ if ($('btn-tbl-split-all')) {
   };
 }
 
+if ($('btn-tbl-add-line')) {
+  $('btn-tbl-add-line').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const { r, c } = getTargetTableCellCoords(o);
+    pushUndo();
+    const cell = ensureCellObj(o, r, c);
+    if (Array.isArray(cell.runs) && cell.runs.length) {
+      const last = cell.runs[cell.runs.length - 1];
+      const nextPt = Math.max(8, Math.round((Number(last.sizePt) || Number(o.fontPt) || 16) * 0.8 * 2) / 2);
+      // 若前一段結尾沒有換行，將換行放在新片段開頭，方便空值自動收合
+      const needLeadNl = !String(last.text || '').endsWith('\n');
+      cell.runs.push({
+        text: `${needLeadNl ? '\n' : ''}備註／產地`,
+        font: last.font || 'Noto Sans TC',
+        sizePt: nextPt,
+        weight: last.weight || 700,
+        color: last.color || '#000000',
+        italic: false,
+        underline: false
+      });
+      cell.text = cell.runs.map(rn => rn.text || '').join('');
+    } else {
+      const cur = String(cell.text || '');
+      cell.text = cur ? `${cur}\n備註／產地` : '備註／產地';
+    }
+    activeTableCell = { objId: o.id, r, c };
+    renderCanvas();
+    saveLocalDraft();
+    toast('ok', `已在 R${r + 1} C${c + 1} 多加一行！可直接於右側文字框修改，或雙擊格子調整個別字級`);
+  };
+}
+
+if ($('btn-tbl-add-row')) {
+  $('btn-tbl-add-row').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const rows = Math.max(1, Number(o.rows) || 1);
+    const cols = Math.max(1, Number(o.cols) || 2);
+    if (rows >= 12) return toast('err', '單張表格最多支援 12 列');
+    const { r } = getTargetTableCellCoords(o);
+    const insertAt = Math.min(rows, r + 1);
+    pushUndo();
+    o.cells = Array.isArray(o.cells) ? o.cells : [];
+    while (o.cells.length < rows) o.cells.push([]);
+    const basePt = Math.max(8, Math.round((Number(o.fontPt) || 14) * 0.72));
+    const newRow = Array.from({ length: cols }, (_, ci) => (
+      ci === 0
+        ? {
+            text: '{{note}}',
+            colspan: cols,
+            rowspan: 1,
+            hAlign: 'left',
+            vAlign: 'middle',
+            paddingMm: 1.6,
+            runs: [{ text: '產地：台灣 ／ 特價推薦 {{note}}', font: 'Noto Sans TC', sizePt: basePt, weight: 700, color: '#0f172a' }]
+          }
+        : { text: '', colspan: 1, rowspan: 1 }
+    ));
+    o.cells.splice(insertAt, 0, newRow);
+    o.rows = rows + 1;
+    // 維持卡片總高度不溢出單格，按比例分配新列高度（約佔 26%）
+    const totalH = Math.max(8, Number(o.h) || Number(template.page?.labelHeight) || 27.8);
+    const curHeights = (Array.isArray(o.rowHeightsMm) && o.rowHeightsMm.length === rows)
+      ? o.rowHeightsMm.map(Number)
+      : Array(rows).fill(totalH / rows);
+    const newRowH = Math.max(5, Math.round((totalH * (rows === 1 ? 0.27 : (1 / (rows + 1)))) * 100) / 100);
+    const scale = Math.max(0.3, (totalH - newRowH) / Math.max(1, curHeights.reduce((a, b) => a + b, 0)));
+    const nextHeights = curHeights.map(h => Math.max(3, Math.round(h * scale * 100) / 100));
+    nextHeights.splice(insertAt, 0, newRowH);
+    const diff = Math.round((totalH - nextHeights.reduce((a, b) => a + b, 0)) * 100) / 100;
+    nextHeights[0] = Math.max(3, Math.round((nextHeights[0] + diff) * 100) / 100);
+    o.rowHeightsMm = nextHeights;
+    activeTableCell = { objId: o.id, r: insertAt, c: 0 };
+    syncTableTargetCellSelect(o);
+    renderCanvas();
+    saveLocalDraft();
+    toast('ok', `已在第 ${r + 1} 列下方新增一列（共 ${o.rows} 列，可拖曳列分隔線微調高度）`);
+  };
+}
+
+if ($('btn-tbl-add-col')) {
+  $('btn-tbl-add-col').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const rows = Math.max(1, Number(o.rows) || 1);
+    const cols = Math.max(1, Number(o.cols) || 1);
+    if (cols >= 8) return toast('err', '單張表格最多支援 8 欄');
+    const { c } = getTargetTableCellCoords(o);
+    const insertAt = Math.min(cols, c + 1);
+    pushUndo();
+    o.cells = Array.isArray(o.cells) ? o.cells : [];
+    for (let rr = 0; rr < rows; rr++) {
+      if (!Array.isArray(o.cells[rr])) o.cells[rr] = [];
+      while (o.cells[rr].length < cols) o.cells[rr].push('');
+      o.cells[rr].splice(insertAt, 0, { text: '', colspan: 1, rowspan: 1, vAlign: 'middle', hAlign: 'center', paddingMm: 1.5 });
+    }
+    o.cols = cols + 1;
+    const totalW = Math.max(12, Number(o.w) || Number(template.page?.labelWidth) || 80);
+    const curWidths = (Array.isArray(o.colWidthsMm) && o.colWidthsMm.length === cols)
+      ? o.colWidthsMm.map(Number)
+      : Array(cols).fill(totalW / cols);
+    const newColW = Math.max(8, Math.round((totalW / (cols + 1)) * 100) / 100);
+    const scale = Math.max(0.3, (totalW - newColW) / Math.max(1, curWidths.reduce((a, b) => a + b, 0)));
+    const nextWidths = curWidths.map(w => Math.max(5, Math.round(w * scale * 100) / 100));
+    nextWidths.splice(insertAt, 0, newColW);
+    const diff = Math.round((totalW - nextWidths.reduce((a, b) => a + b, 0)) * 100) / 100;
+    nextWidths[0] = Math.max(5, Math.round((nextWidths[0] + diff) * 100) / 100);
+    o.colWidthsMm = nextWidths;
+    activeTableCell = { objId: o.id, r: 0, c: insertAt };
+    syncTableTargetCellSelect(o);
+    renderCanvas();
+    saveLocalDraft();
+    toast('ok', `已在第 ${c + 1} 欄右側新增一欄（共 ${o.cols} 欄，可拖曳欄分隔線微調寬度）`);
+  };
+}
+
 // 手機長按 / 右鍵：表格儲存格浮動快捷選單控制器
 function hideTableCellQuickMenu() {
   $('bt-tbl-ctx-menu')?.classList.add('hidden');
@@ -5097,7 +5300,8 @@ function renderTrRunsList() {
       renderTrRunsList();
     };
   });
-  trLastFocusedRunInput = list.querySelector('.tr-r-text');
+  const allTxt = list.querySelectorAll('.tr-r-text');
+  trLastFocusedRunInput = allTxt[allTxt.length - 1] || null;
 }
 
 function loadTrCell(r, c) {
@@ -5149,6 +5353,24 @@ if ($('btn-tbl-edit-rich')) {
     sel.value = `${startR},${startC}`;
     loadTrCell(startR, startC);
     $('modal-table-rich')?.classList.remove('hidden');
+  };
+}
+if ($('tr-add-line-run')) {
+  $('tr-add-line-run').onclick = () => {
+    const last = trActiveRuns[trActiveRuns.length - 1] || {};
+    const needLeadNl = !String(last.text || '').endsWith('\n');
+    const nextPt = Math.max(8, Math.round((Number(last.sizePt) || 18) * 0.8 * 2) / 2);
+    trActiveRuns.push({
+      text: `${needLeadNl ? '\n' : ''}{{note}}`,
+      font: last.font || 'Noto Sans TC',
+      sizePt: nextPt,
+      weight: last.weight || 700,
+      color: last.color || '#000000',
+      italic: false,
+      underline: false
+    });
+    renderTrRunsList();
+    trLastFocusedRunInput?.focus();
   };
 }
 if ($('tr-add-run')) {
@@ -5297,7 +5519,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.25.2 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.26.0 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5844,7 +6066,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.25.2 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.26.0 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -5868,11 +6090,93 @@ function updateGridStatusBar() {
   bar.textContent = `共 ${total} 筆紀錄｜已勾選 ${selCount} 筆｜預計列印總張數：${sumPrints} 張（修改儲存格即自動同步至設計畫布與預覽）`;
 }
 
+function bindGridTbodyDelegation(tbody) {
+  if (!tbody || tbody.dataset.delegatedBound) return;
+  tbody.dataset.delegatedBound = '1';
+
+  tbody.addEventListener('focusin', e => {
+    const inp = e.target.closest?.('input[data-gkey]');
+    if (!inp) return;
+    inp.style.borderColor = '#0284c7';
+    inp.style.background = '#f0f9ff';
+  });
+  tbody.addEventListener('focusout', e => {
+    const inp = e.target.closest?.('input[data-gkey]');
+    if (!inp) return;
+    inp.style.borderColor = 'transparent';
+    inp.style.background = 'transparent';
+  });
+  tbody.addEventListener('input', e => {
+    const inp = e.target.closest?.('input[data-gkey]');
+    if (!inp) return;
+    const r = Number(inp.dataset.gr);
+    const key = inp.dataset.gkey;
+    const val = key === 'print' ? Math.max(0, Number(inp.value) || 0) : inp.value;
+    if (!dbRecords[r]) return;
+    dbRecords[r][key] = val;
+    if (key === 'porduct_name') dbRecords[r].product_name = val;
+    if (key === 'company') dbRecords[r].supplier = val;
+    updateGridStatusBar();
+    updateRecNavUI();
+  });
+  tbody.addEventListener('paste', e => {
+    const inp = e.target.closest?.('input[data-gkey]');
+    if (!inp) return;
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!text.includes('\t') && !text.includes('\n')) return;
+    e.preventDefault();
+    const startR = Number(inp.dataset.gr);
+    const startC = Number(inp.dataset.gc);
+    const lines = text.replace(/\r/g, '').split('\n').filter(l => l.length > 0);
+    lines.forEach((line, lr) => {
+      const cols = line.split('\t');
+      const tr = startR + lr;
+      while (dbRecords.length <= tr) {
+        dbRecords.push({ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '', veget: '', valid_date: '', category: '', note: '', print: 1 });
+        recordSelectedSet.add(dbRecords.length - 1);
+      }
+      cols.forEach((cellVal, lc) => {
+        const tc = startC + lc;
+        if (tc >= GRID_COLS.length) return;
+        const k = GRID_COLS[tc].key;
+        const clean = k === 'print' ? Math.max(0, Number(cellVal) || 1) : cellVal.trim();
+        dbRecords[tr][k] = clean;
+        if (k === 'porduct_name') dbRecords[tr].product_name = clean;
+        if (k === 'company') dbRecords[tr].supplier = clean;
+      });
+    });
+    renderInlineGridView();
+    updateRecNavUI();
+    toast('ok', `已貼上 ${lines.length} 列 Excel 資料！`);
+  });
+  tbody.addEventListener('change', e => {
+    const chk = e.target.closest?.('input[data-gchk]');
+    if (!chk) return;
+    const r = Number(chk.dataset.gchk);
+    if (chk.checked) recordSelectedSet.add(r);
+    else recordSelectedSet.delete(r);
+    const chkAll = $('grid-check-all');
+    if (chkAll) chkAll.checked = dbRecords.length > 0 && recordSelectedSet.size >= dbRecords.length;
+    updateGridStatusBar();
+  });
+  tbody.addEventListener('click', e => {
+    const btn = e.target.closest?.('button[data-gdel]');
+    if (!btn) return;
+    const r = Number(btn.dataset.gdel);
+    dbRecords.splice(r, 1);
+    recordSelectedSet = new Set(dbRecords.map((_, idx) => idx));
+    if (curRecIdx >= dbRecords.length) curRecIdx = Math.max(0, dbRecords.length - 1);
+    renderInlineGridView();
+    updateRecNavUI();
+  });
+}
+
 function renderInlineGridView() {
   const tbody = $('bt-grid-tbody');
   if (!tbody) return;
+  bindGridTbodyDelegation(tbody);
   if (!dbRecords.length) {
-    dbRecords = [{ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', print: 1 }];
+    dbRecords = [{ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '包', veget: '全素', valid_date: '', category: '', note: '', print: 1 }];
     recordSelectedSet.add(0);
   }
   const escAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -5893,70 +6197,6 @@ function renderInlineGridView() {
     </tr>`;
   }).join('');
 
-  tbody.querySelectorAll('input[data-gkey]').forEach(inp => {
-    inp.onfocus = () => { inp.style.borderColor = '#0284c7'; inp.style.background = '#f0f9ff'; };
-    inp.onblur = () => { inp.style.borderColor = 'transparent'; inp.style.background = 'transparent'; };
-    inp.oninput = () => {
-      const r = Number(inp.dataset.gr);
-      const key = inp.dataset.gkey;
-      const val = key === 'print' ? Math.max(0, Number(inp.value) || 0) : inp.value;
-      if (!dbRecords[r]) return;
-      dbRecords[r][key] = val;
-      if (key === 'porduct_name') dbRecords[r].product_name = val;
-      if (key === 'company') dbRecords[r].supplier = val;
-      updateGridStatusBar();
-      updateRecNavUI();
-    };
-    inp.addEventListener('paste', e => {
-      const text = e.clipboardData?.getData('text/plain') || '';
-      if (!text.includes('\t') && !text.includes('\n')) return;
-      e.preventDefault();
-      const startR = Number(inp.dataset.gr);
-      const startC = Number(inp.dataset.gc);
-      const lines = text.replace(/\r/g, '').split('\n').filter(l => l.length > 0);
-      lines.forEach((line, lr) => {
-        const cols = line.split('\t');
-        const tr = startR + lr;
-        while (dbRecords.length <= tr) {
-          dbRecords.push({ company: '', porduct_name: '', product_name: '', barcode: '', price: '', weight: '', unit: '', veget: '', valid_date: '', category: '', print: 1 });
-          recordSelectedSet.add(dbRecords.length - 1);
-        }
-        cols.forEach((cellVal, lc) => {
-          const tc = startC + lc;
-          if (tc >= GRID_COLS.length) return;
-          const k = GRID_COLS[tc].key;
-          const clean = k === 'print' ? Math.max(0, Number(cellVal) || 1) : cellVal.trim();
-          dbRecords[tr][k] = clean;
-          if (k === 'porduct_name') dbRecords[tr].product_name = clean;
-          if (k === 'company') dbRecords[tr].supplier = clean;
-        });
-      });
-      renderInlineGridView();
-      updateRecNavUI();
-      toast('ok', `已貼上 ${lines.length} 列 Excel 資料！`);
-    });
-  });
-
-  tbody.querySelectorAll('input[data-gchk]').forEach(chk => {
-    chk.onchange = () => {
-      const r = Number(chk.dataset.gchk);
-      if (chk.checked) recordSelectedSet.add(r);
-      else recordSelectedSet.delete(r);
-      updateGridStatusBar();
-    };
-  });
-
-  tbody.querySelectorAll('button[data-gdel]').forEach(btn => {
-    btn.onclick = () => {
-      const r = Number(btn.dataset.gdel);
-      dbRecords.splice(r, 1);
-      recordSelectedSet = new Set(dbRecords.map((_, idx) => idx));
-      if (curRecIdx >= dbRecords.length) curRecIdx = Math.max(0, dbRecords.length - 1);
-      renderInlineGridView();
-      updateRecNavUI();
-    };
-  });
-
   const chkAll = $('grid-check-all');
   if (chkAll) chkAll.checked = dbRecords.length > 0 && recordSelectedSet.size >= dbRecords.length;
   updateGridStatusBar();
@@ -5964,8 +6204,12 @@ function renderInlineGridView() {
 
 if ($('grid-check-all')) {
   $('grid-check-all').onchange = e => {
-    recordSelectedSet = e.target.checked ? new Set(dbRecords.map((_, i) => i)) : new Set();
-    renderInlineGridView();
+    const checked = Boolean(e.target.checked);
+    recordSelectedSet = checked ? new Set(dbRecords.map((_, i) => i)) : new Set();
+    $('bt-grid-tbody')?.querySelectorAll('input[data-gchk]').forEach(chk => {
+      chk.checked = checked;
+    });
+    updateGridStatusBar();
   };
 }
 if ($('grid-add-row')) {
@@ -6141,7 +6385,18 @@ if ($('btn-tbl-upload-gdocs')) {
 // ================= 快速選取系統商品印製貨架標籤（小卡／大卡／標價卡） =================
 let qsPreset = 'shelf_small';
 const qsSelectedIds = new Set();
-const qsOverrides = new Map(); // productId -> { name, weight, unit, veget, copies }
+const qsOverrides = new Map(); // productId -> { name, rawName, weight, unit, veget, note, copies }
+let qsProdMapRef = null;
+let qsProdMap = new Map();
+let qsSearchTimer = null;
+
+function getQsProductById(id) {
+  if (qsProdMapRef !== sysProducts || qsProdMap.size !== sysProducts.length) {
+    qsProdMapRef = sysProducts;
+    qsProdMap = new Map(sysProducts.map(p => [p.id, p]));
+  }
+  return qsProdMap.get(id) || null;
+}
 
 function getQsOverride(p) {
   if (!qsOverrides.has(p.id)) {
@@ -6152,6 +6407,7 @@ function getQsOverride(p) {
       weight: f.weight,
       unit: f.unit,
       veget: f.veget || '全素',
+      note: '',
       copies: 1
     });
   }
@@ -6198,7 +6454,43 @@ function updateQuickShelfSummary() {
     : '尚未勾選商品';
 }
 
-function syncQsPresetCardsUI() {
+function syncQsLayoutTweakUI(resetFonts = false) {
+  const mode = $('qs-extra-line-mode')?.value || 'none';
+  const showNoteCol = (mode === 'note' || mode === 'extra_row' || mode === 'valid_date');
+  const tweakBar = $('qs-layout-tweak-bar');
+  if (tweakBar) tweakBar.classList.toggle('hidden', qsPreset === '__current__');
+  const defInp = $('qs-extra-line-default');
+  if (defInp) {
+    defInp.classList.toggle('hidden', !showNoteCol);
+    defInp.placeholder = mode === 'valid_date'
+      ? '統一有效日期（如 2027/06/30，或於下表逐品填）'
+      : '統一第3行文字（如 產地：台灣，或下表逐品填）';
+  }
+  const thNote = $('qs-th-note');
+  if (thNote) {
+    thNote.classList.toggle('hidden', !showNoteCol);
+    thNote.textContent = mode === 'valid_date' ? '有效日期' : '第3行 / 備註';
+  }
+  $('qs-line3-pt-wrap')?.classList.toggle('hidden', mode === 'none');
+
+  if (resetFonts) {
+    if (qsPreset === 'shelf_small') {
+      if ($('qs-info-pt')) $('qs-info-pt').value = mode === 'none' ? 24 : (mode === 'extra_row' ? 17 : 17.5);
+      if ($('qs-line3-pt')) $('qs-line3-pt').value = mode === 'extra_row' ? 12.5 : 13.5;
+      if ($('qs-price-pt')) $('qs-price-pt').value = mode === 'extra_row' ? 42 : 48;
+    } else if (qsPreset === 'shelf_large') {
+      if ($('qs-info-pt')) $('qs-info-pt').value = mode === 'none' ? 20 : 19;
+      if ($('qs-line3-pt')) $('qs-line3-pt').value = 15;
+      if ($('qs-price-pt')) $('qs-price-pt').value = mode === 'extra_row' ? 62 : 72;
+    } else if (qsPreset === 'classic_90x38') {
+      if ($('qs-info-pt')) $('qs-info-pt').value = 13;
+      if ($('qs-line3-pt')) $('qs-line3-pt').value = 8.5;
+      if ($('qs-price-pt')) $('qs-price-pt').value = 22;
+    }
+  }
+}
+
+function syncQsPresetCardsUI(resetFonts = false) {
   document.querySelectorAll('#qs-preset-cards [data-qs-preset]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.qsPreset === qsPreset);
   });
@@ -6207,6 +6499,7 @@ function syncQsPresetCardsUI() {
     const p = template.page;
     curSizeEl.textContent = `${p.labelWidth || p.pageWidth}×${p.labelHeight || p.pageHeight} mm`;
   }
+  syncQsLayoutTweakUI(resetFonts);
   updateQuickShelfSummary();
 }
 
@@ -6220,26 +6513,91 @@ function populateQsCategoryFilter() {
   if (prev && cats.includes(prev)) sel.value = prev;
 }
 
+function bindQuickShelfDelegation(tb) {
+  if (!tb || tb.dataset.delegatedBound) return;
+  tb.dataset.delegatedBound = '1';
+
+  tb.addEventListener('change', e => {
+    const chk = e.target.closest?.('input[data-qs-chk]');
+    if (chk) {
+      const id = chk.dataset.qsChk;
+      if (chk.checked) qsSelectedIds.add(id);
+      else qsSelectedIds.delete(id);
+      const tr = chk.closest('tr');
+      if (tr) tr.style.background = chk.checked ? '#f0fdf4' : '';
+      if ($('qs-only-selected')?.checked && !chk.checked) renderQuickShelfTable();
+      updateQuickShelfSummary();
+      return;
+    }
+    const sel = e.target.closest?.('select[data-qs-field]');
+    if (sel) {
+      const id = sel.dataset.qsId;
+      const prod = getQsProductById(id);
+      if (!prod) return;
+      const ov = getQsOverride(prod);
+      ov[sel.dataset.qsField] = sel.value;
+      if (!qsSelectedIds.has(id)) {
+        qsSelectedIds.add(id);
+        const tr = sel.closest('tr');
+        const rowChk = tr?.querySelector('input[data-qs-chk]');
+        if (rowChk) rowChk.checked = true;
+        if (tr) tr.style.background = '#f0fdf4';
+      }
+      updateQuickShelfSummary();
+    }
+  });
+
+  tb.addEventListener('input', e => {
+    const inp = e.target.closest?.('input[data-qs-field]');
+    if (!inp) return;
+    const id = inp.dataset.qsId;
+    const field = inp.dataset.qsField;
+    const prod = getQsProductById(id);
+    if (!prod) return;
+    const ov = getQsOverride(prod);
+    if (field === 'copies') ov.copies = Math.max(1, parseInt(inp.value, 10) || 1);
+    else ov[field] = inp.value;
+    if (!qsSelectedIds.has(id)) {
+      qsSelectedIds.add(id);
+      const tr = inp.closest('tr');
+      const rowChk = tr?.querySelector('input[data-qs-chk]');
+      if (rowChk) rowChk.checked = true;
+      if (tr) tr.style.background = '#f0fdf4';
+    }
+    updateQuickShelfSummary();
+  });
+}
+
 function renderQuickShelfTable() {
   const tb = $('qs-tbody');
   if (!tb) return;
+  bindQuickShelfDelegation(tb);
+  const mode = $('qs-extra-line-mode')?.value || 'none';
+  const showNoteCol = (mode === 'note' || mode === 'extra_row' || mode === 'valid_date');
+  const colSpan = showNoteCol ? 8 : 7;
+
   if (!sysProducts.length) {
-    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">${currentUser ? '目前系統商品庫尚無商品，請先至「進銷存管理 → 產品管理」新增或匯入商品。' : '尚未登入，請先回 POS 首頁登入帳號以讀取雲端商品庫。'}</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center;padding:24px;color:#64748b;">${currentUser ? '目前系統商品庫尚無商品，請先至「進銷存管理 → 產品管理」新增或匯入商品。' : '尚未登入，請先回 POS 首頁登入帳號以讀取雲端商品庫。'}</td></tr>`;
     updateQuickShelfSummary();
     return;
   }
   const list = getQsFilteredProducts();
   if (!list.length) {
-    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:22px;color:#64748b;">沒有符合篩選條件的商品</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center;padding:22px;color:#64748b;">沒有符合篩選條件的商品</td></tr>`;
     updateQuickShelfSummary();
     return;
   }
   const escAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const notePh = mode === 'valid_date' ? '如 2027/06/30' : '備註/產地/促銷';
+  const vegOpts = ['全素', '奶素', '蛋奶素', '五辛素', ''];
+
   tb.innerHTML = list.map(p => {
     const checked = qsSelectedIds.has(p.id);
     const ov = getQsOverride(p);
-    const vegOpts = ['全素', '奶素', '蛋奶素', '五辛素', ''];
     const vegHtml = vegOpts.map(v => `<option value="${v}" ${ov.veget === v ? 'selected' : ''}>${v || '不標'}</option>`).join('');
+    const noteTd = showNoteCol
+      ? `<td><input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="note" value="${escAttr(ov.note || '')}" placeholder="${notePh}" class="bt-input-sm" style="width:100%;" /></td>`
+      : '';
     return `
       <tr data-qs-row="${escAttr(p.id)}" style="${checked ? 'background:#f0fdf4;' : ''}">
         <td style="text-align:center;"><input type="checkbox" data-qs-chk="${escAttr(p.id)}" ${checked ? 'checked' : ''} /></td>
@@ -6250,44 +6608,11 @@ function renderQuickShelfTable() {
         <td><input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="weight" value="${escAttr(ov.weight)}" placeholder="如 300g" class="bt-input-sm" style="width:100%;" /></td>
         <td><input type="text" data-qs-id="${escAttr(p.id)}" data-qs-field="unit" value="${escAttr(ov.unit)}" placeholder="包/盒" class="bt-input-sm" style="width:100%;" /></td>
         <td><select data-qs-id="${escAttr(p.id)}" data-qs-field="veget" class="bt-select-sm" style="width:100%;padding:0 2px;">${vegHtml}</select></td>
+        ${noteTd}
         <td style="text-align:right;font-weight:800;color:#0f172a;white-space:nowrap;">$${escAttr(normalizeCellValue(p.price ?? 0))}</td>
         <td><input type="number" min="1" max="99" data-qs-id="${escAttr(p.id)}" data-qs-field="copies" value="${ov.copies}" class="bt-input-sm" style="width:56px;text-align:center;" /></td>
       </tr>`;
   }).join('');
-
-  tb.querySelectorAll('[data-qs-chk]').forEach(chk => {
-    chk.onchange = () => {
-      const id = chk.dataset.qsChk;
-      if (chk.checked) qsSelectedIds.add(id);
-      else qsSelectedIds.delete(id);
-      const tr = chk.closest('tr');
-      if (tr) tr.style.background = chk.checked ? '#f0fdf4' : '';
-      if ($('qs-only-selected')?.checked && !chk.checked) renderQuickShelfTable();
-      updateQuickShelfSummary();
-    };
-  });
-
-  tb.querySelectorAll('[data-qs-field]').forEach(inp => {
-    const handler = () => {
-      const id = inp.dataset.qsId;
-      const field = inp.dataset.qsField;
-      const prod = sysProducts.find(x => x.id === id);
-      if (!prod) return;
-      const ov = getQsOverride(prod);
-      if (field === 'copies') ov.copies = Math.max(1, parseInt(inp.value, 10) || 1);
-      else ov[field] = inp.value;
-      // 修改欄位時自動勾選該商品，省去多點一次核取方塊
-      if (!qsSelectedIds.has(id)) {
-        qsSelectedIds.add(id);
-        const tr = inp.closest('tr');
-        const chk = tr?.querySelector('[data-qs-chk]');
-        if (chk) chk.checked = true;
-        if (tr) tr.style.background = '#f0fdf4';
-      }
-      updateQuickShelfSummary();
-    };
-    inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', handler);
-  });
 
   updateQuickShelfSummary();
 }
@@ -6301,6 +6626,7 @@ function refreshQuickShelfModalIfOpen() {
 function openQuickShelfModal() {
   $('modal-shelf-presets')?.classList.add('hidden');
   const p = template?.page || {};
+  const prevPreset = qsPreset;
   if (Math.abs(Number(p.labelWidth) - 130.7) < 0.5 && Math.abs(Number(p.labelHeight) - 40.75) < 0.5) {
     qsPreset = 'shelf_large';
   } else if (Math.abs(Number(p.labelWidth) - 90) < 0.5 && Math.abs(Number(p.labelHeight) - 38) < 0.5) {
@@ -6312,19 +6638,93 @@ function openQuickShelfModal() {
     $('qs-dup-toggle').checked = (qsPreset === 'shelf_small' || qsPreset === 'shelf_large');
   }
   populateQsCategoryFilter();
-  syncQsPresetCardsUI();
+  syncQsPresetCardsUI(prevPreset !== qsPreset);
   renderQuickShelfTable();
   $('modal-quick-shelf')?.classList.remove('hidden');
 }
 
-function commitQuickShelfToActiveTemplate() {
+function applyQuickShelfLayoutCustomizations() {
+  if (qsPreset === '__current__') return;
+  const mode = $('qs-extra-line-mode')?.value || 'none';
+  const infoPt = Math.max(7, Number($('qs-info-pt')?.value) || (qsPreset === 'shelf_small' ? 24 : 20));
+  const line3Pt = Math.max(6, Number($('qs-line3-pt')?.value) || 14);
+  const pricePt = Math.max(12, Number($('qs-price-pt')?.value) || (qsPreset === 'shelf_small' ? 48 : 72));
+
+  const tbl = (template?.objects || []).find(o => o.type === 'table');
+  if (tbl && Array.isArray(tbl.cells) && tbl.cells[0]) {
+    tbl.fontPt = infoPt;
+    const leftCell = tbl.cells[0][0];
+    const rightCell = tbl.cells[0][1];
+    if (leftCell && typeof leftCell === 'object' && Array.isArray(leftCell.runs)) {
+      leftCell.runs.forEach(rn => { rn.sizePt = infoPt; });
+      if (mode !== 'none') leftCell.paddingMm = mode === 'extra_row' ? 1.5 : 1.8;
+      if (mode === 'note' || mode === 'barcode' || mode === 'valid_date') {
+        const tok = mode === 'barcode' ? '{{barcode}}' : (mode === 'valid_date' ? '{{valid_date}}' : '{{note}}');
+        const base = leftCell.runs[0] || {};
+        leftCell.runs.push({
+          text: `\n${tok}`,
+          font: base.font || 'Noto Sans TC',
+          weight: base.weight || 700,
+          sizePt: line3Pt,
+          color: base.color || '#000000'
+        });
+      }
+      leftCell.text = leftCell.runs.map(rn => rn.text || '').join('');
+    }
+    if (rightCell && typeof rightCell === 'object' && Array.isArray(rightCell.runs) && rightCell.runs[0]) {
+      rightCell.runs[0].sizePt = pricePt;
+      if (mode === 'extra_row') rightCell.paddingMm = 1.5;
+      rightCell.text = rightCell.runs.map(rn => rn.text || '').join('');
+    }
+    if (mode === 'extra_row') {
+      const totalH = Number(tbl.h) || Number(template.page?.labelHeight) || 27.8;
+      const r0H = Math.round(totalH * 0.73 * 100) / 100;
+      const r1H = Math.round((totalH - r0H) * 100) / 100;
+      const baseFont = leftCell?.runs?.[0]?.font || 'Noto Sans TC';
+      tbl.rows = 2;
+      tbl.rowHeightsMm = [r0H, r1H];
+      tbl.cells[1] = [
+        {
+          text: '{{note}}',
+          colspan: Math.max(1, Number(tbl.cols) || 2),
+          rowspan: 1,
+          vAlign: 'middle',
+          hAlign: 'left',
+          paddingMm: 1.2,
+          runs: [{ text: '{{note}}', font: baseFont, weight: 700, sizePt: line3Pt, color: '#000000' }]
+        },
+        { text: '', colspan: 1, rowspan: 1 }
+      ];
+      template.name = `${template.name}（雙列加行版）`;
+    } else if (mode !== 'none') {
+      template.name = `${template.name}（3行版）`;
+    }
+    return;
+  }
+
+  // 非表格套板（如 90×38 含條碼標價卡）：套用字級與第 3 行物件微調
+  const objs = template?.objects || [];
+  const nameObj = objs.find(o => o.type === 'text' && /name/.test(o.id));
+  const priceObj = objs.find(o => o.type === 'text' && /price/.test(o.id));
+  const supObj = objs.find(o => o.type === 'text' && /sup/.test(o.id));
+  if (nameObj) nameObj.fontPt = infoPt;
+  if (priceObj) priceObj.fontPt = pricePt;
+  if (supObj && mode !== 'none') {
+    const field = mode === 'barcode' ? 'barcode' : (mode === 'valid_date' ? 'valid_date' : 'note');
+    supObj.fontPt = line3Pt;
+    supObj.subStrings = [{ id: `ss_line3_${Date.now()}`, type: 'db_field', field, sample: '產地：台灣', prefix: '', suffix: '' }];
+  }
+}
+
+function commitQuickShelfToActiveTemplate(opts = {}) {
   const chosen = sysProducts.filter(p => qsSelectedIds.has(p.id));
-  if (!chosen.length) {
+  if (!chosen.length && !opts.allowEmptySelection) {
     toast('err', '請先勾選至少 1 項要印製的商品');
     return null;
   }
   if (qsPreset !== '__current__') {
     applyShelfPreset(qsPreset, { silent: true });
+    applyQuickShelfLayoutCustomizations();
   }
   const dup = Boolean($('qs-dup-toggle')?.checked);
   if (template?.page) template.page.duplicatePerRecord = dup;
@@ -6332,7 +6732,35 @@ function commitQuickShelfToActiveTemplate() {
 
   const compMode = $('qs-company-mode')?.value || 'blank';
   const compCustom = ($('qs-company-custom')?.value || '').trim();
+  const mode = $('qs-extra-line-mode')?.value || 'none';
+  const defaultExtra = ($('qs-extra-line-default')?.value || '').trim();
   const isStickerCurrent = qsPreset === '__current__' && !(template?.objects || []).some(o => o.type === 'table');
+
+  if (!chosen.length && opts.allowEmptySelection) {
+    const sampleNote = defaultExtra || (mode !== 'none' ? '產地：台灣 ／ 特價推薦' : '');
+    const demoRec = {
+      company: compMode === 'custom' ? compCustom : '',
+      supplier: '崇元嚴選',
+      porduct_name: '示範有機豆包',
+      product_name: '示範有機豆包',
+      barcode: '471000000001',
+      price: '120',
+      weight: '300g',
+      unit: '包',
+      veget: '全素',
+      valid_date: mode === 'valid_date' ? (defaultExtra || '2027/06/30') : '',
+      note: sampleNote,
+      extra_line: sampleNote,
+      category: '一般類',
+      count: 1,
+      print: 1
+    };
+    startCell = 1;
+    recordCopiesOverride.clear();
+    setActiveRecords('套板改版預覽 (1 項)', [demoRec]);
+    $('modal-quick-shelf')?.classList.add('hidden');
+    return [demoRec];
+  }
 
   const rows = chosen.map(p => {
     const ov = getQsOverride(p);
@@ -6346,6 +6774,9 @@ function commitQuickShelfToActiveTemplate() {
       ? ov.rawName
       : ov.name;
     const c = Math.max(1, Number(ov.copies) || 1);
+    const rowExtra = String(ov.note || '').trim() || defaultExtra;
+    const validDateVal = mode === 'valid_date' ? rowExtra : '';
+    const noteVal = (mode === 'note' || mode === 'extra_row') ? rowExtra : '';
     return {
       company,
       supplier: sup,
@@ -6356,7 +6787,9 @@ function commitQuickShelfToActiveTemplate() {
       weight: ov.weight,
       unit: ov.unit,
       veget: ov.veget,
-      valid_date: '',
+      valid_date: validDateVal,
+      note: noteVal,
+      extra_line: noteVal,
       category: p.category || '',
       count: c,
       print: c
@@ -6378,36 +6811,91 @@ if ($('preset-open-quick-shelf')) $('preset-open-quick-shelf').onclick = openQui
 
 document.querySelectorAll('#qs-preset-cards [data-qs-preset]').forEach(btn => {
   btn.onclick = () => {
+    const prev = qsPreset;
     qsPreset = btn.dataset.qsPreset;
     if ($('qs-dup-toggle')) {
       if (qsPreset === 'shelf_small' || qsPreset === 'shelf_large') $('qs-dup-toggle').checked = true;
       else if (qsPreset === 'classic_90x38') $('qs-dup-toggle').checked = false;
       else $('qs-dup-toggle').checked = Boolean(template?.page?.duplicatePerRecord);
     }
-    syncQsPresetCardsUI();
+    syncQsPresetCardsUI(prev !== qsPreset);
   };
 });
 
+if ($('qs-extra-line-mode')) {
+  $('qs-extra-line-mode').onchange = () => {
+    syncQsLayoutTweakUI(true);
+    renderQuickShelfTable();
+  };
+}
 if ($('qs-dup-toggle')) $('qs-dup-toggle').onchange = updateQuickShelfSummary;
 if ($('qs-company-mode')) {
   $('qs-company-mode').onchange = e => {
     $('qs-company-custom')?.classList.toggle('hidden', e.target.value !== 'custom');
   };
 }
-if ($('qs-search')) $('qs-search').oninput = renderQuickShelfTable;
+if ($('qs-search')) {
+  $('qs-search').oninput = () => {
+    if (qsSearchTimer) clearTimeout(qsSearchTimer);
+    qsSearchTimer = setTimeout(() => {
+      qsSearchTimer = null;
+      renderQuickShelfTable();
+    }, 90);
+  };
+}
 if ($('qs-cat-filter')) $('qs-cat-filter').onchange = renderQuickShelfTable;
 if ($('qs-only-selected')) $('qs-only-selected').onchange = renderQuickShelfTable;
 if ($('qs-select-shown')) {
   $('qs-select-shown').onclick = () => {
-    getQsFilteredProducts().forEach(p => qsSelectedIds.add(p.id));
-    renderQuickShelfTable();
+    const list = getQsFilteredProducts();
+    list.forEach(p => qsSelectedIds.add(p.id));
+    const tb = $('qs-tbody');
+    if (tb) {
+      tb.querySelectorAll('input[data-qs-chk]').forEach(chk => {
+        chk.checked = true;
+        const tr = chk.closest('tr');
+        if (tr) tr.style.background = '#f0fdf4';
+      });
+    }
+    updateQuickShelfSummary();
   };
 }
 if ($('qs-clear-sel')) {
   $('qs-clear-sel').onclick = () => {
     qsSelectedIds.clear();
-    if ($('qs-only-selected')) $('qs-only-selected').checked = false;
-    renderQuickShelfTable();
+    const wasOnlySel = Boolean($('qs-only-selected')?.checked);
+    if (wasOnlySel) {
+      $('qs-only-selected').checked = false;
+      renderQuickShelfTable();
+      return;
+    }
+    const tb = $('qs-tbody');
+    if (tb) {
+      tb.querySelectorAll('input[data-qs-chk]').forEach(chk => {
+        chk.checked = false;
+        const tr = chk.closest('tr');
+        if (tr) tr.style.background = '';
+      });
+    }
+    updateQuickShelfSummary();
+  };
+}
+
+if ($('qs-btn-edit-canvas')) {
+  $('qs-btn-edit-canvas').onclick = () => {
+    const rows = commitQuickShelfToActiveTemplate({ allowEmptySelection: true });
+    if (!rows) return;
+    document.querySelector('[data-bt-view="design"]')?.click();
+    const tbl = (template?.objects || []).find(o => o.type === 'table');
+    if (tbl) {
+      selectedObjId = tbl.id;
+      selectedObjIds.clear();
+      selectedObjIds.add(tbl.id);
+      activeTableCell = { objId: tbl.id, r: 0, c: 0 };
+      tableCellRange = { objId: tbl.id, r1: 0, c1: 0, r2: 0, c2: 0 };
+    }
+    renderCanvas();
+    toast('ok', '已載入畫布！雙擊任意儲存格或用右側「➕ 此格多加一行 / ➕ 下方加一列」自由改版，完成可按「💾 儲存」存成自訂範本');
   };
 }
 
@@ -6446,8 +6934,4 @@ if ($('qs-btn-docx')) {
     }
   };
 }
-
-
-
-
 
