@@ -871,6 +871,8 @@ input, select, textarea { font-family: inherit; user-select: text; }
   margin: 0 auto;
   flex-shrink: 0;
   box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
 }
 
 /* 對話框通用樣式 (Modal Dialogs) */

@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.26.1</span>
+        <span class="ver-pill">v1.26.2</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -745,7 +745,7 @@
           <li><strong>一鍵選取商品印製「貨架小卡／貨架大卡」＋ A4 直／橫印自動填滿整頁（最推薦日常流程）</strong>：
             <ul>
               <li><strong>A4 橫印與直印皆自動填滿不浪費紙張</strong>：內建 4 組滿版置中規格——<strong>「貨架小卡 A4橫（<span class="code">130.7×27.8 mm</span> · 7排×2欄＝14張/頁）」</strong>、<strong>「貨架小卡 A4直（<span class="code">100×28.7 mm</span> · 10排×2欄＝20張/頁）」</strong>、<strong>「貨架大卡 A4橫（<span class="code">130.7×40.75 mm</span> · 5排×2欄＝10張/頁）」</strong>、<strong>「貨架大卡 A4直（<span class="code">100×41 mm</span> · 7排×2欄＝14張/頁）」</strong>，以及含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span> · A4直14張 / A4橫15張）」</strong>。</li>
-              <li><strong>「⚡ 自動排滿整頁」一鍵多商品連續遞補</strong>：在 A4 直印或橫印畫布上自由拉好單張表格大小與排版後，直接點擊工具列（或畫布上方提示橫幅、手機懸浮膠囊、右側屬性欄）的 <strong>「⚡ 自動排滿整頁」</strong>（或 <strong>「📐 滿版均分拉滿」</strong>），即自動算出整張 A4 最大排數×欄數、上下左右置中對齊，並<strong>把所有系統商品（或已勾選商品清單）自動依序遞補進同一頁所有格位即時預覽</strong>，絕不會一個商品印一張紙！點擊 <strong>「🔄 直/橫印」</strong> 亦會保持價卡水平閱讀並自動重新排滿旋轉後的 A4 紙張。</li>
+              <li><strong>「⚡ 自動排滿整頁」一鍵多商品連續遞補與整頁同步翻頁（<span class="code">第 1 / M 頁</span>）</strong>：在 A4 直印或橫印畫布上自由拉好單張表格大小與排版後，直接點擊工具列（或畫布上方提示橫幅、手機懸浮膠囊、右側屬性欄）的 <strong>「⚡ 自動排滿整頁」</strong>（或 <strong>「📐 滿版均分拉滿」</strong>），即自動算出整張 A4 最大排數×欄數、上下左右置中對齊，並<strong>把所有系統商品（或已勾選商品清單）自動依序遞補進同一頁所有格位即時預覽</strong>，絕不會一個商品印一張紙！多格版面下，底部導覽列會自動切換為<strong>整頁翻頁器（<span class="code">第 1 / M 頁（共 X 筆／Y 張）</span>）</strong>，點 <span class="code">&lt;</span> / <span class="code">&gt;</span> 切換第 1 頁、第 2 頁時，左上角第 <span class="code">#1</span> 主編輯格與第 <span class="code">#2..#N</span> 格所有商品會<strong>整張紙同步換頁</strong>（在「整頁預覽」分頁亦會自動平滑捲動定位至對應頁）。</li>
               <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 產品管理」勾選商品直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>（若畫布上已有自訂表格會自動切換為「維持目前版型」保留您的設計），自由切換 <strong>A4 橫印／直印、上下排數×左右欄數、單卡寬高、「✨ 依尺寸排滿」或「📐 滿版均分拉滿」</strong>，勾選商品後按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
             </ul>
           </li>
@@ -780,21 +780,21 @@
       </article>
 
       <!-- 11. PWA 更新與常見問題 -->
-      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝 動畫 過渡 效能 全選">
+      <article id="sec-pwa" class="guide-card" data-keywords="pwa 更新 版本 semver 快取 離線 faq 問題 安裝 動畫 過渡 效能 全選 記憶體 分配表">
         <div class="card-head">
           <span class="step-badge">11</span>
           <h2>PWA 更新與常見問題</h2>
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.1</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.2</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
             </ul>
           </li>
           <li><strong>直達網址路由與柔和載入過渡動畫</strong>：支援 <span class="code">/pos</span>、<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span>、<span class="code">/admin/overview</span>、<span class="code">/admin/products</span>、<span class="code">/admin/purchases</span>、<span class="code">/admin/sales</span>、<span class="code">/admin/inventory</span>、<span class="code">/admin/staff</span>；跨頁切換時頂部顯示青綠光暈載入進度條，分頁／頁籤與對話框皆具備極速柔和過渡動畫（自動相容系統 <span class="code">prefers-reduced-motion</span> 減低動態偏好，列印時自動關閉零干擾）。</li>
-          <li><strong>效能設計</strong>：內建記憶體 <span class="code">Map</span> 商品索引（<span class="code">O(1)</span> 秒查條碼）、大表單一 <span class="code">tbody</span> 事件委派與 <span class="code">content-visibility: auto</span> 虛擬化渲染（數百筆商品全選／取消勾選皆為毫秒級原地切換）、暖啟動快取、搜尋防抖與依角色過濾監聽。</li>
+          <li><strong>記憶體分配快取表（Memory Lookup &amp; Allocation Tables）與高效能設計</strong>：全站內建 <span class="code">O(1)</span> <span class="code">Map</span> / <span class="code">WeakMap</span> 索引表——包含 POS 條碼索引、跨頁共用商品主檔暖快取（<span class="code">/labels</span> 開啟即零網路等待載入商品）、商品欄位鍵名與規格拆解快取表、儲存格 <span class="code">{{欄位}}</span> 預編譯語法樹（AST）與字寬量測快取、FNV-1a 實體 A4 分頁分配快取表（<span class="code">PACK_MEMO_CACHE</span>）、多格副卡與雙軸尺規 DOM 簽章重用、非同步防抖草稿寫入（<span class="code">requestIdleCallback</span>）以及分幀漸進式 <span class="code">DocumentFragment</span> 整頁預覽，數百筆商品全選、排滿整頁與換頁皆維持毫秒級回應。</li>
           <li><strong>列印手冊與明細</strong>：右上角 <strong>「列印 / PDF」</strong> 可印出紙本手冊；結帳完成彈窗提供 <strong>「複製明細（傳 LINE）」</strong> 與 <strong>「列印明細」</strong>（80mm 窄版列印）。</li>
         </ul>
       </article>
@@ -805,6 +805,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.26.2</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>建置 6 大 <span class="code">O(1)</span> 記憶體查找與分頁分配快取表全面加速 <span class="code">/labels</span> 流程 ＋ 修復多格版面整頁同步切換（<span class="code">第 1 / M 頁</span>）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>修復多格版面切換第 1 頁／第 2 頁時僅更換第 1 張標籤的問題</strong>：在 A4 多格貨架卡（如 14 張／20 張／10 張）或 <span class="code">1×3</span> 多排貼紙版面下，底部導覽器全面升級為<strong>整頁實體分頁切換（<span class="code">第 1 / M 頁（共 X 筆／Y 張）</span>）</strong>；點擊上／下一頁時，左上角第 <span class="code">#1</span> 主編輯格與第 <span class="code">#2..#N</span> 格所有商品會<strong>整張紙同步換頁</strong>（尾頁不足格位自動標示 <span class="code">#N 空白格</span>，在「整頁預覽」分頁亦會同步平滑捲動至該頁；切換至「📊 資料表」或單張 <span class="code">1×1</span> 模式則自動維持逐筆瀏覽）。</li>
+            <li><strong>建置 6 大記憶體查找與分配快取表（Memory Lookup &amp; Allocation Tables）消除卡頓</strong>：① 跨頁共用 <span class="code">PRODUCTS_CACHE_KEY</span> 商品主檔暖快取（開啟 <span class="code">/labels</span> 零網路等待秒載商品）與 <span class="code">SYS_PRODUCT_SHELF_TABLE</span> 規格拆解快取；② <span class="code">RECORD_KEY_LUT</span>（<span class="code">WeakMap</span>）與 <span class="code">ALIAS_LOOKUP_TABLE</span> 欄位 <span class="code">O(1)</span> 查找表；③ <span class="code">COMPILED_CELL_TPL_TABLE</span> 儲存格變數預編譯 AST 與 <span class="code">VISUAL_EM_TABLE</span> / <span class="code">DOCX_EM_TABLE</span> 字寬量測快取；④ <span class="code">PACK_MEMO_CACHE</span>（32-bit FNV-1a 實體分頁分配快取表，消除每次點選重排數百筆商品陣列）；⑤ 畫布副格（<span class="code">.bt-ghost-label</span>）、雙軸自適應尺規與左側欄位樹 DOM 差異簽章快取重用 ＋ 批次操作 <span class="code">skipRender</span> 單次繪製；⑥ <span class="code">requestIdleCallback</span> 非同步防抖草稿寫入與 <span class="code">requestAnimationFrame</span> 分幀漸進式「整頁預覽」（搭配 CSS <span class="code">content-visibility: auto</span>）。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.26.1</span><span class="changelog-date">2026-12-25</span></div>

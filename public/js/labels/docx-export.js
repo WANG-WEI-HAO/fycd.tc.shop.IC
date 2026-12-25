@@ -161,12 +161,22 @@ function renderRunXml(text, opts = {}) {
   return lines.map((line, i) => `${i > 0 ? '<w:r><w:br/></w:r>' : ''}<w:r>${rPr}<w:t xml:space="preserve">${escXml(line)}</w:t></w:r>`).join('');
 }
 
+const DOCX_EM_TABLE = new Map();
 function measureDocxEm(str) {
+  const s = String(str || '');
+  if (!s) return 0;
+  const hit = DOCX_EM_TABLE.get(s);
+  if (hit !== undefined) return hit;
   let em = 0;
-  for (const ch of String(str || '')) {
+  for (const ch of s) {
     const code = ch.codePointAt(0) || 0;
     em += (code > 0x2E7F || (code >= 0xFF01 && code <= 0xFF60)) ? 1.02 : 0.58;
   }
+  if (DOCX_EM_TABLE.size >= 4096) {
+    const fk = DOCX_EM_TABLE.keys().next().value;
+    if (fk !== undefined) DOCX_EM_TABLE.delete(fk);
+  }
+  DOCX_EM_TABLE.set(s, em);
   return em;
 }
 
