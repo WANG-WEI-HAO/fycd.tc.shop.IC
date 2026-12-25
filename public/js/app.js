@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.32.0';
+} from './config.js?v=1.32.1';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.32.0';
+} from './receipt.js?v=1.32.1';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.32.0';
+} from './firebase.js?v=1.32.1';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.32.0';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.0';
+} from './utils.js?v=1.32.1';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.1';
 
 let initialRoutePending = parseRoute();
 
@@ -1470,7 +1470,7 @@ function renderAdmin() {
       <td class="font-weight-bold">${p.name}</td>
       <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : 'stock-low'}">${p.stock}</td>
       <td class="text-right tabular-nums text-muted">${p.lowStock ?? 5}</td>
-    </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有商品庫存充足</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="3" class="text-center text-success py-3">目前所有庫存充足</td></tr>`;
 
   // 2. Products
   const q = $('cms-search').value.trim().toLowerCase();
@@ -2431,7 +2431,7 @@ async function handleDecodedBarcode(decodedText) {
 
   const p = products.find(x => String(x.barcode || '').trim() === code);
 
-  // 商品庫存頁「掃碼補綁」模式：將真實條碼寫入目標商品
+  // 庫存頁「掃碼補綁」模式：將真實條碼寫入目標商品
   if (scannerMode === 'bind' && bindBarcodeTargetId) {
     const targetId = bindBarcodeTargetId;
     bindBarcodeTargetId = null;
@@ -4264,7 +4264,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.32.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.32.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4378,7 +4378,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.32.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.32.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4440,7 +4440,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.32.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.32.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4452,7 +4452,7 @@ function renderRestockModal() {
   const tb = $('restock-tbody');
   if (!tb) return;
   if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">目前所有商品庫存充足 🎉</td></tr>';
+    tb.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">目前所有庫存充足 🎉</td></tr>';
     $('restock-summary').textContent = '共 0 項低庫存';
     return;
   }
@@ -4513,7 +4513,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.32.0: 批次實盤模式 ----------------
+// ---------------- v1.32.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4620,7 +4620,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.32.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.32.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
