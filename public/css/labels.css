@@ -1574,3 +1574,26 @@ input, select, textarea { font-family: inherit; user-select: text; }
   background: #0369a1;
 }
 
+/* 表格左上角專用移動把手（框選多格時不會誤拖整個表格） */
+.bt-tbl-move-grip {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  z-index: 22;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 6px 6px 0 0;
+  cursor: grab;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+}
+.bt-tbl-move-grip:active { cursor: grabbing; background: #0284c7; }
+
+

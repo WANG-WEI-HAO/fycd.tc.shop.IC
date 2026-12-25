@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.24.13" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.24.14" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.24.13</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.24.14</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -561,6 +561,7 @@
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-select-all" style="font-size:11px;padding:2px 6px;white-space:nowrap;border-color:#0f172a;color:#0f172a;font-weight:700;" title="一鍵選取畫布上的全部表格">⬚ 全選表格</button>
             </div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+              <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-sel" style="font-size:11px;padding:2px 6px;border-color:#0284c7;color:#0369a1;font-weight:700;" title="將拖曳框選的多個儲存格合併成一格">⊞ 合併選取</button>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-right" style="font-size:11px;padding:2px 6px;" title="將所選儲存格與右側合併">◫ 合併右格</button>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-merge-down" style="font-size:11px;padding:2px 6px;" title="將所選儲存格與下方合併">⬓ 合併下格</button>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-split-cell" style="font-size:11px;padding:2px 6px;" title="分割所選合併儲存格">⊞ 分割此格</button>
@@ -1255,6 +1256,7 @@
       <button type="button" id="bt-tbl-ctx-close" aria-label="關閉">✕</button>
     </div>
     <div class="bt-tbl-ctx-grid">
+      <button type="button" data-tbl-act="btn-tbl-merge-sel" class="is-primary" style="grid-column:1 / -1;">⊞ 合併選取格</button>
       <button type="button" data-tbl-act="btn-tbl-merge-right">◫ 合併右格</button>
       <button type="button" data-tbl-act="btn-tbl-merge-down">⬓ 合併下格</button>
       <button type="button" data-tbl-act="btn-tbl-split-cell">⊞ 分割此格</button>
@@ -1266,6 +1268,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.24.13"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.24.14"></script>
 </body>
 </html>
