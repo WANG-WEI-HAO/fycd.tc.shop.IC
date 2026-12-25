@@ -4,7 +4,7 @@ export const VALID_ADMIN_TABS = ['overview', 'products', 'purchases', 'sales', '
 
 const TAB_TITLE = {
   overview: '營運總覽',
-  products: '產品管理',
+  products: '商品庫存',
   purchases: '進貨管理',
   sales: '銷售紀錄',
   inventory: '盤點與異動',

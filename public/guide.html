@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.31.3</span>
+        <span class="ver-pill">v1.32.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -382,7 +382,7 @@
       <a href="#sec-pos">2. POS 收銀前台</a>
       <a href="#sec-hold">3. 保留訂單（跨機台）</a>
       <a href="#sec-daily">4. 總覽與日結關帳</a>
-      <a href="#sec-products">5. 產品與掃碼補綁</a>
+      <a href="#sec-products">5. 商品與掃碼補綁</a>
       <a href="#sec-purchase">6. 進貨與加權平均成本</a>
       <a href="#sec-sales">7. 銷售、應收與沖銷</a>
       <a href="#sec-inventory">8. 盤點與盤損統計</a>
@@ -398,7 +398,7 @@
         <a href="#sec-pos">POS</a>
         <a href="#sec-hold">保留單</a>
         <a href="#sec-daily">日結</a>
-        <a href="#sec-products">產品</a>
+        <a href="#sec-products">商品庫存</a>
         <a href="#sec-purchase">進貨</a>
         <a href="#sec-sales">銷售</a>
         <a href="#sec-inventory">盤點</a>
@@ -570,11 +570,11 @@
         </ul>
       </article>
 
-      <!-- 5. 產品與掃碼補綁 -->
+      <!-- 5. 商品與掃碼補綁 -->
       <article id="sec-products" class="guide-card" data-keywords="產品 商品 條碼 補綁 篩選 分頁 csv excel json 批次匯入 貨架小卡 貨架大卡 資料清空 批次刪除 CY">
         <div class="card-head">
           <span class="step-badge">5</span>
-          <h2>產品管理、批次匯入與一鍵印貨架卡</h2>
+          <h2>商品庫存、批次匯入與一鍵印貨架卡</h2>
           <span class="tag stock">管理員 / 倉管</span>
         </div>
         <ul>
@@ -582,7 +582,7 @@
           <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>，並可開啟 <strong>「低庫存叫貨單」</strong> 一鍵複製傳 LINE 或匯出 CSV。</li>
           <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）；新增／編輯商品視窗條碼欄亦提供 <strong>「📷 掃碼」</strong> 按鈕與條碼槍 Enter 防誤送出保護。</li>
           <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
-          <li><strong>權限差異與管理員清空防呆</strong>（產品／進貨／銷售頁籤各有一顆「🗑 清除…」按鈕，清空後欄位表頭保留）：所有可檢視產品管理的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
+          <li><strong>權限差異與管理員清空防呆</strong>（商品庫存／進貨／銷售頁籤各有一顆「🗑 清除…」按鈕，清空後欄位表頭保留）：所有可檢視商品庫存的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「資料清空」</strong>（可勾選清空商品、供應商、銷售、進貨、盤點等集合，須輸入「確認清空」）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。</li>
         </ul>
       </article>
 
@@ -680,7 +680,7 @@
               <tr><td>POS 收銀 / 保留訂單</td><td class="ok">✓</td><td class="no">✕（可複選收銀）</td><td class="no">✕（可複選收銀）</td><td class="ok">✓</td><td class="ok">✓</td></tr>
               <tr><td>單品改價折扣 / 整單折讓 / 記帳</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="ok">✓（隱藏進價毛利）</td><td class="no">✕（鎖定原價現轉）</td></tr>
               <tr><td>總覽毛利報表 / 日結關帳</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td><td class="no">✕</td></tr>
-              <tr><td>產品管理 / 勾選印貨架卡</td><td class="ok">增改刪＋印貨架卡</td><td class="ok">唯讀查閱／印貨架卡</td><td class="ok">增改（不可刪）＋印貨架卡</td><td class="no">由 /labels 選商品印</td><td class="no">由 /labels 選商品印</td></tr>
+              <tr><td>商品庫存 / 勾選印貨架卡</td><td class="ok">增改刪＋印貨架卡</td><td class="ok">唯讀查閱／印貨架卡</td><td class="ok">增改（不可刪）＋印貨架卡</td><td class="no">由 /labels 選商品印</td><td class="no">由 /labels 選商品印</td></tr>
               <tr><td>進貨登錄 / 廠商應付核銷</td><td class="ok">全部（含作廢）</td><td class="ok">唯讀查帳＋應付核銷</td><td class="ok">進貨與供應商增改</td><td class="no">✕</td><td class="no">✕</td></tr>
               <tr><td>銷售紀錄 / 記帳應收核銷 / 退貨</td><td class="ok">全部（含退貨沖銷）</td><td class="ok">查帳匯出＋應收核銷</td><td class="no">✕</td><td class="no">僅結帳（可微調開退貨）</td><td class="no">僅原價結帳</td></tr>
               <tr><td>盤點調整 / 盤損流水帳</td><td class="ok">✓</td><td class="ok">唯讀查閱盤損</td><td class="ok">✓</td><td class="no">✕</td><td class="no">✕</td></tr>
@@ -711,7 +711,7 @@
             <text x="22" y="29" font-size="11.5" font-weight="800" fill="#15803d">★ 日常最簡流程（免開試算表・A4 直／橫印皆自動填滿不浪費紙張）</text>
             <rect x="22" y="37" width="192" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
             <text x="118" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">1. 點「🏷 選商品印貨架卡」</text>
-            <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於產品管理直接勾選商品</text>
+            <text x="118" y="68" text-anchor="middle" font-size="10.5" fill="#475569">或於商品庫存直接勾選商品</text>
             <line x1="214" y1="56" x2="238" y2="56" stroke="#16a34a" stroke-width="2"/>
             <polygon points="238,56 231,51 231,61" fill="#16a34a"/>
             <rect x="240" y="37" width="206" height="38" rx="8" fill="#ffffff" stroke="#22c55e" stroke-width="1.5"/>
@@ -746,7 +746,7 @@
             <ul>
               <li><strong>A4 橫印與直印皆自動填滿不浪費紙張</strong>：內建 4 組滿版置中規格——<strong>「貨架小卡 A4橫（<span class="code">130.7×27.8 mm</span> · 7排×2欄＝14張/頁）」</strong>、<strong>「貨架小卡 A4直（<span class="code">100×28.7 mm</span> · 10排×2欄＝20張/頁）」</strong>、<strong>「貨架大卡 A4橫（<span class="code">130.7×40.75 mm</span> · 5排×2欄＝10張/頁）」</strong>、<strong>「貨架大卡 A4直（<span class="code">100×41 mm</span> · 7排×2欄＝14張/頁）」</strong>，以及含條碼之 <strong>「經典標價卡（<span class="code">90×38 mm</span> · A4直14張 / A4橫15張）」</strong>。</li>
               <li><strong>「⚡ 自動排滿整頁」一鍵多商品連續遞補與整頁同步翻頁（<span class="code">第 1 / M 頁</span>）</strong>：在 A4 直印或橫印畫布上自由拉好單張表格大小與排版後，直接點擊工具列（或畫布上方提示橫幅、手機懸浮膠囊、右側屬性欄）的 <strong>「⚡ 自動排滿整頁」</strong>（或 <strong>「📐 滿版均分拉滿」</strong>），即自動算出整張 A4 最大排數×欄數、上下左右置中對齊，並<strong>把所有系統商品（或已勾選商品清單）自動依序遞補進同一頁所有格位即時預覽</strong>，絕不會一個商品印一張紙！多格版面下，底部導覽列會自動切換為<strong>整頁翻頁器（<span class="code">第 1 / M 頁（共 X 筆／Y 張）</span>）</strong>，點 <span class="code">&lt;</span> / <span class="code">&gt;</span> 切換第 1 頁、第 2 頁時，左上角第 <span class="code">#1</span> 主編輯格與第 <span class="code">#2..#N</span> 格所有商品會<strong>整張紙同步換頁</strong>（在「整頁預覽」分頁亦會自動平滑捲動定位至對應頁）。</li>
-              <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 產品管理」勾選商品直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>（若畫布上已有自訂表格會自動切換為「維持目前版型」保留您的設計），自由切換 <strong>A4 橫印／直印、上下排數×左右欄數、單卡寬高、「✨ 依尺寸排滿」或「📐 滿版均分拉滿」</strong>，勾選商品後按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
+              <li><strong>兩處一鍵入口與毫秒級全選</strong>：① 於「進銷存管理 → 商品庫存」勾選商品直接按上方 <strong>「🏷 印貨架小卡」</strong> 或 <strong>「🏷 印貨架大卡」</strong>；② 於 <span class="code">/labels</span> 點工具列最左側綠色按鈕 <strong>「🏷 選商品印貨架卡」</strong>（若畫布上已有自訂表格會自動切換為「維持目前版型」保留您的設計），自由切換 <strong>A4 橫印／直印、上下排數×左右欄數、單卡寬高、「✨ 依尺寸排滿」或「📐 滿版均分拉滿」</strong>，勾選商品後按 <strong>「🖨 套用並直接列印」</strong>、<strong>「👁 整頁預覽」</strong> 或 <strong>「⬇ 下載 .docx」</strong> 即完成。</li>
             </ul>
           </li>
           <li><strong>類 Word 表格編輯器、長品名自動縮字防裁切與紙張鎖定保護</strong>：
@@ -759,7 +759,7 @@
           </li>
           <li><strong>進階試算表（<span class="code">/sheets</span>）與進銷存商品庫雙向即時同步、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
             <ul>
-              <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 產品管理」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
+              <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 商品庫存」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
               <li><strong>左側「🧰 元件與欄位」折疊卡片工作區</strong>：<span class="code">/labels</span> 左側工作區全面重整為清爽卡片架構（頂部綠色 <strong>「🏷 選取商品印貨架卡」</strong> 快捷卡、<strong>「🧰 新增版面元件」</strong> 雙欄工具格、附即時搜尋框的 <strong>「🔗 資料來源欄位」</strong> 與 <strong>「🗂 圖層與物件」</strong> 折疊卡片）。</li>
               <li><strong>手機防跳鍵盤與觸控手勢</strong>：<span class="code">/sheets</span> 與 <span class="code">/docs</span> 在手機／平板預設開啟 <strong>「👁 瀏覽模式（鎖鍵盤）」</strong>，支援單指慣性滑動、雙指捏合縮放與雙指平移，<strong>長按或連點兩下</strong>（或點上方按鈕切換編輯模式）才喚醒輸入鍵盤。</li>
               <li><strong>原生 <span class="code">.docx / .xlsx</span> 與 Google Docs / Sheets 直傳</strong>：<span class="code">/labels</span>、<span class="code">/sheets</span>、<span class="code">/docs</span> 皆支援直接匯出原生 <span class="code">.docx</span>（含精確鎖定列高與長品名自動縮字）／<span class="code">.xlsx</span>，或一鍵上傳至當前登入帳號的 <strong>Google Docs / Google Sheets</strong> 開啟協作。</li>
@@ -788,7 +788,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.31.3</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.32.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -806,6 +806,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.32.0</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong>「產品」統一更名為「商品庫存」</strong>：福利社不使用「產品」一詞，進銷存管理頁籤改為「總覽／<strong>商品庫存</strong>／進貨／銷售／盤點／人員」，對應進銷存的「進貨・銷售・存貨」；頁面標題、標籤工作台「智慧核商品總表」與說明書、README 用語一併同步（網址 <span class="code">/admin/products</span> 不變）。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.31.3</span><span class="changelog-date">2026-12-25</span></div>

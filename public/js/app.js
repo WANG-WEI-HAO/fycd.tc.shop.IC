@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.31.3';
+} from './config.js?v=1.32.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.31.3';
+} from './receipt.js?v=1.32.0';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.31.3';
+} from './firebase.js?v=1.32.0';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.31.3';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.3';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.3';
+} from './utils.js?v=1.32.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.32.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.32.0';
 
 let initialRoutePending = parseRoute();
 
@@ -2431,7 +2431,7 @@ async function handleDecodedBarcode(decodedText) {
 
   const p = products.find(x => String(x.barcode || '').trim() === code);
 
-  // 產品頁「掃碼補綁」模式：將真實條碼寫入目標商品
+  // 商品庫存頁「掃碼補綁」模式：將真實條碼寫入目標商品
   if (scannerMode === 'bind' && bindBarcodeTargetId) {
     const targetId = bindBarcodeTargetId;
     bindBarcodeTargetId = null;
@@ -4264,7 +4264,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.31.3: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.32.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4378,7 +4378,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.31.3: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.32.0: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4440,7 +4440,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.31.3: 低庫存叫貨清單 ----------------
+// ---------------- v1.32.0: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4513,7 +4513,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.31.3: 批次實盤模式 ----------------
+// ---------------- v1.32.0: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4620,7 +4620,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.31.3: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.32.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
