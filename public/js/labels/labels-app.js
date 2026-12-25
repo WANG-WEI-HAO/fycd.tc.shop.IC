@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.7';
+} from '../config.js?v=1.24.8';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.7';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.7';
-import { initPWA } from '../pwa.js?v=1.24.7';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.7';
-import { parseBtwFile } from './btw-parser.js?v=1.24.7';
-import { parseDocxFile } from './docx-parser.js?v=1.24.7';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.7';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.7';
+} from '../firebase.js?v=1.24.8';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.8';
+import { initPWA } from '../pwa.js?v=1.24.8';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.8';
+import { parseBtwFile } from './btw-parser.js?v=1.24.8';
+import { parseDocxFile } from './docx-parser.js?v=1.24.8';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.8';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.8';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.7';
+} from './tspl-webusb.js?v=1.24.8';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -1081,6 +1081,57 @@ function attachObjectInteractions(el, obj) {
     const snapXEl = $('bt-snap-x');
     const snapYEl = $('bt-snap-y');
     const { guidesX, guidesY } = ensureGuides();
+    const lw = Number(template.page.labelWidth) || 31;
+    const lh = Number(template.page.labelHeight) || 15;
+    const mL = Number(template.page.marginLeft) || 0;
+    const mR = Number(template.page.marginRight) || 0;
+    const mT = Number(template.page.marginTop) || 0;
+    const mB = Number(template.page.marginBottom) || 0;
+
+    // 預先建立所有磁鐵吸附目標點（標籤邊界/中心、邊界安全線、參考線、其他物件的左/中/右與上/中/下）
+    const targetsX = [
+      { v: 0, label: '標籤左緣' },
+      { v: lw / 2, label: '標籤置中' },
+      { v: lw, label: '標籤右緣' }
+    ];
+    const targetsY = [
+      { v: 0, label: '標籤上緣' },
+      { v: lh / 2, label: '垂直置中' },
+      { v: lh, label: '標籤下緣' }
+    ];
+    if (mL > 0) targetsX.push({ v: mL, label: '左邊界' });
+    if (mR > 0) targetsX.push({ v: lw - mR, label: '右邊界' });
+    if (mT > 0) targetsY.push({ v: mT, label: '上邊界' });
+    if (mB > 0) targetsY.push({ v: lh - mB, label: '下邊界' });
+    guidesX.forEach(gx => targetsX.push({ v: gx, label: `參考線 X:${gx.toFixed(1)}` }));
+    guidesY.forEach(gy => targetsY.push({ v: gy, label: `參考線 Y:${gy.toFixed(1)}` }));
+    for (const other of template.objects) {
+      if (other.id === obj.id) continue;
+      const ox = Number(other.x) || 0;
+      const oy = Number(other.y) || 0;
+      const ow = Number(other.w) || 0;
+      const oh = Number(other.h) || 0;
+      targetsX.push({ v: ox, label: '物件左緣' });
+      targetsX.push({ v: ox + ow / 2, label: '物件置中' });
+      targetsX.push({ v: ox + ow, label: '物件右緣' });
+      targetsY.push({ v: oy, label: '物件上緣' });
+      targetsY.push({ v: oy + oh / 2, label: '物件垂直中' });
+      targetsY.push({ v: oy + oh, label: '物件下緣' });
+    }
+
+    const findNearestSnap = (anchors, targets, radius) => {
+      if (radius <= 0) return null;
+      let best = null;
+      for (const a of anchors) {
+        for (const t of targets) {
+          const dist = Math.abs(a.val - t.v);
+          if (dist <= radius && (!best || dist < best.dist)) {
+            best = { dist, target: t.v, label: t.label, offset: a.offset };
+          }
+        }
+      }
+      return best;
+    };
 
     const onMove = ev => {
       const dxMm = (ev.clientX - startClientX) / ppm;
@@ -1089,32 +1140,37 @@ function attachObjectInteractions(el, obj) {
       if (!undoSaved) { pushUndo(); undoSaved = true; }
       moved = true;
 
+      // 依縮放比例動態計算磁鐵吸附半徑（螢幕約 8px 皆有明顯吸附感；按住 Alt 可暫停吸附）
+      const snapRadius = ev.altKey ? 0 : Math.max(0.65, Math.min(2.8, 8 / Math.max(0.5, ppm)));
+      const snapLabels = [];
+
       if (!handle) {
         let nx = Math.round((origX + dxMm) * 10) / 10;
         let ny = Math.round((origY + dyMm) * 10) / 10;
         let snappedX = null, snappedY = null;
 
-        // 智慧吸附：標籤中心、其他物件邊緣與尺規參考線 (0.35mm 吸附半徑)
-        const labelCenterX = (Number(template.page.labelWidth) || 31) / 2;
-        if (Math.abs((nx + origW / 2) - labelCenterX) < 0.35) {
-          nx = Math.round((labelCenterX - origW / 2) * 10) / 10;
-          snappedX = labelCenterX;
+        const bestX = findNearestSnap([
+          { val: nx, offset: 0 },
+          { val: nx + origW / 2, offset: origW / 2 },
+          { val: nx + origW, offset: origW }
+        ], targetsX, snapRadius);
+        if (bestX) {
+          nx = Math.round((bestX.target - bestX.offset) * 10) / 10;
+          snappedX = bestX.target;
+          snapLabels.push(bestX.label);
         }
-        for (const other of template.objects) {
-          if (other.id === obj.id) continue;
-          if (Math.abs(nx - other.x) < 0.35) { nx = other.x; snappedX = other.x; }
-          if (Math.abs(ny - other.y) < 0.35) { ny = other.y; snappedY = other.y; }
+
+        const bestY = findNearestSnap([
+          { val: ny, offset: 0 },
+          { val: ny + origH / 2, offset: origH / 2 },
+          { val: ny + origH, offset: origH }
+        ], targetsY, snapRadius);
+        if (bestY) {
+          ny = Math.round((bestY.target - bestY.offset) * 10) / 10;
+          snappedY = bestY.target;
+          snapLabels.push(bestY.label);
         }
-        for (const gx of guidesX) {
-          if (Math.abs(nx - gx) < 0.35) { nx = gx; snappedX = gx; break; }
-          if (Math.abs((nx + origW / 2) - gx) < 0.35) { nx = Math.round((gx - origW / 2) * 10) / 10; snappedX = gx; break; }
-          if (Math.abs((nx + origW) - gx) < 0.35) { nx = Math.round((gx - origW) * 10) / 10; snappedX = gx; break; }
-        }
-        for (const gy of guidesY) {
-          if (Math.abs(ny - gy) < 0.35) { ny = gy; snappedY = gy; break; }
-          if (Math.abs((ny + origH / 2) - gy) < 0.35) { ny = Math.round((gy - origH / 2) * 10) / 10; snappedY = gy; break; }
-          if (Math.abs((ny + origH) - gy) < 0.35) { ny = Math.round((gy - origH) * 10) / 10; snappedY = gy; break; }
-        }
+
         obj.x = nx;
         obj.y = ny;
         el.style.left = `${nx * ppm}px`;
@@ -1129,28 +1185,42 @@ function attachObjectInteractions(el, obj) {
         let snappedX = null, snappedY = null;
         if (handle.includes('e')) {
           nw = Math.max(1, Math.round((origW + dxMm) * 10) / 10);
-          for (const gx of guidesX) {
-            if (Math.abs((nx + nw) - gx) < 0.35) { nw = Math.max(1, Math.round((gx - nx) * 10) / 10); snappedX = gx; break; }
+          const best = findNearestSnap([{ val: nx + nw, offset: 0 }], targetsX, snapRadius);
+          if (best && best.target - nx >= 1) {
+            nw = Math.round((best.target - nx) * 10) / 10;
+            snappedX = best.target;
+            snapLabels.push(best.label);
           }
         }
         if (handle.includes('s')) {
           nh = Math.max(0.8, Math.round((origH + dyMm) * 10) / 10);
-          for (const gy of guidesY) {
-            if (Math.abs((ny + nh) - gy) < 0.35) { nh = Math.max(0.8, Math.round((gy - ny) * 10) / 10); snappedY = gy; break; }
+          const best = findNearestSnap([{ val: ny + nh, offset: 0 }], targetsY, snapRadius);
+          if (best && best.target - ny >= 0.8) {
+            nh = Math.round((best.target - ny) * 10) / 10;
+            snappedY = best.target;
+            snapLabels.push(best.label);
           }
         }
         if (handle.includes('w')) {
           nw = Math.max(1, Math.round((origW - dxMm) * 10) / 10);
           nx = Math.round((origX + origW - nw) * 10) / 10;
-          for (const gx of guidesX) {
-            if (Math.abs(nx - gx) < 0.35) { nx = gx; nw = Math.max(1, Math.round((origX + origW - gx) * 10) / 10); snappedX = gx; break; }
+          const best = findNearestSnap([{ val: nx, offset: 0 }], targetsX, snapRadius);
+          if (best && (origX + origW - best.target) >= 1) {
+            nx = best.target;
+            nw = Math.round((origX + origW - best.target) * 10) / 10;
+            snappedX = best.target;
+            snapLabels.push(best.label);
           }
         }
         if (handle.includes('n')) {
           nh = Math.max(0.8, Math.round((origH - dyMm) * 10) / 10);
           ny = Math.round((origY + origH - nh) * 10) / 10;
-          for (const gy of guidesY) {
-            if (Math.abs(ny - gy) < 0.35) { ny = gy; nh = Math.max(0.8, Math.round((origY + origH - gy) * 10) / 10); snappedY = gy; break; }
+          const best = findNearestSnap([{ val: ny, offset: 0 }], targetsY, snapRadius);
+          if (best && (origY + origH - best.target) >= 0.8) {
+            ny = best.target;
+            nh = Math.round((origY + origH - best.target) * 10) / 10;
+            snappedY = best.target;
+            snapLabels.push(best.label);
           }
         }
         obj.x = nx; obj.y = ny; obj.w = nw; obj.h = nh;
@@ -1185,7 +1255,8 @@ function attachObjectInteractions(el, obj) {
         else snapYEl.classList.add('hidden');
       }
 
-      tip.textContent = `X: ${obj.x.toFixed(1)} mm, Y: ${obj.y.toFixed(1)} mm (${obj.w.toFixed(1)}×${obj.h.toFixed(1)})`;
+      const snapHint = snapLabels.length ? ` · 🧲 ${snapLabels.join(' / ')}` : (ev.altKey ? ' · 自由微調' : '');
+      tip.textContent = `X: ${obj.x.toFixed(1)} mm, Y: ${obj.y.toFixed(1)} mm (${obj.w.toFixed(1)}×${obj.h.toFixed(1)})${snapHint}`;
       tip.style.left = `${ev.clientX + 12}px`;
       tip.style.top = `${ev.clientY + 12}px`;
       tip.classList.remove('hidden');
@@ -1326,6 +1397,9 @@ function renderInspector() {
     if ($('insp-tbl-header')) $('insp-tbl-header').checked = Boolean(obj.headerRow);
     if ($('insp-tbl-hbg')) $('insp-tbl-hbg').value = obj.headerBg || '#1e293b';
     if ($('insp-tbl-hfg')) $('insp-tbl-hfg').value = obj.headerColor || '#ffffff';
+    if ($('insp-tbl-colwidths')) $('insp-tbl-colwidths').value = Array.isArray(obj.colWidthsMm) ? obj.colWidthsMm.join(', ') : '';
+    if ($('insp-tbl-rowheights')) $('insp-tbl-rowheights').value = Array.isArray(obj.rowHeightsMm) ? obj.rowHeightsMm.join(', ') : '';
+    if (typeof syncTableTargetCellSelect === 'function') syncTableTargetCellSelect(obj);
     const cellsBox = $('insp-tbl-cells');
     if (cellsBox) {
       obj.cells = Array.isArray(obj.cells) ? obj.cells : [];
@@ -4347,30 +4421,141 @@ function ensureCellObj(o, r, c) {
   }
   return o.cells[r][c];
 }
+function syncTableTargetCellSelect(o) {
+  const sel = $('insp-tbl-target-cell');
+  if (!sel || !o || o.type !== 'table') return;
+  const rows = Math.max(1, Number(o.rows) || 1);
+  const cols = Math.max(1, Number(o.cols) || 1);
+  const prev = sel.value;
+  const opts = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = o.cells?.[r]?.[c];
+      const cs = (cell && typeof cell === 'object') ? Math.max(1, Number(cell.colspan) || 1) : 1;
+      const rs = (cell && typeof cell === 'object') ? Math.max(1, Number(cell.rowspan) || 1) : 1;
+      const spanTag = (cs > 1 || rs > 1) ? ` [${rs}×${cs}]` : '';
+      opts.push(`<option value="${r},${c}">R${r + 1} C${c + 1}${spanTag}</option>`);
+    }
+  }
+  sel.innerHTML = opts.join('');
+  if (prev && sel.querySelector(`option[value="${prev}"]`)) sel.value = prev;
+}
+
+function getTargetTableCellCoords(o) {
+  const sel = $('insp-tbl-target-cell');
+  if (sel && sel.value) {
+    const [r, c] = sel.value.split(',').map(Number);
+    if (Number.isFinite(r) && Number.isFinite(c) && r >= 0 && c >= 0) {
+      return {
+        r: Math.min(r, Math.max(0, (o.rows || 1) - 1)),
+        c: Math.min(c, Math.max(0, (o.cols || 1) - 1))
+      };
+    }
+  }
+  return { r: 0, c: 0 };
+}
+
+if ($('btn-tbl-select-all')) {
+  $('btn-tbl-select-all').onclick = () => {
+    const tables = (template.objects || []).filter(obj => obj.type === 'table');
+    if (!tables.length) return toast('err', '目前畫布上沒有表格');
+    selectedObjId = tables[0].id;
+    if (typeof multiSelectedIds !== 'undefined' && multiSelectedIds instanceof Set) {
+      multiSelectedIds.clear();
+      tables.forEach(t => multiSelectedIds.add(t.id));
+    }
+    syncTableTargetCellSelect(tables[0]);
+    renderCanvas();
+    if (typeof refreshMultiAlignBar === 'function') refreshMultiAlignBar();
+    toast('ok', tables.length > 1 ? `已一鍵選取全部 ${tables.length} 個表格` : '已選取整個表格');
+  };
+}
+
+if ($('btn-tbl-dist-cols')) {
+  $('btn-tbl-dist-cols').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const cols = Math.max(1, Number(o.cols) || 1);
+    const totalW = Math.max(cols, Number(o.w) || 60);
+    pushUndo();
+    const each = Math.floor((totalW / cols) * 100) / 100;
+    const arr = Array.from({ length: cols }, () => each);
+    const rem = Math.round((totalW - each * cols) * 100) / 100;
+    arr[cols - 1] = Math.round((arr[cols - 1] + rem) * 100) / 100;
+    o.colWidthsMm = arr;
+    if ($('insp-tbl-colwidths')) $('insp-tbl-colwidths').value = arr.join(', ');
+    renderCanvas();
+    toast('ok', `已平均分配 ${cols} 欄寬度（每欄約 ${each.toFixed(1)} mm）`);
+  };
+}
+
+if ($('btn-tbl-dist-rows')) {
+  $('btn-tbl-dist-rows').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table') return;
+    const rows = Math.max(1, Number(o.rows) || 1);
+    const totalH = Math.max(rows, Number(o.h) || 24);
+    pushUndo();
+    const each = Math.floor((totalH / rows) * 100) / 100;
+    const arr = Array.from({ length: rows }, () => each);
+    const rem = Math.round((totalH - each * rows) * 100) / 100;
+    arr[rows - 1] = Math.round((arr[rows - 1] + rem) * 100) / 100;
+    o.rowHeightsMm = arr;
+    if ($('insp-tbl-rowheights')) $('insp-tbl-rowheights').value = arr.join(', ');
+    renderCanvas();
+    toast('ok', `已平均分配 ${rows} 列高度（每列約 ${each.toFixed(1)} mm）`);
+  };
+}
+
 if ($('btn-tbl-merge-right')) {
   $('btn-tbl-merge-right').onclick = () => {
     const o = getSelectedObj();
     if (!o || o.type !== 'table' || (o.cols || 1) < 2) return toast('err', '至少需 2 欄才可向右合併');
+    const { r, c } = getTargetTableCellCoords(o);
+    const cell = ensureCellObj(o, r, c);
+    const curSpan = Math.max(1, Number(cell.colspan) || 1);
+    if (c + curSpan >= o.cols) return toast('err', `R${r + 1} C${c + 1} 已到最右邊，無法再向右合併`);
     pushUndo();
-    const cell = ensureCellObj(o, 0, 0);
-    cell.colspan = Math.min(o.cols, (Number(cell.colspan) || 1) + 1);
+    cell.colspan = curSpan + 1;
+    syncTableTargetCellSelect(o);
     renderCanvas();
-    toast('ok', '已合併第 1 列儲存格');
+    toast('ok', `已將 R${r + 1} C${c + 1} 向右合併（colspan=${cell.colspan}）`);
   };
 }
 if ($('btn-tbl-merge-down')) {
   $('btn-tbl-merge-down').onclick = () => {
     const o = getSelectedObj();
     if (!o || o.type !== 'table' || (o.rows || 1) < 2) return toast('err', '至少需 2 列才可向下合併');
+    const { r, c } = getTargetTableCellCoords(o);
+    const cell = ensureCellObj(o, r, c);
+    const curSpan = Math.max(1, Number(cell.rowspan) || 1);
+    if (r + curSpan >= o.rows) return toast('err', `R${r + 1} C${c + 1} 已到最下方，無法再向下合併`);
     pushUndo();
-    const cell = ensureCellObj(o, 0, 0);
-    cell.rowspan = Math.min(o.rows, (Number(cell.rowspan) || 1) + 1);
+    cell.rowspan = curSpan + 1;
+    syncTableTargetCellSelect(o);
     renderCanvas();
-    toast('ok', '已合併第 1 欄儲存格');
+    toast('ok', `已將 R${r + 1} C${c + 1} 向下合併（rowspan=${cell.rowspan}）`);
   };
 }
 if ($('btn-tbl-split-cell')) {
   $('btn-tbl-split-cell').onclick = () => {
+    const o = getSelectedObj();
+    if (!o || o.type !== 'table' || !Array.isArray(o.cells)) return;
+    const { r, c } = getTargetTableCellCoords(o);
+    const cell = o.cells?.[r]?.[c];
+    if (!cell || typeof cell !== 'object' || ((Number(cell.colspan) || 1) <= 1 && (Number(cell.rowspan) || 1) <= 1)) {
+      return toast('err', `R${r + 1} C${c + 1} 目前不是合併格（若要全部取消請按「全部取消合併」）`);
+    }
+    pushUndo();
+    cell.colspan = 1;
+    cell.rowspan = 1;
+    syncTableTargetCellSelect(o);
+    renderCanvas();
+    toast('ok', `已分割 R${r + 1} C${c + 1} 為 1×1`);
+  };
+}
+if ($('btn-tbl-split-all')) {
+  $('btn-tbl-split-all').onclick = () => {
     const o = getSelectedObj();
     if (!o || o.type !== 'table' || !Array.isArray(o.cells)) return;
     pushUndo();
@@ -4383,8 +4568,9 @@ if ($('btn-tbl-split-cell')) {
         }
       });
     });
+    syncTableTargetCellSelect(o);
     renderCanvas();
-    toast('ok', '已分割所有合併儲存格');
+    toast('ok', '已取消整張表格的所有合併儲存格');
   };
 }
 // 視覺化表格儲存格富文字 (Runs) 與個別四邊框線編輯彈窗
@@ -4633,7 +4819,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.7 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.8 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5149,7 +5335,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.7 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.8 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

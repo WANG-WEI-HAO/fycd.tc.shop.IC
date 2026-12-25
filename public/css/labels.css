@@ -620,12 +620,23 @@ input, select, textarea { font-family: inherit; user-select: text; }
 
 .bt-snap-line-x, .bt-snap-line-y {
   position: absolute;
-  background: #ef4444;
   pointer-events: none;
-  z-index: 30;
+  z-index: 35;
 }
-.bt-snap-line-x { width: 1px; top: -8px; bottom: -8px; }
-.bt-snap-line-y { height: 1px; left: -8px; right: -8px; }
+.bt-snap-line-x {
+  width: 0;
+  border-left: 1.5px dashed #ec4899;
+  top: -10px;
+  bottom: -10px;
+  filter: drop-shadow(0 0 2px rgba(236, 72, 153, 0.55));
+}
+.bt-snap-line-y {
+  height: 0;
+  border-top: 1.5px dashed #ec4899;
+  left: -10px;
+  right: -10px;
+  filter: drop-shadow(0 0 2px rgba(236, 72, 153, 0.55));
+}
 .bt-snap-tooltip {
   position: fixed;
   z-index: 200;
