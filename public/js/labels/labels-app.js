@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.26.2';
+} from '../config.js?v=1.26.3';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.26.2';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.2';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.2';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.2';
-import { parseBtwFile } from './btw-parser.js?v=1.26.2';
-import { parseDocxFile } from './docx-parser.js?v=1.26.2';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.2';
+} from '../firebase.js?v=1.26.3';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.3';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.3';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.3';
+import { parseBtwFile } from './btw-parser.js?v=1.26.3';
+import { parseDocxFile } from './docx-parser.js?v=1.26.3';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.3';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.3';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.26.2';
+} from './tspl-webusb.js?v=1.26.3';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -835,12 +835,23 @@ function resolveTableCellText(rawText, rec) {
   return out;
 }
 
+function getStrokeMm(obj, def) {
+  const raw = obj ? obj.strokeMm : undefined;
+  if (raw === undefined || raw === null || raw === '') return def;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : def;
+}
+function isNoStroke(obj, def) {
+  return getStrokeMm(obj, def) <= 0 || obj.strokeStyle === 'none';
+}
+
 function buildTableHtml(obj, rec, isPrint, ppm) {
   const rows = Math.max(1, Number(obj.rows) || 3);
   const cols = Math.max(1, Number(obj.cols) || 2);
   const cells = Array.isArray(obj.cells) ? obj.cells : [];
   const ptToMm = 25.4 / 72;
-  const strokeNum = Number(obj.strokeMm) || 0.25;
+  const strokeNum = getStrokeMm(obj, 0.25);
+  const tblNoStroke = isNoStroke(obj, 0.25);
   const strokeUnit = isPrint ? `${strokeNum.toFixed(3)}mm` : `${Math.max(1, strokeNum * ppm)}px`;
   const strokeStyle = obj.strokeStyle || 'solid';
   const strokeColor = obj.strokeColor || '#334155';
@@ -975,11 +986,11 @@ function buildTableHtml(obj, rec, isPrint, ppm) {
       const ta = (isObj && (cell.hAlign || cell.align)) ? (cell.hAlign || cell.align) : (c === cols - 1 && cols > 1 ? 'right' : 'left');
       const va = (isObj && cell.vAlign) ? cell.vAlign : 'middle';
       const padMm = isObj && cell.paddingMm !== undefined ? Number(cell.paddingMm) : 1.0;
-      const availWmm = Math.max(3, cellWmm - padMm * 2 - (Number(obj.strokeMm) || 0.35));
-      const availHmm = Math.max(2.5, cellHmm - padMm * 2 - (Number(obj.strokeMm) || 0.35));
+      const availWmm = Math.max(3, cellWmm - padMm * 2 - getStrokeMm(obj, 0.35));
+      const availHmm = Math.max(2.5, cellHmm - padMm * 2 - getStrokeMm(obj, 0.35));
       const pad = isPrint ? `${padMm.toFixed(2)}mm` : `${Math.max(1, padMm * ppm).toFixed(1)}px`;
       const maxInnerH = isPrint ? `${availHmm.toFixed(2)}mm` : `${Math.max(6, availHmm * ppm).toFixed(1)}px`;
-      const defaultBorder = `${strokeUnit} ${strokeStyle} ${strokeColor}`;
+      const defaultBorder = tblNoStroke ? 'none' : `${strokeUnit} ${strokeStyle} ${strokeColor}`;
       const borders = isObj && cell.borders ? cell.borders : null;
       const bCss = borders
         ? `border-top:${formatBorder(borders.t, defaultBorder)};border-right:${formatBorder(borders.r, defaultBorder)};border-bottom:${formatBorder(borders.b, defaultBorder)};border-left:${formatBorder(borders.l, defaultBorder)};`
@@ -1065,15 +1076,17 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
     obj.h = Math.round(res.heightMm * 100) / 100;
     el.innerHTML = res.svg.replace(/style="[^"]*"/, `style="width:${wPx}px;height:${hPx}px;display:block;shape-rendering:crispEdges;overflow:visible;"`);
   } else if (obj.type === 'rect') {
-    const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
+    const noStroke = isNoStroke(obj, 0.25);
+    const strokePx = noStroke ? 0 : Math.max(1, getStrokeMm(obj, 0.25) * ppm);
     const strokeStyle = obj.strokeStyle || 'solid';
     const strokeColor = obj.strokeColor || '#000000';
-    el.style.border = `${strokePx}px ${strokeStyle} ${strokeColor}`;
+    el.style.border = noStroke ? 'none' : `${strokePx}px ${strokeStyle} ${strokeColor}`;
     el.style.borderRadius = `${(Number(obj.radiusMm) || 0) * ppm}px`;
     el.style.boxSizing = 'border-box';
     el.style.background = obj.filled ? (obj.fillColor || '#000000') : 'transparent';
   } else if (obj.type === 'line') {
-    const strokePx = Math.max(1, (Number(obj.strokeMm) || 0.25) * ppm);
+    const noStroke = isNoStroke(obj, 0.25);
+    const strokePx = noStroke ? 0 : Math.max(1, getStrokeMm(obj, 0.25) * ppm);
     const strokeStyle = obj.strokeStyle || 'solid';
     const strokeColor = obj.strokeColor || '#000000';
     const isVert = obj.orientation === 'v' || (obj.orientation !== 'h' && (Number(obj.h) || 0) > (Number(obj.w) || 0) * 1.5);
@@ -1985,7 +1998,7 @@ function renderInspector() {
   }
   if (isShape) {
     if ($('insp-shape-title')) $('insp-shape-title').textContent = isRect ? '矩形外框樣式與底色' : '線條粗細、樣式與方向';
-    if ($('insp-stroke-mm')) $('insp-stroke-mm').value = Number(obj.strokeMm) || 0.3;
+    if ($('insp-stroke-mm')) $('insp-stroke-mm').value = getStrokeMm(obj, 0.3);
     if ($('insp-stroke-style')) $('insp-stroke-style').value = obj.strokeStyle || 'solid';
     if ($('insp-stroke-color')) $('insp-stroke-color').value = obj.strokeColor || '#000000';
     $('insp-rect-only')?.classList.toggle('hidden', !isRect);
@@ -2001,7 +2014,7 @@ function renderInspector() {
     const cols = Math.max(1, Number(obj.cols) || 2);
     if ($('insp-tbl-rows')) $('insp-tbl-rows').value = rows;
     if ($('insp-tbl-cols')) $('insp-tbl-cols').value = cols;
-    if ($('insp-tbl-stroke')) $('insp-tbl-stroke').value = Number(obj.strokeMm) || 0.25;
+    if ($('insp-tbl-stroke')) $('insp-tbl-stroke').value = getStrokeMm(obj, 0.25);
     if ($('insp-tbl-style')) $('insp-tbl-style').value = obj.strokeStyle || 'solid';
     if ($('insp-tbl-color')) $('insp-tbl-color').value = obj.strokeColor || '#334155';
     if ($('insp-tbl-pt')) $('insp-tbl-pt').value = Number(obj.fontPt) || 8;
@@ -2948,15 +2961,15 @@ async function executeBrowserPrint() {
           wrap.style.height = `${res.heightMm.toFixed(3)}mm`;
           wrap.innerHTML = res.svg;
         } else if (obj.type === 'rect') {
-          const strokeMm = Number(obj.strokeMm) || 0.25;
+          const strokeMm = getStrokeMm(obj, 0.25);
           const strokeStyle = obj.strokeStyle || 'solid';
           const strokeColor = obj.strokeColor || '#000000';
           wrap.style.boxSizing = 'border-box';
-          wrap.style.border = `${strokeMm.toFixed(3)}mm ${strokeStyle} ${strokeColor}`;
+          wrap.style.border = isNoStroke(obj, 0.25) ? 'none' : `${strokeMm.toFixed(3)}mm ${strokeStyle} ${strokeColor}`;
           wrap.style.borderRadius = `${(Number(obj.radiusMm) || 0).toFixed(3)}mm`;
           if (obj.filled) wrap.style.background = obj.fillColor || '#000000';
         } else if (obj.type === 'line') {
-          const strokeMm = Number(obj.strokeMm) || 0.25;
+          const strokeMm = isNoStroke(obj, 0.25) ? 0 : getStrokeMm(obj, 0.25);
           const strokeStyle = obj.strokeStyle || 'solid';
           const strokeColor = obj.strokeColor || '#000000';
           const isVert = obj.orientation === 'v' || (obj.orientation !== 'h' && (Number(obj.h) || 0) > (Number(obj.w) || 0) * 1.5);
@@ -3986,14 +3999,14 @@ if ($('insp-text-bg')) $('insp-text-bg').oninput = e => { const o = getSelectedO
 if ($('insp-text-border-mm')) $('insp-text-border-mm').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
 if ($('insp-text-border-color')) $('insp-text-border-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderColor = e.target.value; renderCanvas(); } };
 
-if ($('insp-stroke-mm')) $('insp-stroke-mm').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeMm = Math.max(0.1, Number(e.target.value) || 0.3); renderCanvas(); } };
+if ($('insp-stroke-mm')) $('insp-stroke-mm').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
 if ($('insp-stroke-style')) $('insp-stroke-style').onchange = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { pushUndo(); o.strokeStyle = e.target.value; renderCanvas(); } };
 if ($('insp-stroke-color')) $('insp-stroke-color').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeColor = e.target.value; renderCanvas(); } };
 document.querySelectorAll('[data-stroke-preset]').forEach(btn => btn.onclick = () => {
   const o = getSelectedObj();
   if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
   pushUndo();
-  o.strokeMm = Number(btn.dataset.strokePreset) || 0.3;
+  o.strokeMm = Number.isFinite(Number(btn.dataset.strokePreset)) ? Number(btn.dataset.strokePreset) : 0.3;
   if ($('insp-stroke-mm')) $('insp-stroke-mm').value = o.strokeMm;
   renderCanvas();
 });
@@ -4100,7 +4113,7 @@ if ($('insp-tbl-cols')) $('insp-tbl-cols').onchange = e => {
   }
   renderCanvas();
 };
-if ($('insp-tbl-stroke')) $('insp-tbl-stroke').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.strokeMm = Math.max(0.1, Number(e.target.value) || 0.25); renderCanvasKeepFocus(); } };
+if ($('insp-tbl-stroke')) $('insp-tbl-stroke').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.strokeMm = Math.max(0, Number(e.target.value) || 0); renderCanvasKeepFocus(); } };
 if ($('insp-tbl-style')) $('insp-tbl-style').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'table') { pushUndo(); o.strokeStyle = e.target.value; renderCanvasKeepFocus(); } };
 if ($('insp-tbl-color')) $('insp-tbl-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.strokeColor = e.target.value; renderCanvasKeepFocus(); } };
 if ($('insp-tbl-pt')) $('insp-tbl-pt').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.fontPt = Math.max(4, Number(e.target.value) || 8); renderCanvasKeepFocus(); } };
@@ -4462,7 +4475,7 @@ function scaleTemplateObjectsToFitLabel(targetW, targetH) {
     if (obj.type === 'text') {
       obj.fontPt = Math.min(300, Math.max(4, Math.round((Number(obj.fontPt) || 8) * scale * 2) / 2));
     } else if (obj.type === 'rect' || obj.type === 'line') {
-      obj.strokeMm = Math.min(8, Math.max(0.15, Math.round((Number(obj.strokeMm) || 0.25) * scale * 100) / 100));
+      obj.strokeMm = Math.min(8, Math.max(0, Math.round(getStrokeMm(obj, 0.25) * scale * 100) / 100));
       if (obj.radiusMm) obj.radiusMm = Math.round(Number(obj.radiusMm) * scale * 10) / 10;
     } else if (obj.type === 'barcode') {
       if (/QR|MATRIX/i.test(obj.symbology || '')) {
@@ -6627,7 +6640,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.26.2 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.26.3 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7174,7 +7187,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.26.2 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.26.3 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

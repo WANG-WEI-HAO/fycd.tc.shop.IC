@@ -137,14 +137,19 @@ function wrapDocxPackage(bodyXml, pageWmm = 210, pageHmm = 297, mTop = 9, mBotto
   ]);
 }
 
-function borderTagXml(tag, spec, defaultMm = 0.35, defaultColor = '#000000') {
+function borderTagXml(tag, spec, defaultMm = 0.35, defaultColor = '#000000', defaultStyle = 'solid') {
+  if (!spec && (!(defaultMm > 0) || defaultStyle === 'none')) {
+    return `<w:${tag} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`;
+  }
+  if (spec && !spec.style && defaultStyle) spec = { ...spec, style: defaultStyle };
+  if (!spec) spec = { style: defaultStyle };
   if (spec && (spec.style === 'none' || !Number(spec.widthMm))) {
     return `<w:${tag} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`;
   }
   const mm = spec?.widthMm ?? defaultMm;
   const pt = mm / (25.4 / 72);
   const sz = Math.max(2, Math.round(pt * 8));
-  const val = spec?.style === 'dashed' ? 'dashed' : (spec?.style === 'dotted' ? 'dotted' : 'single');
+  const val = spec?.style === 'dashed' ? 'dashed' : (spec?.style === 'dotted' ? 'dotted' : (spec?.style === 'double' ? 'double' : 'single'));
   const col = String(spec?.color || defaultColor).replace('#', '') || '000000';
   return `<w:${tag} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${escXml(col)}"/>`;
 }
@@ -239,11 +244,13 @@ function renderCellXml(cell, widthTwip, rec, tableObj, cellWmm = 0, cellHmm = 0)
   const padTwip = mmToTwip(padMm);
   const bg = (isObj && cell.bgColor) ? String(cell.bgColor).replace('#', '') : 'FFFFFF';
   const b = isObj && cell.borders ? cell.borders : {};
-  const dMm = Number(tableObj?.strokeMm) || 0.35;
+  const dRaw = tableObj?.strokeMm;
+  const dMm = (dRaw === undefined || dRaw === null || dRaw === '' || !Number.isFinite(Number(dRaw))) ? 0.35 : Number(dRaw);
+  const dStyle = tableObj?.strokeStyle || 'solid';
   const dCol = tableObj?.strokeColor || '#000000';
   const gridSpan = isObj && Number(cell.colspan) > 1 ? `<w:gridSpan w:val="${Math.round(cell.colspan)}"/>` : '';
 
-  const tcPr = `<w:tcPr><w:tcW w:w="${widthTwip}" w:type="dxa"/>${gridSpan}<w:tcBorders>${borderTagXml('top', b.t, dMm, dCol)}${borderTagXml('left', b.l, dMm, dCol)}${borderTagXml('bottom', b.b, dMm, dCol)}${borderTagXml('right', b.r, dMm, dCol)}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="${escXml(bg)}"/><w:tcMar><w:top w:w="${padTwip}" w:type="dxa"/><w:bottom w:w="${padTwip}" w:type="dxa"/><w:left w:w="${padTwip}" w:type="dxa"/><w:right w:w="${padTwip}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${vAlign}"/></w:tcPr>`;
+  const tcPr = `<w:tcPr><w:tcW w:w="${widthTwip}" w:type="dxa"/>${gridSpan}<w:tcBorders>${borderTagXml('top', b.t, dMm, dCol, dStyle)}${borderTagXml('left', b.l, dMm, dCol, dStyle)}${borderTagXml('bottom', b.b, dMm, dCol, dStyle)}${borderTagXml('right', b.r, dMm, dCol, dStyle)}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="${escXml(bg)}"/><w:tcMar><w:top w:w="${padTwip}" w:type="dxa"/><w:bottom w:w="${padTwip}" w:type="dxa"/><w:left w:w="${padTwip}" w:type="dxa"/><w:right w:w="${padTwip}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${vAlign}"/></w:tcPr>`;
 
   const availWmm = cellWmm > 0 ? Math.max(4, cellWmm - padMm * 2 - dMm) : 0;
   const availHmm = cellHmm > 0 ? Math.max(3, cellHmm - padMm * 2 - dMm) : 0;

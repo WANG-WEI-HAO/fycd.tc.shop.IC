@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.26.2';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.26.3';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;
@@ -255,17 +255,19 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
         });
       } else if (obj.type === 'rect') {
         ctx.strokeStyle = '#000000';
-        ctx.lineWidth = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
+        const rStroke = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
+        ctx.lineWidth = Math.max(1, Math.round(rStroke * dotsPerMm));
         if (obj.filled) {
           ctx.fillStyle = '#000000';
           ctx.fillRect(ox, oy, ow, oh);
-        } else {
+        } else if (rStroke > 0 && obj.strokeStyle !== 'none') {
           ctx.strokeRect(ox, oy, ow, oh);
         }
       } else if (obj.type === 'line') {
         ctx.fillStyle = '#000000';
-        const thick = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
-        ctx.fillRect(ox, oy, ow, thick);
+        const lStroke = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
+        const thick = Math.max(1, Math.round(lStroke * dotsPerMm));
+        if (lStroke > 0 && obj.strokeStyle !== 'none') ctx.fillRect(ox, oy, ow, thick);
       } else if (obj.type === 'table') {
         const rows = Math.max(1, Number(obj.rows) || 3);
         const cols = Math.max(1, Number(obj.cols) || 2);
@@ -285,7 +287,9 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
           rowYs.push(rowYs[r] + oh * frac);
         }
 
-        const strokeW = Math.max(1, Math.round((Number(obj.strokeMm) || 0.25) * dotsPerMm));
+        const tStroke = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
+        const tNoStroke = tStroke <= 0 || obj.strokeStyle === 'none';
+        const strokeW = Math.max(1, Math.round(tStroke * dotsPerMm));
         const headerRow = Boolean(obj.headerRow);
         const defaultFontPx = Math.max(7, Math.round(((Number(obj.fontPt) || 8) / 72) * dpi));
         const rec = cellRecord.record || {};
@@ -352,7 +356,7 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
 
             ctx.strokeStyle = '#000000';
             ctx.lineWidth = strokeW;
-            ctx.strokeRect(cx + strokeW / 2, cy + strokeW / 2, Math.max(1, cw - strokeW), Math.max(1, ch - strokeW));
+            if (!tNoStroke) ctx.strokeRect(cx + strokeW / 2, cy + strokeW / 2, Math.max(1, cw - strokeW), Math.max(1, ch - strokeW));
 
             const align = (isObj && (cell.hAlign || cell.align)) ? (cell.hAlign || cell.align) : (c === cols - 1 && cols > 1 ? 'right' : 'left');
             ctx.fillStyle = isHead ? fgRaw : '#000000';
