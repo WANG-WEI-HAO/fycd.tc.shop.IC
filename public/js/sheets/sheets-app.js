@@ -321,6 +321,7 @@ function applyRemoteWorkbookSnapshot(remoteSnap, meta = {}) {
       }
     }
     const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
+    if (latestSnap) meta.applied?.();
     if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
     const timeTxt = new Date().toTimeString().slice(0, 8);
     setSyncBadge(`✓ 已同步「${meta.updatedByName || '協作者'}」的編輯（${timeTxt}）`, 'ok');
@@ -341,6 +342,7 @@ function switchSheetRoom(roomId) {
 function scheduleCollabWorkbookPush() {
   if (isApplyingRemoteSync || !collab) return;
   clearTimeout(collabPushTimer);
+  collab.markEdited();
   collabPushTimer = setTimeout(async () => {
     if (!univerAPI || isApplyingRemoteSync) return;
     try {
@@ -1553,6 +1555,7 @@ collab = createCollabController({
   barEl: $('sh-collab-bar'),
   getCellOverlayRect,
   onJumpToPeer: handleJumpToPeer,
+  onConflict: message => { setSyncBadge(message, 'warn'); toast(message); },
   onRemoteSnapshot: applyRemoteWorkbookSnapshot
 });
 

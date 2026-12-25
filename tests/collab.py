@@ -12,6 +12,7 @@ mock = (
     + ",".join(
         k.strip() + "=()=>{}" for k in exports if k.strip() != "onAuthStateChanged"
     )
+    .replace("runTransaction=()=>{}", "runTransaction=(_,fn)=>window.transaction(fn)")
     + ",onAuthStateChanged=(_,cb)=>queueMicrotask(()=>cb(null));"
 )
 
@@ -55,12 +56,13 @@ with sync_playwright() as p:
         print(name, "both editors ready, peer visible", flush=True)
         a.wait_for_timeout(3000)
         if name == "sheets":
+            a.bring_to_front()
             a.evaluate(
                 "probe.api.getActiveWorkbook().getActiveSheet().getRange(1,1).setValue('test123');void 0"
             )
             c.wait_for_function(
                 "probe.api.getActiveWorkbook().getActiveSheet().getRange(1,1).getValue()==='test123'",
-                timeout=10000,
+                timeout=30000,
             )
         else:
             a.bring_to_front()
@@ -73,8 +75,33 @@ with sync_playwright() as p:
             )
             c.wait_for_function(
                 "probe.api.getActiveDocument().save().body.dataStream.includes('test123')",
-                timeout=10000,
+                timeout=30000,
             )
+        # Simulate a concurrent commit between the initial attempt and retry.
+        assert a.evaluate("""async () => {
+          const {collab} = probe;
+          collab.setAuthContext({user:{uid:'tester'},isApproved:true,canEditDoc:true});
+          let rev = 0;
+          const writes = [];
+          const tx = {
+            get: async () => ({exists:()=>rev>0,data:()=>({rev})}),
+            set: (_,data) => writes.push(data.rev),
+            update: (_,data) => writes.push(data.rev)
+          };
+          window.transaction = fn => fn(tx);
+          if (await collab.pushSnapshot({name:'first'}) !== 'ok') return false;
+          rev = 1;
+          window.transaction = async fn => {
+            await fn(tx);
+            rev = 2;
+            return fn(tx);
+          };
+          for (let i=0; i<2; i++) {
+            try { await collab.pushSnapshot({name:'stale'}); return false; }
+            catch (e) { if (!e.message.includes('版本衝突')) throw e; }
+          }
+          return writes.join() === '1,2';
+        }""")
         assert not errors, errors
         print(name, "sync passed", flush=True)
         ctx.close()

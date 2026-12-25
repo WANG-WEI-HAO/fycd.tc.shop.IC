@@ -269,7 +269,14 @@ export function createCollabController(opts = {}) {
 
   const peersMap = new Map(); // sessionId -> peer object
   const cloudPeerIds = new Set();
-  let remoteDocMeta = { exists: false, rev: 0, createdAt: '', createdBy: '' };
+  let dirtyEdit = null;
+  let conflict = false;
+  const conflictMessage = '版本衝突，已暫停同步。請先匯出本機內容，再重新載入雲端版本。';
+  function pauseSync() {
+    conflict = true;
+    opts.onConflict?.(conflictMessage);
+  }
+  let appliedRev = 0;
 
   let bc = null;
   let unsubPresence = null;
@@ -603,7 +610,9 @@ export function createCollabController(opts = {}) {
     }
     peersMap.clear();
     cloudPeerIds.clear();
-    remoteDocMeta = { exists: false, rev: 0, createdAt: '', createdBy: '' };
+    dirtyEdit = null;
+    conflict = false;
+    appliedRev = 0;
   }
 
   function attachRoomListeners() {
@@ -691,24 +700,20 @@ export function createCollabController(opts = {}) {
       unsubDoc = onSnapshot(
         doc(db, 'collab_docs', roomId),
         snap => {
-          if (!snap.exists()) {
-            remoteDocMeta = { exists: false, rev: 0, createdAt: '', createdBy: '' };
-            return;
-          }
+          if (conflict || !snap.exists()) return;
           const data = snap.data() || {};
-          remoteDocMeta = {
-            exists: true,
-            rev: Number(data.rev) || 0,
-            createdAt: toIsoStr(data.createdAt),
-            createdBy: data.createdBy || ''
-          };
-          if (data.clientSessionId === mySessionId) return;
+          const rev = Number(data.rev) || 0;
+          if (rev <= appliedRev || data.clientSessionId === mySessionId) return;
+          if (dirtyEdit) return pauseSync();
           if (!data.snapshotJson || !onRemoteSnapshot) return;
           try {
             const parsed = JSON.parse(data.snapshotJson);
             onRemoteSnapshot(parsed, {
               source: 'cloud',
-              rev: remoteDocMeta.rev,
+              rev,
+              applied() {
+                if (!conflict && !dirtyEdit) appliedRev = rev;
+              },
               title: data.title || '',
               ext: data.ext || '',
               sheetNames: Array.isArray(data.sheetNames) ? data.sheetNames : [],
@@ -845,6 +850,13 @@ export function createCollabController(opts = {}) {
       Object.assign(localState, partial);
       schedulePresencePush(immediate);
     },
+    markEdited() {
+      if (authCtx.isApproved && authCtx.canEditDoc) dirtyEdit = {};
+      return dirtyEdit;
+    },
+    cancelUnchanged(edit) {
+      if (edit === dirtyEdit) dirtyEdit = null;
+    },
     async pushSnapshot(snapObj, meta = {}) {
       if (!snapObj || typeof snapObj !== 'object') return 'empty';
       const snapshotJson = JSON.stringify(snapObj);
@@ -870,6 +882,9 @@ export function createCollabController(opts = {}) {
       });
 
       if (!authCtx.user || !authCtx.isApproved || !authCtx.canEditDoc) return 'local';
+      if (conflict) throw new Error(conflictMessage);
+      const edit = dirtyEdit ||= {};
+      const baseRev = appliedRev;
       const utf8Bytes = new TextEncoder().encode(snapshotJson).length;
       if (utf8Bytes > MAX_SNAPSHOT_BYTES || snapshotJson.length > 850000) return 'too_large';
 
@@ -883,6 +898,11 @@ export function createCollabController(opts = {}) {
       const committedRev = await runTransaction(db, async tx => {
         const cur = await tx.get(docRef);
         if (!isCurrent()) throw new Error('文件或編輯權限已變更');
+        // Keep the original base across Firestore retries.
+        const currentRev = cur.exists() ? Number(cur.data()?.rev) : 0;
+        if (conflict || currentRev !== baseRev || (cur.exists() && !baseRev)) {
+          return null;
+        }
         const commonFields = {
           title,
           ...(ext !== undefined ? { ext } : {}),
@@ -912,8 +932,12 @@ export function createCollabController(opts = {}) {
         return 1;
       });
       if (!isCurrent()) return 'stale';
-      remoteDocMeta.exists = true;
-      remoteDocMeta.rev = committedRev;
+      if (committedRev === null) {
+        pauseSync();
+        throw new Error(conflictMessage);
+      }
+      if (edit === dirtyEdit) dirtyEdit = null;
+      appliedRev = committedRev;
       return 'ok';
     },
     destroy() {

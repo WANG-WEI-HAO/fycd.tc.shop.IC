@@ -172,6 +172,7 @@ function disposeUniverDoc() {
 
 function scheduleDocCollabPush() {
   if (isApplyingRemoteDoc) return;
+  const edit = collab?.markEdited();
   lastLocalDocEditAt = Date.now();
   if (collab) {
     collab.updateLocalState({ isEditing: true });
@@ -192,6 +193,7 @@ function scheduleDocCollabPush() {
       const normalized = normalizeDocSnapshot(snap);
       const digest = JSON.stringify(normalized.body || '') + '|' + (normalized.title || '');
       if (digest === lastDocSnapshotDigest) {
+        collab?.cancelUnchanged(edit);
         setDocSyncBadge('內容未變更', 'ok');
         return;
       }
@@ -582,7 +584,7 @@ function handleRemoteDocSnapshot(remoteSnap, meta = {}) {
   if (!remoteSnap || typeof remoteSnap !== 'object') return;
   const normalized = normalizeDocSnapshot(remoteSnap);
   const digest = JSON.stringify(normalized.body || '') + '|' + (normalized.title || '');
-  if (digest === lastDocSnapshotDigest) return;
+  if (digest === lastDocSnapshotDigest) return meta.applied?.();
 
   const sinceEdit = Date.now() - lastLocalDocEditAt;
   if (sinceEdit < 1300) {
@@ -604,6 +606,7 @@ function handleRemoteDocSnapshot(remoteSnap, meta = {}) {
       updateDocTitleBadge();
     }
     initUniverDoc(normalized, { silentToast: true, keepTitle: Boolean(meta.title) });
+    meta.applied?.();
     safeLocalSave(DOCS_CACHE_KEY, JSON.stringify(normalized)).catch(() => {});
     const timeTxt = new Date().toTimeString().slice(0, 8);
     setDocSyncBadge(`✓ 已同步「${meta.updatedByName || '協作者'}」的編輯（${timeTxt}）`, 'ok');
@@ -617,6 +620,7 @@ collab = createCollabController({
   initialRoomId: activeDocRoomId,
   overlayHostEl: document.querySelector('.doc-touch-wrap'),
   barEl: $('doc-collab-bar'),
+  onConflict: message => { setDocSyncBadge(message, 'warn'); toast(message); },
   onRemoteSnapshot: handleRemoteDocSnapshot
 });
 
