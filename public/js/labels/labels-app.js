@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.26.4';
+} from '../config.js?v=1.26.5';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.26.4';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.4';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.4';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.4';
-import { parseBtwFile } from './btw-parser.js?v=1.26.4';
-import { parseDocxFile } from './docx-parser.js?v=1.26.4';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.4';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.4';
+} from '../firebase.js?v=1.26.5';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.26.5';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.26.5';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.26.5';
+import { parseBtwFile } from './btw-parser.js?v=1.26.5';
+import { parseDocxFile } from './docx-parser.js?v=1.26.5';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.26.5';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.26.5';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.26.4';
+} from './tspl-webusb.js?v=1.26.5';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -844,6 +844,163 @@ function getStrokeMm(obj, def) {
 function isNoStroke(obj, def) {
   return getStrokeMm(obj, def) <= 0 || obj.strokeStyle === 'none';
 }
+let activeRectSides = new Set(['all']);
+let activeTblSides = new Set(['all']);
+let objectClipboard = null;
+
+function getRectSideSpec(obj, side) {
+  const defMm = getStrokeMm(obj, 0.25);
+  const defStyle = obj?.strokeStyle || 'solid';
+  const defColor = obj?.strokeColor || '#000000';
+  const b = obj?.borders?.[side];
+  if (!b) return { widthMm: defMm, style: defStyle, color: defColor };
+  const w = (b.widthMm === undefined || b.widthMm === null || b.widthMm === '' || !Number.isFinite(Number(b.widthMm))) ? defMm : Math.max(0, Number(b.widthMm));
+  return { widthMm: w, style: b.style || defStyle, color: b.color || defColor };
+}
+
+function formatRectSideCss(spec, isPrint, ppm) {
+  if (!spec || spec.widthMm <= 0 || spec.style === 'none') return 'none';
+  const unit = isPrint ? `${spec.widthMm.toFixed(3)}mm` : `${Math.max(1, spec.widthMm * ppm)}px`;
+  return `${unit} ${spec.style} ${spec.color}`;
+}
+
+function syncRectSideUI(obj) {
+  if (!obj || obj.type !== 'rect') return;
+  const isAll = activeRectSides.has('all') || activeRectSides.size === 0;
+  document.querySelectorAll('#insp-rect-sides [data-rect-side]').forEach(btn => {
+    const side = btn.dataset.rectSide;
+    btn.classList.toggle('active', side === 'all' ? isAll : (!isAll && activeRectSides.has(side)));
+  });
+  const pv = $('insp-rect-preview');
+  if (pv) {
+    const cssSide = side => {
+      const sp = getRectSideSpec(obj, side);
+      if (sp.widthMm <= 0 || sp.style === 'none') return '1px dashed #e2e8f0';
+      return `${Math.max(1, Math.min(4, Math.round(sp.widthMm * 2.5)))}px ${sp.style} ${sp.color}`;
+    };
+    pv.style.borderTop = cssSide('t');
+    pv.style.borderRight = cssSide('r');
+    pv.style.borderBottom = cssSide('b');
+    pv.style.borderLeft = cssSide('l');
+  }
+  const refSide = isAll ? null : Array.from(activeRectSides)[0];
+  const spec = refSide ? getRectSideSpec(obj, refSide) : {
+    widthMm: getStrokeMm(obj, 0.3),
+    style: obj.strokeStyle || 'solid',
+    color: obj.strokeColor || '#000000'
+  };
+  if ($('insp-stroke-mm')) $('insp-stroke-mm').value = spec.widthMm;
+  if ($('insp-stroke-style')) $('insp-stroke-style').value = spec.style;
+  if ($('insp-stroke-color')) $('insp-stroke-color').value = spec.color;
+}
+
+function applyRectStrokePatch(obj, patch) {
+  if (!obj || obj.type !== 'rect') return;
+  const isAll = activeRectSides.has('all') || activeRectSides.size === 0;
+  if (isAll) {
+    if (patch.widthMm !== undefined) obj.strokeMm = patch.widthMm;
+    if (patch.style !== undefined) obj.strokeStyle = patch.style;
+    if (patch.color !== undefined) obj.strokeColor = patch.color;
+    if (obj.borders) {
+      ['t', 'r', 'b', 'l'].forEach(side => {
+        const cur = getRectSideSpec(obj, side);
+        obj.borders[side] = {
+          widthMm: patch.widthMm !== undefined ? patch.widthMm : cur.widthMm,
+          style: patch.style !== undefined ? patch.style : cur.style,
+          color: patch.color !== undefined ? patch.color : cur.color
+        };
+      });
+    }
+  } else {
+    if (!obj.borders) obj.borders = {};
+    ['t', 'r', 'b', 'l'].forEach(side => {
+      if (!obj.borders[side]) obj.borders[side] = getRectSideSpec(obj, side);
+    });
+    activeRectSides.forEach(side => {
+      if (side === 'all') return;
+      const cur = obj.borders[side] || getRectSideSpec(obj, side);
+      obj.borders[side] = {
+        widthMm: patch.widthMm !== undefined ? patch.widthMm : cur.widthMm,
+        style: patch.style !== undefined ? patch.style : cur.style,
+        color: patch.color !== undefined ? patch.color : cur.color
+      };
+    });
+  }
+  syncRectSideUI(obj);
+}
+
+function getActiveTableTargetCells(obj) {
+  const rng = getNormalizedCellRange(obj.id);
+  if (rng && rng.count > 0) {
+    const list = [];
+    for (let r = rng.rMin; r <= rng.rMax; r++) {
+      for (let c = rng.cMin; c <= rng.cMax; c++) list.push({ r, c });
+    }
+    return list;
+  }
+  if (activeTableCell && activeTableCell.objId === obj.id) return [{ r: activeTableCell.r, c: activeTableCell.c }];
+  return [{ r: 0, c: 0 }];
+}
+
+function syncTblSideUI(obj) {
+  if (!obj || obj.type !== 'table') return;
+  const isAll = activeTblSides.has('all') || activeTblSides.size === 0;
+  document.querySelectorAll('#insp-tbl-sides [data-tbl-side]').forEach(btn => {
+    const side = btn.dataset.tblSide;
+    btn.classList.toggle('active', side === 'all' ? isAll : (!isAll && activeTblSides.has(side)));
+  });
+  if (isAll) {
+    if ($('insp-tbl-stroke')) $('insp-tbl-stroke').value = getStrokeMm(obj, 0.25);
+    if ($('insp-tbl-style')) $('insp-tbl-style').value = obj.strokeStyle || 'solid';
+    if ($('insp-tbl-color')) $('insp-tbl-color').value = obj.strokeColor || '#334155';
+  } else {
+    const refSide = Array.from(activeTblSides)[0];
+    const target = getActiveTableTargetCells(obj)[0];
+    const raw = obj.cells?.[target.r]?.[target.c];
+    const b = (raw && typeof raw === 'object' && raw.borders?.[refSide]) || null;
+    if ($('insp-tbl-stroke')) $('insp-tbl-stroke').value = b ? (b.widthMm ?? 0) : getStrokeMm(obj, 0.25);
+    if ($('insp-tbl-style')) $('insp-tbl-style').value = b ? (b.style || 'solid') : (obj.strokeStyle || 'solid');
+    if ($('insp-tbl-color')) $('insp-tbl-color').value = b ? (b.color || '#334155') : (obj.strokeColor || '#334155');
+  }
+}
+
+function applyTblStrokePatch(obj, patch) {
+  if (!obj || obj.type !== 'table') return;
+  const isAll = activeTblSides.has('all') || activeTblSides.size === 0;
+  if (isAll) {
+    if (patch.widthMm !== undefined) obj.strokeMm = patch.widthMm;
+    if (patch.style !== undefined) obj.strokeStyle = patch.style;
+    if (patch.color !== undefined) obj.strokeColor = patch.color;
+  } else {
+    obj.cells = Array.isArray(obj.cells) ? obj.cells : [];
+    const targets = getActiveTableTargetCells(obj);
+    targets.forEach(({ r, c }) => {
+      if (!Array.isArray(obj.cells[r])) obj.cells[r] = [];
+      let raw = obj.cells[r][c];
+      if (!raw || typeof raw !== 'object') {
+        raw = { text: String(raw ?? '') };
+        obj.cells[r][c] = raw;
+      }
+      if (!raw.borders) raw.borders = {};
+      activeTblSides.forEach(side => {
+        if (side === 'all') return;
+        const prev = raw.borders[side] || {
+          widthMm: getStrokeMm(obj, 0.25),
+          style: obj.strokeStyle || 'solid',
+          color: obj.strokeColor || '#334155'
+        };
+        const nextStyle = patch.style !== undefined ? patch.style : prev.style;
+        const nextWidth = patch.widthMm !== undefined ? patch.widthMm : (nextStyle === 'none' ? 0 : prev.widthMm);
+        raw.borders[side] = {
+          widthMm: nextStyle === 'none' ? 0 : nextWidth,
+          style: nextWidth <= 0 && patch.style === undefined ? 'none' : nextStyle,
+          color: patch.color !== undefined ? patch.color : prev.color
+        };
+      });
+    });
+  }
+  syncTblSideUI(obj);
+}
 
 function buildTableHtml(obj, rec, isPrint, ppm) {
   const rows = Math.max(1, Number(obj.rows) || 3);
@@ -1076,11 +1233,11 @@ function renderObjectDOM(obj, record, ppm, interactive = true) {
     obj.h = Math.round(res.heightMm * 100) / 100;
     el.innerHTML = res.svg.replace(/style="[^"]*"/, `style="width:${wPx}px;height:${hPx}px;display:block;shape-rendering:crispEdges;overflow:visible;"`);
   } else if (obj.type === 'rect') {
-    const noStroke = isNoStroke(obj, 0.25);
-    const strokePx = noStroke ? 0 : Math.max(1, getStrokeMm(obj, 0.25) * ppm);
-    const strokeStyle = obj.strokeStyle || 'solid';
-    const strokeColor = obj.strokeColor || '#000000';
-    el.style.border = noStroke ? 'none' : `${strokePx}px ${strokeStyle} ${strokeColor}`;
+    el.style.border = 'none';
+    el.style.borderTop = formatRectSideCss(getRectSideSpec(obj, 't'), false, ppm);
+    el.style.borderRight = formatRectSideCss(getRectSideSpec(obj, 'r'), false, ppm);
+    el.style.borderBottom = formatRectSideCss(getRectSideSpec(obj, 'b'), false, ppm);
+    el.style.borderLeft = formatRectSideCss(getRectSideSpec(obj, 'l'), false, ppm);
     el.style.borderRadius = `${(Number(obj.radiusMm) || 0) * ppm}px`;
     el.style.boxSizing = 'border-box';
     el.style.background = obj.filled ? (obj.fillColor || '#000000') : 'transparent';
@@ -1477,7 +1634,10 @@ function attachObjectInteractions(el, obj) {
   let clickWasAlreadySelected = false;
 
   el.addEventListener('pointerdown', e => {
+    if (e.button === 2) return; // 右鍵交給 contextmenu 處理
     if (e.ctrlKey || e.metaKey) return; // Ctrl+滑鼠拖曳保留給建立參考線
+    hideObjContextMenu();
+    hideTableCellQuickMenu();
     e.stopPropagation();
     const handle = e.target.closest?.('.bt-handle')?.dataset?.handle;
     const isTblMoveGrip = Boolean(e.target.closest?.('.bt-tbl-move-grip'));
@@ -1660,10 +1820,18 @@ function attachObjectInteractions(el, obj) {
       return best;
     };
 
+    let lockedWarned = false;
     const onMove = ev => {
       const dxMm = (ev.clientX - startClientX) / ppm;
       const dyMm = (ev.clientY - startClientY) / ppm;
       if (Math.abs(dxMm) < 0.08 && Math.abs(dyMm) < 0.08 && !moved) return;
+      if (obj.locked) {
+        if (!lockedWarned) {
+          lockedWarned = true;
+          toast('info', '此物件已鎖定位置，請右鍵或長按解除鎖定');
+        }
+        return;
+      }
       if (!undoSaved) { pushUndo(); undoSaved = true; }
       moved = true;
 
@@ -1835,6 +2003,15 @@ function attachObjectInteractions(el, obj) {
           showTableCellQuickMenu(obj, lpR, lpC, startClientX, startClientY);
         }
       }, 420);
+    } else if (!handle) {
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        if (moved) return;
+        try { navigator.vibrate?.(25); } catch {}
+        window.removeEventListener('pointermove', onMoveWrapped);
+        window.removeEventListener('pointerup', onUp);
+        showObjContextMenu(obj, startClientX, startClientY);
+      }, 460);
     }
 
     const onMoveWrapped = ev => {
@@ -1874,26 +2051,31 @@ function attachObjectInteractions(el, obj) {
     window.addEventListener('pointercancel', onUp);
   });
 
-  // 滑鼠右鍵：在表格儲存格上顯示相同的快捷選單
-  if (obj.type === 'table') {
-    el.addEventListener('contextmenu', e => {
+  // 滑鼠右鍵：表格儲存格顯示儲存格選單，其餘物件（或表格外框）顯示物件自定義選單
+  el.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    selectedObjId = obj.id;
+    selectedObjIds.clear();
+    selectedObjIds.add(obj.id);
+    if (obj.type === 'table') {
       const td = e.target.closest?.('td[data-cell-r][data-cell-c]');
-      if (!td) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const rr = Number(td.dataset.cellR);
-      const cc = Number(td.dataset.cellC);
-      if (!Number.isFinite(rr) || !Number.isFinite(cc)) return;
-      selectedObjId = obj.id;
-      selectedObjIds.clear();
-      selectedObjIds.add(obj.id);
-      activeTableCell = { objId: obj.id, r: rr, c: cc };
-      renderCanvas();
-      if (typeof showTableCellQuickMenu === 'function') {
-        showTableCellQuickMenu(obj, rr, cc, e.clientX, e.clientY);
+      if (td) {
+        const rr = Number(td.dataset.cellR);
+        const cc = Number(td.dataset.cellC);
+        if (Number.isFinite(rr) && Number.isFinite(cc)) {
+          activeTableCell = { objId: obj.id, r: rr, c: cc };
+          renderCanvas();
+          if (typeof showTableCellQuickMenu === 'function') {
+            showTableCellQuickMenu(obj, rr, cc, e.clientX, e.clientY);
+          }
+          return;
+        }
       }
-    });
-  }
+    }
+    renderCanvas();
+    showObjContextMenu(obj, e.clientX, e.clientY);
+  });
 
   // 雙擊（或手機觸控連點兩下）物件：表格直接開啟該儲存格富文字/加行編輯器，其餘開啟樹狀屬性視窗
   bindDoubleActivate(el, `obj:${obj.id}`, e => {
@@ -1998,15 +2180,18 @@ function renderInspector() {
   }
   if (isShape) {
     if ($('insp-shape-title')) $('insp-shape-title').textContent = isRect ? '矩形外框樣式與底色' : '線條粗細、樣式與方向';
-    if ($('insp-stroke-mm')) $('insp-stroke-mm').value = getStrokeMm(obj, 0.3);
-    if ($('insp-stroke-style')) $('insp-stroke-style').value = obj.strokeStyle || 'solid';
-    if ($('insp-stroke-color')) $('insp-stroke-color').value = obj.strokeColor || '#000000';
+    $('insp-rect-sides-wrap')?.classList.toggle('hidden', !isRect);
     $('insp-rect-only')?.classList.toggle('hidden', !isRect);
     $('insp-line-only')?.classList.toggle('hidden', !isLine);
     if (isRect) {
+      syncRectSideUI(obj);
       if ($('insp-radius-mm')) $('insp-radius-mm').value = Number(obj.radiusMm) || 0;
       if ($('insp-filled')) $('insp-filled').checked = Boolean(obj.filled);
       if ($('insp-fill-color')) $('insp-fill-color').value = obj.fillColor || '#f1f5f9';
+    } else {
+      if ($('insp-stroke-mm')) $('insp-stroke-mm').value = getStrokeMm(obj, 0.3);
+      if ($('insp-stroke-style')) $('insp-stroke-style').value = obj.strokeStyle || 'solid';
+      if ($('insp-stroke-color')) $('insp-stroke-color').value = obj.strokeColor || '#000000';
     }
   }
   if (isTable) {
@@ -2014,9 +2199,7 @@ function renderInspector() {
     const cols = Math.max(1, Number(obj.cols) || 2);
     if ($('insp-tbl-rows')) $('insp-tbl-rows').value = rows;
     if ($('insp-tbl-cols')) $('insp-tbl-cols').value = cols;
-    if ($('insp-tbl-stroke')) $('insp-tbl-stroke').value = getStrokeMm(obj, 0.25);
-    if ($('insp-tbl-style')) $('insp-tbl-style').value = obj.strokeStyle || 'solid';
-    if ($('insp-tbl-color')) $('insp-tbl-color').value = obj.strokeColor || '#334155';
+    syncTblSideUI(obj);
     if ($('insp-tbl-pt')) $('insp-tbl-pt').value = Number(obj.fontPt) || 8;
     if ($('insp-tbl-header')) $('insp-tbl-header').checked = Boolean(obj.headerRow);
     if ($('insp-tbl-hbg')) $('insp-tbl-hbg').value = obj.headerBg || '#1e293b';
@@ -2961,11 +3144,12 @@ async function executeBrowserPrint() {
           wrap.style.height = `${res.heightMm.toFixed(3)}mm`;
           wrap.innerHTML = res.svg;
         } else if (obj.type === 'rect') {
-          const strokeMm = getStrokeMm(obj, 0.25);
-          const strokeStyle = obj.strokeStyle || 'solid';
-          const strokeColor = obj.strokeColor || '#000000';
           wrap.style.boxSizing = 'border-box';
-          wrap.style.border = isNoStroke(obj, 0.25) ? 'none' : `${strokeMm.toFixed(3)}mm ${strokeStyle} ${strokeColor}`;
+          wrap.style.border = 'none';
+          wrap.style.borderTop = formatRectSideCss(getRectSideSpec(obj, 't'), true, 0);
+          wrap.style.borderRight = formatRectSideCss(getRectSideSpec(obj, 'r'), true, 0);
+          wrap.style.borderBottom = formatRectSideCss(getRectSideSpec(obj, 'b'), true, 0);
+          wrap.style.borderLeft = formatRectSideCss(getRectSideSpec(obj, 'l'), true, 0);
           wrap.style.borderRadius = `${(Number(obj.radiusMm) || 0).toFixed(3)}mm`;
           if (obj.filled) wrap.style.background = obj.fillColor || '#000000';
         } else if (obj.type === 'line') {
@@ -3941,7 +4125,19 @@ $('bt-float-del-btn')?.addEventListener('click', deleteSelectedObject);
 const isCanvasBlankTarget = t =>
   t === $('view-design') || t === $('bt-canvas-scroll') || t === $('bt-stock-backing') || t === $('bt-label-stage');
 
+function getCanvasMmAtClient(clientX, clientY) {
+  const stage = $('bt-label-stage');
+  if (!stage) return { x: 2, y: 2 };
+  const rect = stage.getBoundingClientRect();
+  const ppm = pxPerMm();
+  return {
+    x: Math.max(0, (clientX - rect.left) / ppm),
+    y: Math.max(0, (clientY - rect.top) / ppm)
+  };
+}
+
 $('bt-canvas-scroll').addEventListener('pointerdown', e => {
+  if (e.button === 2) return;
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault();
     startNewGuideDrag(e, 'canvas-ctrl');
@@ -3949,8 +4145,39 @@ $('bt-canvas-scroll').addEventListener('pointerdown', e => {
   }
   if (isCanvasBlankTarget(e.target)) {
     selectedObjId = null;
+    selectedObjIds.clear();
     renderCanvas();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let movedBlank = false;
+    let blankLp = setTimeout(() => {
+      blankLp = null;
+      if (movedBlank) return;
+      try { navigator.vibrate?.(25); } catch {}
+      showObjContextMenu(null, sx, sy, getCanvasMmAtClient(sx, sy));
+    }, 480);
+    const onMoveBlank = ev => {
+      if (blankLp && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 7) {
+        clearTimeout(blankLp);
+        blankLp = null;
+        movedBlank = true;
+      }
+    };
+    const onUpBlank = () => {
+      if (blankLp) { clearTimeout(blankLp); blankLp = null; }
+      window.removeEventListener('pointermove', onMoveBlank);
+      window.removeEventListener('pointerup', onUpBlank);
+      window.removeEventListener('pointercancel', onUpBlank);
+    };
+    window.addEventListener('pointermove', onMoveBlank);
+    window.addEventListener('pointerup', onUpBlank);
+    window.addEventListener('pointercancel', onUpBlank);
   }
+});
+$('bt-canvas-scroll').addEventListener('contextmenu', e => {
+  if (!isCanvasBlankTarget(e.target)) return;
+  e.preventDefault();
+  showObjContextMenu(null, e.clientX, e.clientY, getCanvasMmAtClient(e.clientX, e.clientY));
 });
 bindDoubleActivate($('bt-canvas-scroll'), 'canvas-blank', e => {
   if (isCanvasBlankTarget(e.target)) {
@@ -4000,23 +4227,62 @@ if ($('insp-text-bg')) $('insp-text-bg').oninput = e => { const o = getSelectedO
 if ($('insp-text-border-mm')) $('insp-text-border-mm').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
 if ($('insp-text-border-color')) $('insp-text-border-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'text') { o.borderColor = e.target.value; renderCanvas(); } };
 
-if ($('insp-stroke-mm')) $('insp-stroke-mm').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeMm = Math.max(0, Number(e.target.value) || 0); renderCanvas(); } };
-if ($('insp-stroke-style')) $('insp-stroke-style').onchange = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { pushUndo(); o.strokeStyle = e.target.value; renderCanvas(); } };
-if ($('insp-stroke-color')) $('insp-stroke-color').oninput = e => { const o = getSelectedObj(); if (o && (o.type === 'rect' || o.type === 'line')) { o.strokeColor = e.target.value; renderCanvas(); } };
+document.querySelectorAll('#insp-rect-sides [data-rect-side]').forEach(btn => btn.onclick = () => {
+  const side = btn.dataset.rectSide;
+  if (side === 'all') {
+    activeRectSides = new Set(['all']);
+  } else {
+    if (activeRectSides.has('all')) activeRectSides.clear();
+    if (activeRectSides.has(side)) {
+      if (activeRectSides.size > 1) activeRectSides.delete(side);
+    } else {
+      activeRectSides.add(side);
+    }
+    if (activeRectSides.size === 4) activeRectSides = new Set(['all']);
+  }
+  const o = getSelectedObj();
+  if (o && o.type === 'rect') syncRectSideUI(o);
+});
+if ($('insp-stroke-mm')) $('insp-stroke-mm').oninput = e => {
+  const o = getSelectedObj();
+  if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
+  const val = Math.max(0, Number(e.target.value) || 0);
+  if (o.type === 'rect') applyRectStrokePatch(o, { widthMm: val });
+  else o.strokeMm = val;
+  renderCanvas();
+};
+if ($('insp-stroke-style')) $('insp-stroke-style').onchange = e => {
+  const o = getSelectedObj();
+  if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
+  pushUndo();
+  if (o.type === 'rect') applyRectStrokePatch(o, { style: e.target.value });
+  else o.strokeStyle = e.target.value;
+  renderCanvas();
+};
+if ($('insp-stroke-color')) $('insp-stroke-color').oninput = e => {
+  const o = getSelectedObj();
+  if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
+  if (o.type === 'rect') applyRectStrokePatch(o, { color: e.target.value });
+  else o.strokeColor = e.target.value;
+  renderCanvas();
+};
 document.querySelectorAll('[data-stroke-preset]').forEach(btn => btn.onclick = () => {
   const o = getSelectedObj();
   if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
   pushUndo();
-  o.strokeMm = Number.isFinite(Number(btn.dataset.strokePreset)) ? Number(btn.dataset.strokePreset) : 0.3;
-  if ($('insp-stroke-mm')) $('insp-stroke-mm').value = o.strokeMm;
+  const val = Number.isFinite(Number(btn.dataset.strokePreset)) ? Number(btn.dataset.strokePreset) : 0.3;
+  if (o.type === 'rect') applyRectStrokePatch(o, { widthMm: val });
+  else o.strokeMm = val;
+  if ($('insp-stroke-mm')) $('insp-stroke-mm').value = val;
   renderCanvas();
 });
 document.querySelectorAll('[data-stroke-color]').forEach(btn => btn.onclick = () => {
   const o = getSelectedObj();
   if (!o || (o.type !== 'rect' && o.type !== 'line')) return;
   pushUndo();
-  o.strokeColor = btn.dataset.strokeColor;
-  if ($('insp-stroke-color')) $('insp-stroke-color').value = o.strokeColor;
+  if (o.type === 'rect') applyRectStrokePatch(o, { color: btn.dataset.strokeColor });
+  else o.strokeColor = btn.dataset.strokeColor;
+  if ($('insp-stroke-color')) $('insp-stroke-color').value = btn.dataset.strokeColor;
   renderCanvas();
 });
 document.querySelectorAll('[data-fill-color]').forEach(btn => btn.onclick = () => {
@@ -4114,9 +4380,41 @@ if ($('insp-tbl-cols')) $('insp-tbl-cols').onchange = e => {
   }
   renderCanvas();
 };
-if ($('insp-tbl-stroke')) $('insp-tbl-stroke').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.strokeMm = Math.max(0, Number(e.target.value) || 0); renderCanvasKeepFocus(); } };
-if ($('insp-tbl-style')) $('insp-tbl-style').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'table') { pushUndo(); o.strokeStyle = e.target.value; renderCanvasKeepFocus(); } };
-if ($('insp-tbl-color')) $('insp-tbl-color').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.strokeColor = e.target.value; renderCanvasKeepFocus(); } };
+document.querySelectorAll('#insp-tbl-sides [data-tbl-side]').forEach(btn => btn.onclick = () => {
+  const side = btn.dataset.tblSide;
+  if (side === 'all') {
+    activeTblSides = new Set(['all']);
+  } else {
+    if (activeTblSides.has('all')) activeTblSides.clear();
+    if (activeTblSides.has(side)) {
+      if (activeTblSides.size > 1) activeTblSides.delete(side);
+    } else {
+      activeTblSides.add(side);
+    }
+    if (activeTblSides.size === 4) activeTblSides = new Set(['all']);
+  }
+  const o = getSelectedObj();
+  if (o && o.type === 'table') syncTblSideUI(o);
+});
+if ($('insp-tbl-stroke')) $('insp-tbl-stroke').oninput = e => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'table') return;
+  applyTblStrokePatch(o, { widthMm: Math.max(0, Number(e.target.value) || 0) });
+  renderCanvasKeepFocus();
+};
+if ($('insp-tbl-style')) $('insp-tbl-style').onchange = e => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'table') return;
+  pushUndo();
+  applyTblStrokePatch(o, { style: e.target.value });
+  renderCanvasKeepFocus();
+};
+if ($('insp-tbl-color')) $('insp-tbl-color').oninput = e => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'table') return;
+  applyTblStrokePatch(o, { color: e.target.value });
+  renderCanvasKeepFocus();
+};
 if ($('insp-tbl-pt')) $('insp-tbl-pt').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.fontPt = Math.max(4, Number(e.target.value) || 8); renderCanvasKeepFocus(); } };
 if ($('insp-tbl-header')) $('insp-tbl-header').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'table') { pushUndo(); o.headerRow = e.target.checked; renderCanvasKeepFocus(); } };
 if ($('insp-tbl-hbg')) $('insp-tbl-hbg').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.headerBg = e.target.value; renderCanvasKeepFocus(); } };
@@ -6447,6 +6745,216 @@ function showTableCellQuickMenu(obj, r, c, clientX, clientY) {
     if (e.key === 'Escape') hideTableCellQuickMenu();
   });
 })();
+
+// 自定義右鍵／長按選單（物件與空白畫布共用）
+function hideObjContextMenu() {
+  $('bt-obj-ctx-menu')?.classList.add('hidden');
+}
+
+function cloneObjectClean(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function duplicateObject(obj, dx = 3, dy = 3) {
+  if (!obj || !Array.isArray(template?.objects)) return null;
+  pushUndo();
+  const copy = cloneObjectClean(obj);
+  copy.id = 'obj_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  copy.name = (obj.name || obj.type) + ' 複本';
+  copy.x = Math.round(((Number(obj.x) || 0) + dx) * 100) / 100;
+  copy.y = Math.round(((Number(obj.y) || 0) + dy) * 100) / 100;
+  copy.locked = false;
+  template.objects.push(copy);
+  selectedObjId = copy.id;
+  selectedObjIds.clear();
+  selectedObjIds.add(copy.id);
+  renderCanvas();
+  return copy;
+}
+
+function pasteObjectAt(xMm, yMm) {
+  if (!objectClipboard || !Array.isArray(template?.objects)) return;
+  pushUndo();
+  const copy = cloneObjectClean(objectClipboard);
+  copy.id = 'obj_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  copy.locked = false;
+  const lw = Number(template.page?.labelWidth) || 31;
+  const lh = Number(template.page?.labelHeight) || 15;
+  if (Number.isFinite(xMm) && Number.isFinite(yMm)) {
+    copy.x = Math.max(0, Math.min(lw - 2, Math.round(xMm * 100) / 100));
+    copy.y = Math.max(0, Math.min(lh - 2, Math.round(yMm * 100) / 100));
+  } else {
+    copy.x = Math.round(((Number(copy.x) || 0) + 3) * 100) / 100;
+    copy.y = Math.round(((Number(copy.y) || 0) + 3) * 100) / 100;
+  }
+  template.objects.push(copy);
+  selectedObjId = copy.id;
+  selectedObjIds.clear();
+  selectedObjIds.add(copy.id);
+  renderCanvas();
+}
+
+function moveObjectZ(obj, delta) {
+  if (!obj || !Array.isArray(template?.objects)) return;
+  const idx = template.objects.findIndex(o => o.id === obj.id);
+  if (idx < 0) return;
+  const target = Math.max(0, Math.min(template.objects.length - 1, idx + delta));
+  if (target === idx) return;
+  pushUndo();
+  const [item] = template.objects.splice(idx, 1);
+  template.objects.splice(target, 0, item);
+  renderCanvas();
+}
+
+function centerObjectOnLabel(obj, axis) {
+  if (!obj || !template?.page) return;
+  pushUndo();
+  const lw = Number(template.page.labelWidth) || 31;
+  const lh = Number(template.page.labelHeight) || 15;
+  if (axis === 'x') obj.x = Math.max(0, Math.round(((lw - (Number(obj.w) || 0)) / 2) * 100) / 100);
+  if (axis === 'y') obj.y = Math.max(0, Math.round(((lh - (Number(obj.h) || 0)) / 2) * 100) / 100);
+  renderCanvas();
+}
+
+function showObjContextMenu(obj, clientX, clientY, canvasMm = null) {
+  hideTableCellQuickMenu();
+  const menu = $('bt-obj-ctx-menu');
+  const titleEl = $('bt-obj-ctx-title');
+  const listEl = $('bt-obj-ctx-list');
+  if (!menu || !listEl) return;
+
+  listEl.innerHTML = '';
+  const addItem = (label, hint, onClick, opts = {}) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'bt-obj-ctx-item' + (opts.danger ? ' is-danger' : '');
+    if (opts.disabled) btn.disabled = true;
+    btn.innerHTML = `<span>${label}</span>${hint ? `<span class="bt-obj-ctx-hint">${hint}</span>` : ''}`;
+    btn.onclick = () => {
+      hideObjContextMenu();
+      onClick();
+    };
+    listEl.appendChild(btn);
+  };
+  const addSep = () => {
+    const d = document.createElement('div');
+    d.className = 'bt-obj-ctx-sep';
+    listEl.appendChild(d);
+  };
+
+  if (obj) {
+    const typeName = { text: '文字', barcode: '條碼', rect: '矩形框', line: '分隔線', table: '表格', image: '圖片' }[obj.type] || '物件';
+    if (titleEl) titleEl.textContent = `${obj.locked ? '🔒 ' : ''}${obj.name || typeName}（${typeName}）`;
+    if (obj.type === 'text') {
+      addItem('✎ 編輯文字內容', '單擊已選', () => {
+        const el = document.querySelector(`.bt-obj[data-obj-id="${obj.id}"]`);
+        const ss = obj.subStrings?.[0];
+        if (el && ss && typeof openInlineTextEditor === 'function') openInlineTextEditor(el, obj, ss);
+        else openObjectPropsModal();
+      });
+    } else if (obj.type === 'table') {
+      addItem('✎ 編輯儲存格／框線', '雙擊', () => {
+        const r = (activeTableCell?.objId === obj.id) ? activeTableCell.r : 0;
+        const c = (activeTableCell?.objId === obj.id) ? activeTableCell.c : 0;
+        if (typeof openTableRichEditor === 'function') openTableRichEditor(obj, r, c);
+      });
+    }
+    addItem('⚙ 詳細屬性視窗', '雙擊', () => openObjectPropsModal());
+    if (obj.type === 'rect' || obj.type === 'line' || obj.type === 'table') {
+      const noNow = isNoStroke(obj, 0.25);
+      addItem(noNow ? '▢ 恢復框線 (0.3mm)' : '▬ 設為無框線 (0mm)', '', () => {
+        pushUndo();
+        if (obj.type === 'rect') {
+          obj.strokeMm = noNow ? 0.3 : 0;
+          obj.strokeStyle = noNow ? 'solid' : 'none';
+          if (obj.borders) {
+            ['t', 'r', 'b', 'l'].forEach(k => {
+              obj.borders[k] = { ...(obj.borders[k] || {}), widthMm: obj.strokeMm, style: obj.strokeStyle };
+            });
+          }
+        } else {
+          obj.strokeMm = noNow ? 0.3 : 0;
+          obj.strokeStyle = noNow ? 'solid' : 'none';
+        }
+        renderCanvas();
+      });
+    }
+    addSep();
+    addItem('📋 複製物件', '', () => {
+      objectClipboard = cloneObjectClean(obj);
+      toast('info', `已複製「${obj.name || typeName}」，可在畫布右鍵貼上`);
+    });
+    addItem('📄 原地再製一份', '', () => duplicateObject(obj, 3, 3));
+    addSep();
+    addItem('⬆ 上移一層', '', () => moveObjectZ(obj, 1));
+    addItem('⬇ 下移一層', '', () => moveObjectZ(obj, -1));
+    addItem('↔ 水平置中', '', () => centerObjectOnLabel(obj, 'x'));
+    addItem('↕ 垂直置中', '', () => centerObjectOnLabel(obj, 'y'));
+    addItem(obj.locked ? '🔓 解除位置鎖定' : '🔒 鎖定位置', '', () => {
+      pushUndo();
+      obj.locked = !obj.locked;
+      renderCanvas();
+      toast('info', obj.locked ? '已鎖定物件位置' : '已解除物件鎖定');
+    });
+    addSep();
+    addItem('🗑 刪除物件', 'Del', () => {
+      selectedObjId = obj.id;
+      deleteSelectedObject();
+    }, { danger: true });
+  } else {
+    if (titleEl) titleEl.textContent = '畫布快捷操作';
+    const addAt = type => {
+      const btn = document.querySelector(`[data-add-obj="${type}"]`);
+      if (!btn) return;
+      btn.click();
+      const added = template.objects[template.objects.length - 1];
+      if (added && canvasMm && Number.isFinite(canvasMm.x) && Number.isFinite(canvasMm.y)) {
+        const lw = Number(template.page?.labelWidth) || 31;
+        const lh = Number(template.page?.labelHeight) || 15;
+        added.x = Math.max(0, Math.min(lw - 2, Math.round(canvasMm.x * 100) / 100));
+        added.y = Math.max(0, Math.min(lh - 2, Math.round(canvasMm.y * 100) / 100));
+        renderCanvas();
+      }
+    };
+    addItem('＋ 新增文字', '', () => addAt('text'));
+    addItem('＋ 新增條碼', '', () => addAt('barcode'));
+    addItem('＋ 新增矩形框', '', () => addAt('rect'));
+    addItem('＋ 新增分隔線', '', () => addAt('line'));
+    addItem('＋ 新增表格', '', () => addAt('table'));
+    addSep();
+    addItem('📋 貼上物件', objectClipboard ? '已複製' : '剪貼簿空白', () => {
+      pasteObjectAt(canvasMm?.x, canvasMm?.y);
+    }, { disabled: !objectClipboard });
+    addSep();
+    addItem('⚙ 頁面／紙張設定', '雙擊空白', () => openPageSetupModal());
+    addItem('🔍 適應畫面縮放', '', () => {
+      zoomMode = 'fit';
+      renderCanvas();
+    });
+  }
+
+  menu.classList.remove('hidden');
+  const mw = menu.offsetWidth || 228;
+  const mh = menu.offsetHeight || 260;
+  const left = Math.max(8, Math.min(clientX + 4, window.innerWidth - mw - 8));
+  const top = Math.max(8, Math.min(clientY + 4, window.innerHeight - mh - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+(() => {
+  const menu = $('bt-obj-ctx-menu');
+  if (!menu) return;
+  $('bt-obj-ctx-close')?.addEventListener('click', hideObjContextMenu);
+  document.addEventListener('pointerdown', e => {
+    if (!menu.classList.contains('hidden') && !e.target.closest?.('#bt-obj-ctx-menu')) {
+      hideObjContextMenu();
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') hideObjContextMenu();
+  });
+})();
 // 視覺化表格儲存格富文字 (Runs) 與個別四邊框線編輯彈窗
 let trEditingTable = null;
 let trActiveRuns = [];
@@ -6715,7 +7223,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.26.4 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.26.5 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7262,7 +7770,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.26.4 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.26.5 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

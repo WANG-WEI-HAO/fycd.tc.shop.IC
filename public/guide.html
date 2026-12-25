@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.26.4</span>
+        <span class="ver-pill">v1.26.5</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -787,7 +787,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.4</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.26.5</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -805,6 +805,15 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.26.5</span><span class="changelog-date">2026-12-25</span></div>
+          <p><strong><span class="code">/labels</span> 新增單邊框線選擇（四邊／上／右／下／左）與自定義右鍵／手勢選單</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>單邊框線設定</strong>：矩形框與表格屬性面板新增 <span class="code">[四邊／全表] [上] [右] [下] [左]</span> 切換鈕，可單選或複選特定邊線獨立設定粗細（含 <span class="code">0 mm</span> 無框）、樣式與顏色，並即時預覽；預覽、瀏覽器列印與 WebUSB 標籤機皆同步套用。</li>
+            <li><strong>自定義右鍵與長按選單</strong>：在非表格物件（文字、條碼、矩形、線條、圖片）或空白畫布上<strong>按滑鼠右鍵</strong>或<strong>長按（約 460ms）</strong>，會跳出專屬快捷選單，支援編輯屬性、設為無框線、複製／貼上／原地再製、上下層調整、水平／垂直置中、位置鎖定、刪除與在游標處快速新增物件。</li>
+            <li><strong>手勢操作整合</strong>：<strong>點一下</strong>選取物件（已選取的文字再點一下直接原地編輯）；<strong>點兩下／雙擊</strong>開啟詳細屬性或表格富文字編輯器（雙擊空白處開啟頁面設定）；<strong>長按／右鍵</strong>開啟快捷選單。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.26.4</span><span class="changelog-date">2026-12-25</span></div>

@@ -1,5 +1,5 @@
 // 崇元福利社智慧核 — 多廠牌條碼／標籤機驅動引擎（預設 TSC TTP-345 300dpi TSPL2，並支援 Zebra ZPL II、Godex、Argox、Xprinter/Gprinter、ESC/POS 與 Wi-Fi HTTP 直傳）
-import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.26.4';
+import { drawBarcodeOnDotCanvas } from './barcode-engine.js?v=1.26.5';
 
 export const DEFAULT_PRINTER_NAME = 'TSC TTP-345';
 export const DEFAULT_PRINTER_DPI = 300;
@@ -254,15 +254,24 @@ function renderRowTo1BitBitmaps(template, rowCells, resolveObjectTextFn) {
           humanBold: Boolean(obj.humanBold)
         });
       } else if (obj.type === 'rect') {
-        ctx.strokeStyle = '#000000';
-        const rStroke = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
-        ctx.lineWidth = Math.max(1, Math.round(rStroke * dotsPerMm));
         if (obj.filled) {
           ctx.fillStyle = '#000000';
           ctx.fillRect(ox, oy, ow, oh);
-        } else if (rStroke > 0 && obj.strokeStyle !== 'none') {
-          ctx.strokeRect(ox, oy, ow, oh);
         }
+        const defR = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
+        const sideDraw = (side, drawFn) => {
+          const b = obj.borders?.[side];
+          const wMm = b && b.widthMm !== undefined && b.widthMm !== null && b.widthMm !== '' && Number.isFinite(Number(b.widthMm)) ? Number(b.widthMm) : defR;
+          const st = b?.style || obj.strokeStyle || 'solid';
+          if (wMm <= 0 || st === 'none') return;
+          const px = Math.max(1, Math.round(wMm * dotsPerMm));
+          ctx.fillStyle = '#000000';
+          drawFn(px);
+        };
+        sideDraw('t', px => ctx.fillRect(ox, oy, ow, px));
+        sideDraw('b', px => ctx.fillRect(ox, oy + oh - px, ow, px));
+        sideDraw('l', px => ctx.fillRect(ox, oy, px, oh));
+        sideDraw('r', px => ctx.fillRect(ox + ow - px, oy, px, oh));
       } else if (obj.type === 'line') {
         ctx.fillStyle = '#000000';
         const lStroke = Number.isFinite(Number(obj.strokeMm)) && obj.strokeMm !== '' && obj.strokeMm !== null ? Number(obj.strokeMm) : 0.25;
