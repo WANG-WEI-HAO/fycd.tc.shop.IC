@@ -345,3 +345,35 @@ export async function parseDocxFile(file) {
     }
   };
 }
+
+/**
+ * 從原生 Word (.docx) 擷取文字段落（含表格列以 Tab 分隔），供「文件」工作區匯入使用
+ */
+export async function extractDocxParagraphs(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const xmlBytes = await readZipEntry(bytes, 'word/document.xml');
+  if (!xmlBytes) throw new Error('無效的 .docx 檔案（找不到 word/document.xml）');
+  const xmlText = decodeZipText(xmlBytes);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'application/xml');
+  const body = doc.getElementsByTagNameNS(W_NS, 'body')[0] || doc.getElementsByTagName('w:body')[0] || doc.documentElement;
+  const lines = [];
+  for (const child of body.children) {
+    if (child.localName === 'p') {
+      const texts = Array.from(child.getElementsByTagNameNS(W_NS, 't')).map(n => n.textContent || '');
+      lines.push(texts.join(''));
+    } else if (child.localName === 'tbl') {
+      for (const tr of wChildren(child, 'tr')) {
+        const rowCells = wChildren(tr, 'tc').map(tc => {
+          const ps = wChildren(tc, 'p').map(p =>
+            Array.from(p.getElementsByTagNameNS(W_NS, 't')).map(n => n.textContent || '').join('')
+          );
+          return ps.join(' ').trim();
+        });
+        lines.push(rowCells.join('\t'));
+      }
+    }
+  }
+  return lines;
+}
+

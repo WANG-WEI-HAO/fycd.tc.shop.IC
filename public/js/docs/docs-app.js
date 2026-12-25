@@ -1,14 +1,17 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.3';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.3';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.3';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.3';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.4';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.4';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.4';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.24.4';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.4';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
+let univerDocInstance = null;
 let univerAPI = null;
 let toastTimer = null;
+let reapplyKeyboardLockFn = null;
 
 function toast(msg) {
   const el = $('doc-toast');
@@ -44,6 +47,48 @@ function buildInitialDocData() {
   };
 }
 
+function buildDocSnapshotFromLines(title, lines) {
+  const normalized = (lines || []).map(l => String(l ?? '').replace(/\r?\n/g, ' '));
+  if (!normalized.length) normalized.push('');
+  let stream = '';
+  const paragraphs = [];
+  for (const line of normalized) {
+    stream += line + '\r\n';
+    paragraphs.push({ startIndex: stream.length - 2 });
+  }
+  if (!stream.endsWith('\r\n')) stream += '\r\n';
+  const firstEnd = normalized[0] ? normalized[0].length + 2 : 0;
+  const textRuns = firstEnd > 0 ? [{ st: 0, ed: Math.min(firstEnd, stream.length), ts: { fs: 18, bl: 1 } }] : [];
+  return {
+    id: 'fycd_doc_' + Date.now(),
+    title: title || `崇元福利社文件_${getTaipeiDateISO()}`,
+    body: {
+      dataStream: stream,
+      textRuns,
+      paragraphs
+    },
+    documentStyle: {
+      pageSize: { width: 595, height: 842 },
+      marginTop: 50,
+      marginBottom: 50,
+      marginLeft: 60,
+      marginRight: 60
+    }
+  };
+}
+
+function disposeUniverDoc() {
+  try {
+    if (univerDocInstance && typeof univerDocInstance.dispose === 'function') {
+      univerDocInstance.dispose();
+    }
+  } catch (err) {
+    console.warn('[docs-app] dispose warning:', err);
+  }
+  univerDocInstance = null;
+  univerAPI = null;
+}
+
 function initUniverDoc(initialData) {
   const container = $('univer-doc-container');
   if (!window.UniverPresets || !window.UniverPresetDocsCore || !window.UniverCore || !window.UniverDesign) {
@@ -58,6 +103,7 @@ function initUniverDoc(initialData) {
   }
 
   try {
+    disposeUniverDoc();
     container.innerHTML = '';
     const { createUniver } = window.UniverPresets;
     const { LocaleType, merge } = window.UniverCore;
@@ -78,6 +124,7 @@ function initUniverDoc(initialData) {
         UniverDocsCorePreset({ container: 'univer-doc-container' })
       ]
     });
+    univerDocInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
     const docData = initialData || buildInitialDocData();
@@ -85,6 +132,9 @@ function initUniverDoc(initialData) {
       univerAPI.createUniverDoc(docData);
     } else if (res.univer?.createUnit) {
       res.univer.createUnit(window.UniverCore.UniverInstanceType?.UNIVER_DOC || 1, docData);
+    }
+    if (typeof reapplyKeyboardLockFn === 'function') {
+      setTimeout(reapplyKeyboardLockFn, 300);
     }
     toast('Univer Docs 文件編輯器已就緒！');
   } catch (err) {
@@ -116,6 +166,51 @@ $('doc-load-local').onclick = () => {
     toast('暫存資料格式損毀');
   }
 };
+
+if ($('doc-import-file') && $('doc-file-input')) {
+  $('doc-import-file').onclick = () => {
+    $('doc-file-input').value = '';
+    $('doc-file-input').click();
+  };
+  $('doc-file-input').onchange = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const name = file.name || '';
+    const lower = name.toLowerCase();
+    const baseTitle = name.replace(/\.(docx|txt|json)$/i, '');
+    try {
+      if (lower.endsWith('.json')) {
+        const text = await file.text();
+        const snap = JSON.parse(text);
+        if (!snap || typeof snap !== 'object') throw new Error('JSON 格式無效');
+        initUniverDoc(snap);
+        toast(`已匯入文件「${name}」！`);
+        return;
+      }
+      if (lower.endsWith('.txt')) {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/);
+        initUniverDoc(buildDocSnapshotFromLines(baseTitle, lines));
+        toast(`已匯入純文字檔「${name}」（共 ${lines.length} 行）！`);
+        return;
+      }
+      if (lower.endsWith('.docx')) {
+        toast('正在解析 .docx 文件…');
+        const buf = await file.arrayBuffer();
+        const lines = await extractDocxParagraphs(buf);
+        initUniverDoc(buildDocSnapshotFromLines(baseTitle, lines));
+        toast(`已匯入「${name}」（共 ${lines.length} 段）！`);
+        return;
+      }
+      toast('僅支援匯入 .docx / .txt / .json 檔案');
+    } catch (err) {
+      console.error('[docs-app] import error:', err);
+      toast('匯入失敗：' + (err?.message || err));
+    } finally {
+      e.target.value = '';
+    }
+  };
+}
 
 $('doc-export-json').onclick = () => {
   if (!univerAPI) return toast('文件編輯器尚未就緒');
@@ -249,6 +344,7 @@ try {
     }
   });
 
+  reapplyKeyboardLockFn = applyKeyboardLock;
   applyKeyboardLock();
   setTimeout(applyKeyboardLock, 1200);
 })();

@@ -1,15 +1,17 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.3';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.3';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.4';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.4';
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';
 
 const $ = id => document.getElementById(id);
+let univerInstance = null;
 let univerAPI = null;
 let toastTimer = null;
+let reapplyKeyboardLockFn = null;
 
 function toast(msg) {
   const el = $('sh-toast');
@@ -74,6 +76,18 @@ function buildInitialWorkbookData() {
   };
 }
 
+function disposeUniver() {
+  try {
+    if (univerInstance && typeof univerInstance.dispose === 'function') {
+      univerInstance.dispose();
+    }
+  } catch (err) {
+    console.warn('[sheets-app] dispose warning:', err);
+  }
+  univerInstance = null;
+  univerAPI = null;
+}
+
 function initUniver(initialData) {
   const container = $('univer-container');
   if (!window.UniverPresets || !window.UniverPresetSheetsCore || !window.UniverCore || !window.UniverDesign) {
@@ -88,6 +102,7 @@ function initUniver(initialData) {
   }
 
   try {
+    disposeUniver();
     container.innerHTML = '';
     const { createUniver } = window.UniverPresets;
     const { LocaleType, merge } = window.UniverCore;
@@ -108,10 +123,14 @@ function initUniver(initialData) {
         UniverSheetsCorePreset({ container: 'univer-container' })
       ]
     });
+    univerInstance = res.univer || null;
     univerAPI = res.univerAPI;
 
     const wbData = initialData || buildInitialWorkbookData();
     univerAPI.createUniverSheet(wbData);
+    if (typeof reapplyKeyboardLockFn === 'function') {
+      setTimeout(reapplyKeyboardLockFn, 300);
+    }
     toast('Univer Sheets 試算表已就緒！');
   } catch (err) {
     console.error('[sheets-app] init error:', err);
@@ -187,6 +206,61 @@ $('sh-load-local').onclick = () => {
     toast('暫存資料格式損毀');
   }
 };
+
+if ($('sh-import-file') && $('sh-file-input')) {
+  $('sh-import-file').onclick = () => {
+    $('sh-file-input').value = '';
+    $('sh-file-input').click();
+  };
+  $('sh-file-input').onchange = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const name = file.name || '';
+    const lower = name.toLowerCase();
+    try {
+      if (lower.endsWith('.json')) {
+        const text = await file.text();
+        const snap = JSON.parse(text);
+        if (!snap || typeof snap !== 'object') throw new Error('JSON 格式無效');
+        initUniver(snap);
+        toast(`已匯入工作簿「${name}」！`);
+        return;
+      }
+      if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) {
+        toast('正在解析試算表檔案…');
+        const { sheetName, matrix } = await parseSpreadsheetFileToMatrix(file);
+        if (!matrix || !matrix.length) return toast('檔案內沒有可匯入的資料');
+        const cellData = {};
+        let maxCols = 20;
+        matrix.forEach((row, r) => {
+          const rObj = {};
+          (row || []).forEach((val, c) => {
+            if (val !== undefined && val !== null && val !== '') {
+              rObj[c] = { v: typeof val === 'number' ? val : String(val) };
+            }
+            if (c + 1 > maxCols) maxCols = c + 1;
+          });
+          if (Object.keys(rObj).length) cellData[r] = rObj;
+        });
+        const wbData = buildInitialWorkbookData();
+        wbData.name = name.replace(/\.(xlsx|xls|csv)$/i, '');
+        wbData.sheets.sheet_1.name = (sheetName || '匯入工作表').slice(0, 31);
+        wbData.sheets.sheet_1.rowCount = Math.max(100, matrix.length + 20);
+        wbData.sheets.sheet_1.columnCount = Math.max(20, maxCols + 5);
+        wbData.sheets.sheet_1.cellData = cellData;
+        initUniver(wbData);
+        toast(`已匯入「${name}」（共 ${matrix.length} 列）！`);
+        return;
+      }
+      toast('僅支援匯入 .xlsx / .xls / .csv / .json 檔案');
+    } catch (err) {
+      console.error('[sheets-app] import error:', err);
+      toast('匯入失敗：' + (err?.message || err));
+    } finally {
+      e.target.value = '';
+    }
+  };
+}
 
 $('sh-export-csv').onclick = () => {
   const matrix = getActiveSheetMatrix();
@@ -407,6 +481,7 @@ try {
     }
   });
 
+  reapplyKeyboardLockFn = applyKeyboardLock;
   applyKeyboardLock();
   // Univer 非同步建立內部編輯器後再補套一次
   setTimeout(applyKeyboardLock, 1200);

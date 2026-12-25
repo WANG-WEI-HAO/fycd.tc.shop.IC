@@ -48,6 +48,19 @@ function loadXlsxLibrary() {
 }
 
 /**
+ * 將 .xlsx / .xls / .csv 檔案解析為二維陣列（與工作表名稱）
+ */
+export async function parseSpreadsheetFileToMatrix(file) {
+  const XLSX = await loadXlsxLibrary();
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const sheetName = wb.SheetNames[0] || '工作表1';
+  const ws = wb.Sheets[sheetName];
+  const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  return { sheetName, matrix };
+}
+
+/**
  * 將二維陣列匯出為原生 .xlsx 檔案 Blob
  */
 export async function buildXlsxBlob(matrix, sheetName = '工作表1') {

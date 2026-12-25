@@ -74,6 +74,8 @@
     <div class="sh-toolbar">
       <div class="sh-actions">
         <button type="button" class="sh-btn sh-btn-mode" id="sh-mobile-mode-btn" title="瀏覽模式可避免手機誤觸跳出鍵盤">👁 瀏覽模式（鎖鍵盤）</button>
+        <input type="file" id="sh-file-input" accept=".xlsx,.xls,.csv,.json" style="display:none;" />
+        <button type="button" class="sh-btn" id="sh-import-file" style="border-color:#0284c7;color:#0369a1;font-weight:700;">📂 匯入 .xlsx/.csv</button>
         <button type="button" class="sh-btn" id="sh-load-products">📦 匯入商品主檔</button>
         <button type="button" class="sh-btn" id="sh-save-local">💾 暫存本機</button>
         <button type="button" class="sh-btn" id="sh-load-local">📂 載入暫存</button>
@@ -95,6 +97,6 @@
   </div>
   <div id="sh-toast" class="sh-toast"></div>
 
-  <script type="module" src="/js/sheets/sheets-app.js?v=1.24.3"></script>
+  <script type="module" src="/js/sheets/sheets-app.js?v=1.24.4"></script>
 </body>
 </html>
