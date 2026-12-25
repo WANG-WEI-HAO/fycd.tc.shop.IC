@@ -1,10 +1,10 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.28.1';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.28.1';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.1';
-import { attachUniverTouchController } from '../office-touch.js?v=1.28.1';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.28.1';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.28.2';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.28.2';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.28.2';
+import { attachUniverTouchController } from '../office-touch.js?v=1.28.2';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.28.2';
 
 initPWA();
 
@@ -51,18 +51,19 @@ function makeRowCells(arr, isHeader = false, bg = '#162847') {
 
 function buildBarcodeSheet(rows) {
   const cellData = {
-    0: makeRowCells(['公司', '品名', '條碼', '重量', '單位', '效期', '印張數', '連結目標'], true, '#162847')
+    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '印張數'], true, '#162847')
   };
   (rows || []).forEach((r, idx) => {
     cellData[idx + 1] = makeRowCells([
-      r.company || '崇元',
+      r.company || r.supplier || '崇元',
       r.name || '',
       r.barcode || '',
+      Number(r.price) || 0,
       r.weight || '',
       r.unit || '包',
+      r.veget || '全素',
       r.validDate || '',
-      Number(r.print) || 1,
-      '條碼貼紙 99×15'
+      Number(r.print) || 1
     ]);
   });
   return {
@@ -76,19 +77,20 @@ function buildBarcodeSheet(rows) {
 
 function buildShelfSheet(rows) {
   const cellData = {
-    0: makeRowCells(['公司', '品名', '售價', '重量', '單位', '素別', '備註', '印張數', '連結目標'], true, '#065f46')
+    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '備註', '印張數'], true, '#065f46')
   };
   (rows || []).forEach((r, idx) => {
     cellData[idx + 1] = makeRowCells([
-      r.company || '崇元',
+      r.company || r.supplier || '崇元',
       r.name || '',
+      r.barcode || '',
       Number(r.price) || 0,
       r.weight || '',
       r.unit || '包',
       r.veget || '全素',
+      r.validDate || '',
       r.note || '',
-      Number(r.print) || 1,
-      '貨架小卡 A4橫14張'
+      Number(r.print) || 1
     ]);
   });
   return {
@@ -102,19 +104,23 @@ function buildShelfSheet(rows) {
 
 function buildMasterSheet(rows) {
   const cellData = {
-    0: makeRowCells(['公司', '品名', '條碼', '售價', '重量', '單位', '素別', '效期', '分類', '印張數'], true, '#1e293b')
+    0: makeRowCells(['供應商', '品名', '條碼', '分類', '成本', '售價', '庫存', '低庫存警戒', '啟用狀態', '重量', '單位', '素別', '效期', '印張數'], true, '#1e293b')
   };
   (rows || []).forEach((r, idx) => {
     cellData[idx + 1] = makeRowCells([
-      r.company || '崇元',
+      r.supplier || r.company || '崇元',
       r.name || '',
       r.barcode || '',
+      r.category || '',
+      Number(r.cost) || 0,
       Number(r.price) || 0,
+      Number(r.stock) || 0,
+      Number(r.lowStock) || 0,
+      r.active === false ? '停用' : '啟用',
       r.weight || '',
       r.unit || '包',
       r.veget || '全素',
       r.validDate || '',
-      r.category || '',
       Number(r.print) || 1
     ]);
   });
@@ -128,8 +134,8 @@ function buildMasterSheet(rows) {
 }
 
 const DEFAULT_SAMPLE_ROWS = [
-  { company: '崇元', name: '範例素食商品', barcode: 'A091682503024', price: 150, weight: '300g', unit: '包', veget: '全素', validDate: '20261231', category: '一般類', note: '', print: 3 },
-  { company: '崇元', name: '雙棗夾核桃禮盒', barcode: 'A091682503099', price: 250, weight: '500g', unit: '盒', veget: '全素', validDate: '20270331', category: '禮盒類', note: '熱銷推薦', print: 2 }
+  { company: '崇元', supplier: '崇元', name: '範例素食商品', barcode: 'A091682503024', cost: 100, price: 150, stock: 24, lowStock: 5, active: true, weight: '300g', unit: '包', veget: '全素', validDate: '20261231', category: '一般類', note: '', print: 3 },
+  { company: '崇元', supplier: '崇元', name: '雙棗夾核桃禮盒', barcode: 'A091682503099', cost: 180, price: 250, stock: 12, lowStock: 3, active: true, weight: '500g', unit: '盒', veget: '全素', validDate: '20270331', category: '禮盒類', note: '熱銷推薦', print: 2 }
 ];
 
 function buildInitialWorkbookData(rows = DEFAULT_SAMPLE_ROWS) {
@@ -264,7 +270,12 @@ const COL_ALIAS = {
   '單位': 'unit', 'unit': 'unit',
   '素別': 'veget', '素食': 'veget', 'veget': 'veget',
   '效期': 'validDate', '有效日期': 'validDate', 'valid_date': 'validDate',
+  '備註': 'note', '第3行': 'note', 'note': 'note',
   '分類': 'category', 'category': 'category',
+  '成本': 'cost', 'cost': 'cost',
+  '庫存': 'stock', 'stock': 'stock',
+  '低庫存': 'lowStock', '低庫存警戒': 'lowStock', 'lowStock': 'lowStock',
+  '啟用': 'active', '啟用狀態': 'active', 'active': 'active',
   '印張數': 'print', '張數': 'print', '份數': 'print', 'print': 'print', 'count': 'print', 'qty': 'print'
 };
 
@@ -384,9 +395,14 @@ $('sh-load-products').onclick = async () => {
     if (!products.length) return toast('商品主檔目前沒有資料');
     const rows = products.map(p => ({
       company: p.supplier || '崇元',
+      supplier: p.supplier || '崇元',
       name: p.name || '',
       barcode: p.barcode || '',
+      cost: Number(p.cost) || 0,
       price: Number(p.price) || 0,
+      stock: Number(p.stock) || 0,
+      lowStock: Number(p.lowStock) || 0,
+      active: p.active !== false,
       weight: p.spec || p.weight || '',
       unit: p.unit || '包',
       veget: p.veget || '全素',

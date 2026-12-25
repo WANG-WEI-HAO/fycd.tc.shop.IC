@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.28.1';
+} from './config.js?v=1.28.2';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.28.1';
+} from './receipt.js?v=1.28.2';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.28.1';
+} from './firebase.js?v=1.28.2';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.28.1';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.28.1';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.28.1';
+} from './utils.js?v=1.28.2';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.28.2';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.28.2';
 
 let initialRoutePending = parseRoute();
 
@@ -4160,7 +4160,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.28.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.28.2: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4274,7 +4274,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.28.1: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.28.2: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4336,7 +4336,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.28.1: 低庫存叫貨清單 ----------------
+// ---------------- v1.28.2: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4409,7 +4409,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.28.1: 批次實盤模式 ----------------
+// ---------------- v1.28.2: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4516,7 +4516,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.28.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.28.2: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
