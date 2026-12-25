@@ -2,7 +2,7 @@ import {
   BOOTSTRAP_ADMIN_EMAILS,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.24.16';
+} from '../config.js?v=1.24.17';
 import {
   auth,
   db,
@@ -19,14 +19,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.24.16';
-import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.16';
-import { initPWA } from '../pwa.js?v=1.24.16';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.16';
-import { parseBtwFile } from './btw-parser.js?v=1.24.16';
-import { parseDocxFile } from './docx-parser.js?v=1.24.16';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.16';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.16';
+} from '../firebase.js?v=1.24.17';
+import { fmtTime, getTaipeiDateISO } from '../utils.js?v=1.24.17';
+import { initPWA } from '../pwa.js?v=1.24.17';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.24.17';
+import { parseBtwFile } from './btw-parser.js?v=1.24.17';
+import { parseDocxFile } from './docx-parser.js?v=1.24.17';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.24.17';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.17';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -43,7 +43,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.24.16';
+} from './tspl-webusb.js?v=1.24.17';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -663,22 +663,37 @@ function attachExistingGuideInteractions(el, axis, idx) {
 
 function resolveTableCellText(rawText, rec) {
   const r = rec || {};
+  const hasRealRec = Object.keys(r).length > 0;
+  let hadEmptyToken = false;
+  const pick = (val, fallback) => {
+    const out = val !== undefined && val !== null ? String(val).trim() : (hasRealRec ? '' : fallback);
+    if (!out) hadEmptyToken = true;
+    return out;
+  };
   const mapToken = k => {
     const key = k.trim();
-    if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商') return r.company ?? r.supplier ?? '崇元';
-    if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱') return r.porduct_name ?? r.product_name ?? '示範商品';
-    if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格') return r.weight ?? r.spec ?? '300g';
-    if (key === 'unit' || key === '單位') return r.unit ?? '包';
-    if (key === 'veget' || key === '素食' || key === '素別') return r.veget ?? '全素';
-    if (key === 'price' || key === '售價' || key === '訂價' || key === '價格') return r.price ?? '250';
-    if (key === 'barcode' || key === '條碼') return r.barcode ?? '471000000001';
-    if (key === 'category' || key === '分類') return r.category ?? '一般類';
-    if (key === 'valid_date' || key === '效期') return r.valid_date ?? '';
-    return r[key] ?? '';
+    if (key === 'company' || key === '公司' || key === 'supplier' || key === '供應商' || key === '品牌') return pick(r.company ?? r.supplier, '崇元');
+    if (key === 'product_name' || key === 'porduct_name' || key === '品名' || key === '商品名稱' || key === '名稱') return pick(r.porduct_name ?? r.product_name ?? r.name, '示範商品');
+    if (key === 'weight' || key === '重量' || key === 'spec' || key === '規格' || key === '容量') return pick(r.weight ?? r.spec, '300g');
+    if (key === 'unit' || key === '單位' || key === '包裝') return pick(r.unit, '包');
+    if (key === 'veget' || key === '素食' || key === '素別' || key === '素食別') return pick(r.veget, '全素');
+    if (key === 'price' || key === '售價' || key === '訂價' || key === '價格' || key === '單價') return pick(r.price, '250');
+    if (key === 'barcode' || key === '條碼' || key === '商品條碼') return pick(r.barcode, '471000000001');
+    if (key === 'category' || key === '分類') return pick(r.category, '一般類');
+    if (key === 'valid_date' || key === '效期' || key === '有效日期') return pick(r.valid_date, '');
+    return pick(r[key], '');
   };
-  return String(rawText ?? '')
+  let out = String(rawText ?? '')
     .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, k) => mapToken(k))
     .replace(/«\s*([^»]+?)\s*»/g, (_, k) => mapToken(k));
+  // 若有佔位符為空值，自動收合多餘斜線分隔符（例：150g//全素 → 150g/全素，300g/ → 300g）
+  if (hadEmptyToken) {
+    out = out
+      .split(/\r?\n/)
+      .map(line => line.replace(/\/{2,}/g, '/').replace(/^\s*\/\s*|\s*\/\s*$/g, '').trim())
+      .join('\n');
+  }
+  return out;
 }
 
 function buildTableHtml(obj, rec, isPrint, ppm) {
@@ -2347,6 +2362,10 @@ async function executeBrowserPrint() {
   const marginT = Number(p.marginTop) || 0;
   const offX = Number(p.offsetX) || 0;
   const offY = Number(p.offsetY) || 0;
+  const alignCenter = $('pr-align-center') ? $('pr-align-center').checked : Boolean(p.alignSheetCenter);
+  const cutLineStyle = $('pr-cut-line')?.value || p.cutLineStyle || 'none';
+  const totalGridW = cols * labelW + Math.max(0, cols - 1) * gapH;
+  const effectiveMarginL = alignCenter ? Math.max(0, (pageW - totalGridW) / 2) : marginL;
 
   $('bt-dynamic-page-style').textContent = `@page { size: ${buildCssPageSizeRule(pageW, pageH)}; margin: 0; }`;
 
@@ -2364,8 +2383,23 @@ async function executeBrowserPrint() {
       if (!cell) return;
       const rIdx = Math.floor(slotIdx / cols);
       const cIdx = slotIdx % cols;
-      const baseLeftMm = marginL + cIdx * (labelW + gapH) + offX;
+      const baseLeftMm = effectiveMarginL + cIdx * (labelW + gapH) + offX;
       const baseTopMm = marginT + rIdx * (labelH + gapV) + offY;
+
+      if (cutLineStyle === 'dashed' || cutLineStyle === 'solid') {
+        const cutBox = document.createElement('div');
+        cutBox.style.position = 'absolute';
+        cutBox.style.left = `${baseLeftMm.toFixed(3)}mm`;
+        cutBox.style.top = `${baseTopMm.toFixed(3)}mm`;
+        cutBox.style.width = `${labelW.toFixed(3)}mm`;
+        cutBox.style.height = `${labelH.toFixed(3)}mm`;
+        cutBox.style.boxSizing = 'border-box';
+        cutBox.style.pointerEvents = 'none';
+        cutBox.style.border = cutLineStyle === 'dashed'
+          ? '0.2mm dashed #94a3b8'
+          : '0.25mm solid #64748b';
+        rowDiv.appendChild(cutBox);
+      }
 
       // 若為跨分類混批且同紙張規格，依商品分類動態切換雲端對應子範本
       const recCat = String(cell.record?.category || '').trim();
@@ -5176,7 +5210,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.24.16 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.24.17 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -5723,7 +5757,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.24.16 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.24.17 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
