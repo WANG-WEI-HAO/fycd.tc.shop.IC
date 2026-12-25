@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.31.0';
+} from './config.js?v=1.31.1';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.31.0';
+} from './receipt.js?v=1.31.1';
 import {
   app,
   auth,
@@ -50,7 +50,7 @@ import {
   query,
   orderBy,
   getGenerativeModel
-} from './firebase.js?v=1.31.0';
+} from './firebase.js?v=1.31.1';
 import {
   $,
   fmtTime,
@@ -70,9 +70,9 @@ import {
   uiAlert,
   uiConfirm,
   uiPrompt
-} from './utils.js?v=1.31.0';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.0';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.0';
+} from './utils.js?v=1.31.1';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.31.1';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.31.1';
 
 let initialRoutePending = parseRoute();
 
@@ -3391,6 +3391,10 @@ if ($('execute-danger-wipe-btn')) {
     if (($('danger-confirm-input')?.value || '').trim() !== '確認清空') return;
     const selected = Array.from(document.querySelectorAll('.dz-chk:checked')).map(c => c.value);
     if (!selected.length) return;
+    // 第二次確認（高危險操作需二次確認）
+    const labelMap = { products: '商品主檔', suppliers: '供應商', sales: '銷售與退貨紀錄', batches: '進貨紀錄', inventory_adjustments: '盤點調整紀錄', daily_closes_and_counters: '日結紀錄與單號計數器', held_orders: '保留訂單' };
+    const names = selected.map(k => labelMap[k] || k).join('、');
+    if (!window.confirm(`⚠ 第二次確認\n\n即將永久清空：${names}\n\n此動作無法復原（欄位表頭會保留）。\n確定要執行嗎？`)) return;
     const btn = $('execute-danger-wipe-btn');
     btn.disabled = true;
     btn.textContent = '清空中…';
@@ -4242,7 +4246,7 @@ if ($('ai-result-form')) {
   };
 }
 
-// ---------------- v1.31.0: 單品折扣彈窗 + 整單折讓監聽 ----------------
+// ---------------- v1.31.1: 單品折扣彈窗 + 整單折讓監聽 ----------------
 let discTargetIdx = -1;
 let discMode = 'percent'; // 'percent' | 'amount' | 'price'
 
@@ -4356,7 +4360,7 @@ if ($('apply-discount-btn')) $('apply-discount-btn').onclick = () => {
 };
 if ($('order-discount-input')) $('order-discount-input').addEventListener('input', renderPOS);
 
-// ---------------- v1.31.0: 進貨單紅字作廢沖銷 ----------------
+// ---------------- v1.31.1: 進貨單紅字作廢沖銷 ----------------
 async function voidBatch(batchId) {
   if (!currentUser || !getEffectiveAccess().isAdmin) return;
   const orig = batches.find(b => b.id === batchId);
@@ -4418,7 +4422,7 @@ async function voidBatch(batchId) {
   }
 }
 
-// ---------------- v1.31.0: 低庫存叫貨清單 ----------------
+// ---------------- v1.31.1: 低庫存叫貨清單 ----------------
 let restockQtyMap = new Map();
 function getLowStockItems() {
   return products
@@ -4491,7 +4495,7 @@ if ($('restock-csv-btn')) $('restock-csv-btn').onclick = () => {
   downloadCSV(`叫貨清單_${getTaipeiDateISO()}.csv`, rows);
 };
 
-// ---------------- v1.31.0: 批次實盤模式 ----------------
+// ---------------- v1.31.1: 批次實盤模式 ----------------
 const batchStocktakeMap = new Map();
 function renderBatchStocktake() {
   const tb = $('bst-tbody');
@@ -4598,7 +4602,7 @@ if ($('bst-commit-btn')) $('bst-commit-btn').onclick = async () => {
   }
 };
 
-// ---------------- v1.31.0: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
+// ---------------- v1.31.1: 近 14 日營收趨勢 SVG 圖表 + 付款佔比 + JSON 備份 ----------------
 function renderTrendChart() {
   const wrap = $('revenue-trend-svg');
   const mixEl = $('payment-mix-bar');
