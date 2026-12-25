@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.27.3';
+} from '../config.js?v=1.27.4';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.27.3';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.3';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.3';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.3';
-import { parseBtwFile } from './btw-parser.js?v=1.27.3';
-import { parseDocxFile } from './docx-parser.js?v=1.27.3';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.3';
+} from '../firebase.js?v=1.27.4';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.4';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.4';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.4';
+import { parseBtwFile } from './btw-parser.js?v=1.27.4';
+import { parseDocxFile } from './docx-parser.js?v=1.27.4';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.4';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.27.3';
+} from './tspl-webusb.js?v=1.27.4';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -942,6 +942,46 @@ function getActiveTableTargetCells(obj) {
   return [{ r: 0, c: 0 }];
 }
 
+function ensureCellObj(obj, r, c) {
+  obj.cells = Array.isArray(obj.cells) ? obj.cells : [];
+  if (!Array.isArray(obj.cells[r])) obj.cells[r] = [];
+  let raw = obj.cells[r][c];
+  if (!raw || typeof raw !== 'object') {
+    raw = {
+      vAlign: 'middle',
+      hAlign: 'left',
+      paddingMm: 1.5,
+      runs: [{ text: String(raw ?? ''), font: 'Microsoft JhengHei', weight: 400, sizePt: Number(obj.fontPt) || 8, color: '#000000' }]
+    };
+    obj.cells[r][c] = raw;
+  }
+  if (!Array.isArray(raw.runs) || !raw.runs.length) {
+    raw.runs = [{ text: String(raw.text ?? ''), font: 'Microsoft JhengHei', weight: 400, sizePt: Number(obj.fontPt) || 8, color: '#000000' }];
+  }
+  return raw;
+}
+
+function syncCellInlineRichUI(obj) {
+  if (!obj || obj.type !== 'table') return;
+  const target = getActiveTableTargetCells(obj)[0] || { r: 0, c: 0 };
+  if ($('insp-cell-badge')) $('insp-cell-badge').textContent = `R${target.r + 1} C${target.c + 1}`;
+  const raw = obj.cells?.[target.r]?.[target.c];
+  const isObj = raw && typeof raw === 'object';
+  const runs = isObj && Array.isArray(raw.runs) ? raw.runs : null;
+  const firstRun = runs?.[0] || null;
+  const fullText = runs ? runs.map(x => x.text ?? '').join('') : String(isObj ? (raw.text ?? '') : (raw ?? ''));
+  if ($('insp-cell-text') && document.activeElement !== $('insp-cell-text')) $('insp-cell-text').value = fullText;
+  if ($('insp-cell-font')) $('insp-cell-font').value = firstRun?.font || 'Microsoft JhengHei';
+  if ($('insp-cell-pt') && document.activeElement !== $('insp-cell-pt')) $('insp-cell-pt').value = firstRun?.sizePt ?? Number(obj.fontPt) ?? 10;
+  if ($('insp-cell-bold')) $('insp-cell-bold').classList.toggle('active', Boolean((Number(firstRun?.weight) || 400) >= 700 || firstRun?.bold));
+  if ($('insp-cell-italic')) $('insp-cell-italic').classList.toggle('active', Boolean(firstRun?.italic));
+  if ($('insp-cell-under')) $('insp-cell-under').classList.toggle('active', Boolean(firstRun?.underline));
+  if ($('insp-cell-color')) $('insp-cell-color').value = firstRun?.color || '#000000';
+  if ($('insp-cell-bg')) $('insp-cell-bg').value = (isObj && raw.bgColor) ? raw.bgColor : '#ffffff';
+  if ($('insp-cell-halign')) $('insp-cell-halign').value = (isObj && (raw.hAlign || raw.align)) || 'left';
+  if ($('insp-cell-valign')) $('insp-cell-valign').value = (isObj && raw.vAlign) || 'middle';
+}
+
 function syncTblSideUI(obj) {
   if (!obj || obj.type !== 'table') return;
   const isAll = activeTblSides.has('all') || activeTblSides.size === 0;
@@ -1761,8 +1801,9 @@ function attachObjectInteractions(el, obj) {
           toast('info', `已框選 R${rng.rMin + 1}C${rng.cMin + 1}～R${rng.rMax + 1}C${rng.cMax + 1}（共 ${rng.count} 格），按「合併選取」或長按即可操作`);
         } else if (!cellMoved && clickWasAlreadySelected && !wasDoubleClickPending) {
           scheduleToggleDeselect(obj.id);
-        } else if (!cellMoved && typeof syncTblSideUI === 'function') {
-          syncTblSideUI(obj);
+        } else if (!cellMoved) {
+          if (typeof syncTblSideUI === 'function') syncTblSideUI(obj);
+          if (typeof syncCellInlineRichUI === 'function') syncCellInlineRichUI(obj);
         }
       };
 
@@ -2228,6 +2269,7 @@ function renderInspector() {
     if ($('insp-tbl-rows')) $('insp-tbl-rows').value = rows;
     if ($('insp-tbl-cols')) $('insp-tbl-cols').value = cols;
     syncTblSideUI(obj);
+    syncCellInlineRichUI(obj);
     if ($('insp-tbl-pt')) $('insp-tbl-pt').value = Number(obj.fontPt) || 8;
     if ($('insp-tbl-header')) $('insp-tbl-header').checked = Boolean(obj.headerRow);
     if ($('insp-tbl-hbg')) $('insp-tbl-hbg').value = obj.headerBg || '#1e293b';
@@ -4190,6 +4232,59 @@ window.addEventListener('resize', () => {
 });
 
 // 手機／平板滑出式抽屜與選取物件懸浮操作膠囊綁定
+// 桌面左右面板收合 + 所有彈跳視窗 ICON 收合按鈕
+(() => {
+  const mainEl = document.querySelector('.bt-main');
+  const syncCollapseTabs = () => {
+    if (!mainEl) return;
+    $('btn-expand-left')?.classList.toggle('hidden', !mainEl.classList.contains('is-left-collapsed'));
+    $('btn-expand-right')?.classList.toggle('hidden', !mainEl.classList.contains('is-right-collapsed'));
+    if (zoomMode === 'fit') renderCanvas();
+    else { renderRulers(); syncGuidesPosition(); }
+  };
+  $('btn-desktop-collapse-left')?.addEventListener('click', () => {
+    mainEl?.classList.add('is-left-collapsed');
+    syncCollapseTabs();
+  });
+  $('btn-expand-left')?.addEventListener('click', () => {
+    mainEl?.classList.remove('is-left-collapsed');
+    syncCollapseTabs();
+  });
+  $('btn-desktop-collapse-right')?.addEventListener('click', () => {
+    mainEl?.classList.add('is-right-collapsed');
+    syncCollapseTabs();
+  });
+  $('btn-expand-right')?.addEventListener('click', () => {
+    mainEl?.classList.remove('is-right-collapsed');
+    syncCollapseTabs();
+  });
+
+  document.querySelectorAll('.bt-dialog').forEach(dlg => {
+    const head = dlg.querySelector('.bt-dialog-head');
+    if (!head || head.querySelector('.bt-modal-collapse-btn')) return;
+    const closeBtn = head.querySelector('[data-close-modal], button');
+    const colBtn = document.createElement('button');
+    colBtn.type = 'button';
+    colBtn.className = 'bt-modal-collapse-btn';
+    colBtn.title = '收合／展開視窗';
+    colBtn.setAttribute('aria-label', '收合／展開視窗');
+    colBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+    colBtn.onclick = e => {
+      e.stopPropagation();
+      dlg.classList.toggle('is-collapsed');
+    };
+    if (closeBtn) {
+      const wrap = document.createElement('span');
+      wrap.className = 'bt-dialog-head-actions';
+      closeBtn.parentNode.insertBefore(wrap, closeBtn);
+      wrap.appendChild(colBtn);
+      wrap.appendChild(closeBtn);
+    } else {
+      head.appendChild(colBtn);
+    }
+  });
+})();
+
 $('btn-toggle-left-drawer')?.addEventListener('click', () => openMobileDrawer('left'));
 $('btn-toggle-right-drawer')?.addEventListener('click', () => openMobileDrawer('right'));
 $('btn-close-left-drawer')?.addEventListener('click', closeMobileDrawers);
@@ -4202,7 +4297,7 @@ $('bt-float-del-btn')?.addEventListener('click', deleteSelectedObject);
 // 4) 畫布區：Ctrl + 滑鼠拖曳直接拉出參考線；一般點擊空白取消選取；雙擊（含觸控連點兩下）空白開啟頁面設定
 const isCanvasBlankTarget = t => {
   if (!t || !t.closest) return false;
-  if (t.closest('.bt-obj, .bt-handle, .bt-stage-handle, .bt-margin-line, .bt-guide-line, #bt-pack-nudge-bar, button, input, select, textarea, a')) return false;
+  if (t.closest('#bt-label-stage .bt-obj, .bt-handle, .bt-stage-handle, .bt-margin-line, .bt-guide-line, #bt-pack-nudge-bar, button, input, select, textarea, a')) return false;
   return Boolean(t.closest('#bt-canvas-scroll, #view-design'));
 };
 
@@ -4500,6 +4595,46 @@ if ($('insp-tbl-pt')) $('insp-tbl-pt').oninput = e => { const o = getSelectedObj
 if ($('insp-tbl-header')) $('insp-tbl-header').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'table') { pushUndo(); o.headerRow = e.target.checked; renderCanvasKeepFocus(); } };
 if ($('insp-tbl-hbg')) $('insp-tbl-hbg').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.headerBg = e.target.value; renderCanvasKeepFocus(); } };
 if ($('insp-tbl-hfg')) $('insp-tbl-hfg').oninput = e => { const o = getSelectedObj(); if (o && o.type === 'table') { o.headerColor = e.target.value; renderCanvasKeepFocus(); } };
+
+// 右側面板：儲存格即時文字／富文字樣式監聽（無須另外開彈跳視窗）
+function updateActiveCellsStyle(fn) {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'table') return;
+  const targets = getActiveTableTargetCells(o);
+  targets.forEach(({ r, c }) => {
+    const cell = ensureCellObj(o, r, c);
+    fn(cell, o);
+  });
+  syncCellInlineRichUI(o);
+  renderCanvasKeepFocus();
+}
+if ($('insp-cell-text')) $('insp-cell-text').oninput = e => {
+  const o = getSelectedObj();
+  if (!o || o.type !== 'table') return;
+  const val = e.target.value;
+  const targets = getActiveTableTargetCells(o);
+  targets.forEach(({ r, c }) => {
+    const cell = ensureCellObj(o, r, c);
+    if (cell.runs.length <= 1) {
+      cell.runs[0] = { ...cell.runs[0], text: val };
+    } else {
+      const styleRef = { ...cell.runs[0] };
+      cell.runs = [{ ...styleRef, text: val }];
+    }
+    delete cell.text;
+  });
+  renderCanvasKeepFocus();
+};
+if ($('insp-cell-font')) $('insp-cell-font').onchange = e => { pushUndo(); updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.font = e.target.value; })); };
+if ($('insp-cell-pt')) $('insp-cell-pt').oninput = e => { const pt = Math.max(4, Number(e.target.value) || 10); updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.sizePt = pt; })); };
+if ($('insp-cell-bold')) $('insp-cell-bold').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const isB = (Number(c.runs[0]?.weight) || 400) >= 700 || c.runs[0]?.bold; c.runs.forEach(rn => { rn.weight = isB ? 400 : 800; rn.bold = !isB; }); }); };
+if ($('insp-cell-italic')) $('insp-cell-italic').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !c.runs[0]?.italic; c.runs.forEach(rn => { rn.italic = next; }); }); };
+if ($('insp-cell-under')) $('insp-cell-under').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { const next = !c.runs[0]?.underline; c.runs.forEach(rn => { rn.underline = next; }); }); };
+if ($('insp-cell-color')) $('insp-cell-color').oninput = e => updateActiveCellsStyle(c => c.runs.forEach(rn => { rn.color = e.target.value; }));
+if ($('insp-cell-bg')) $('insp-cell-bg').oninput = e => updateActiveCellsStyle(c => { c.bgColor = e.target.value; });
+if ($('insp-cell-bg-clear')) $('insp-cell-bg-clear').onclick = () => { pushUndo(); updateActiveCellsStyle(c => { delete c.bgColor; }); };
+if ($('insp-cell-halign')) $('insp-cell-halign').onchange = e => { pushUndo(); updateActiveCellsStyle(c => { c.hAlign = e.target.value; c.align = e.target.value; }); };
+if ($('insp-cell-valign')) $('insp-cell-valign').onchange = e => { pushUndo(); updateActiveCellsStyle(c => { c.vAlign = e.target.value; }); };
 
 // 圖片樣式屬性監聽
 if ($('insp-img-fit')) $('insp-img-fit').onchange = e => { const o = getSelectedObj(); if (o && o.type === 'image') { pushUndo(); o.fit = e.target.value; renderCanvas(); } };
@@ -7315,7 +7450,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.27.3 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.27.4 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7862,7 +7997,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.27.3 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.27.4 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.27.3" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.27.4" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.27.3</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.27.4</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -179,7 +179,19 @@
     <!-- 中央主工作區 -->
     <div class="bt-main">
       <!-- 【區域 2：左側工具箱與資料來源窗格】 -->
+      <button type="button" id="btn-expand-left" class="bt-pane-expand-tab left hidden" title="展開左側工具箱">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <button type="button" id="btn-expand-right" class="bt-pane-expand-tab right hidden" title="展開右側屬性面板">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
       <aside id="bt-left-pane" class="bt-left-pane">
+        <div class="bt-pane-desktop-bar">
+          <span>🧰 元件與欄位</span>
+          <button type="button" id="btn-desktop-collapse-left" class="bt-icon-collapse-btn" title="收合左側面板">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+        </div>
         <div class="bt-drawer-head">
           <strong>🧰 元件工具箱與資料欄位</strong>
           <button type="button" class="bt-btn bt-btn-outline" id="btn-close-left-drawer">✕ 收合</button>
@@ -338,6 +350,12 @@
 
       <!-- 【區域 4：右側物件屬性與快速座標微調窗格】 -->
       <aside id="bt-right-pane" class="bt-right-pane">
+        <div class="bt-pane-desktop-bar">
+          <button type="button" id="btn-desktop-collapse-right" class="bt-icon-collapse-btn" title="收合右側面板">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <span>🎛 屬性與樣式</span>
+        </div>
         <div class="bt-drawer-head">
           <strong>⚙ 範本與物件屬性設定</strong>
           <button type="button" class="bt-btn bt-btn-primary" id="btn-close-right-drawer">✓ 完成</button>
@@ -644,6 +662,46 @@
               <label style="font-size:11px;font-weight:700;color:#334155;white-space:nowrap;">操作格：</label>
               <select id="insp-tbl-target-cell" class="bt-select-sm" style="flex:1;min-width:90px;"></select>
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-select-all" style="font-size:11px;padding:2px 6px;white-space:nowrap;border-color:#0f172a;color:#0f172a;font-weight:700;" title="一鍵選取畫布上的全部表格">⬚ 全選表格</button>
+            </div>
+            <div id="insp-tbl-cell-rich-box" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:7px;margin-bottom:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                <span style="font-size:11px;font-weight:800;color:#0f172a;">✎ 儲存格即時文字／富文字</span>
+                <span id="insp-cell-badge" style="font-size:10.5px;color:#0284c7;font-weight:700;">R1 C1</span>
+              </div>
+              <textarea id="insp-cell-text" rows="2" placeholder="輸入儲存格文字或 {{product_name}}" class="bt-input-sm" style="width:100%;height:auto;padding:4px 6px;margin-bottom:5px;font-size:12px;resize:vertical;"></textarea>
+              <div class="bt-prop-2col" style="margin-bottom:5px;">
+                <select id="insp-cell-font" class="bt-select-sm" style="width:100%;" title="儲存格字體">
+                  <option value="Noto Sans TC">思源黑體</option>
+                  <option value="Microsoft JhengHei">微軟正黑體</option>
+                  <option value="PMingLiU">新細明體</option>
+                  <option value="DFKai-SB">標楷體</option>
+                  <option value="Arial">Arial</option>
+                </select>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input id="insp-cell-pt" type="number" step="0.5" min="4" max="150" value="12" class="bt-input-sm" style="width:100%;" title="字級 (pt)" />
+                  <span style="font-size:10.5px;color:#64748b;">pt</span>
+                </div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:5px;">
+                <button type="button" class="bt-btn bt-btn-outline" id="insp-cell-bold" style="padding:2px 7px;font-size:11px;" title="粗體"><b>B</b></button>
+                <button type="button" class="bt-btn bt-btn-outline" id="insp-cell-italic" style="padding:2px 7px;font-size:11px;" title="斜體"><i>I</i></button>
+                <button type="button" class="bt-btn bt-btn-outline" id="insp-cell-under" style="padding:2px 7px;font-size:11px;" title="底線"><u>U</u></button>
+                <input id="insp-cell-color" type="color" value="#000000" class="bt-input-sm" style="width:28px;height:24px;padding:1px;" title="文字顏色" />
+                <input id="insp-cell-bg" type="color" value="#ffffff" class="bt-input-sm" style="width:28px;height:24px;padding:1px;" title="儲存格底色" />
+                <button type="button" class="bt-btn bt-btn-outline" id="insp-cell-bg-clear" style="padding:2px 5px;font-size:10.5px;" title="清除底色">無底</button>
+              </div>
+              <div class="bt-prop-2col">
+                <select id="insp-cell-halign" class="bt-select-sm" style="width:100%;" title="水平對齊">
+                  <option value="left">⬅ 靠左</option>
+                  <option value="center">↔ 置中</option>
+                  <option value="right">➡ 靠右</option>
+                </select>
+                <select id="insp-cell-valign" class="bt-select-sm" style="width:100%;" title="垂直對齊">
+                  <option value="top">⬆ 靠上</option>
+                  <option value="middle">↕ 垂直置中</option>
+                  <option value="bottom">⬇ 靠下</option>
+                </select>
+              </div>
             </div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
               <button type="button" class="bt-btn bt-btn-outline" id="btn-tbl-add-line" style="font-size:11px;padding:2px 6px;border-color:#059669;color:#065f46;background:#ecfdf5;font-weight:700;" title="在目前選取的儲存格內多加一行文字或動態欄位">➕ 此格多加一行</button>
@@ -1503,6 +1561,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.27.3"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.27.4"></script>
 </body>
 </html>
