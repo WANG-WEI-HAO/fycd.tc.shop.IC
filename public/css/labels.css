@@ -203,6 +203,16 @@ input, select, textarea { font-family: inherit; user-select: text; }
   cursor: pointer;
   white-space: nowrap;
 }
+.bt-more-item.active {
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: 700;
+}
+.bt-more-sep {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 3px 4px;
+}
 .bt-more-item:hover {
   background: var(--bt-blue-light);
   color: var(--bt-blue);

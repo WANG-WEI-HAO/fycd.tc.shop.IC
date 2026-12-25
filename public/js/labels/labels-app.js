@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.27.0';
+} from '../config.js?v=1.27.1';
 import {
   auth,
   db,
@@ -20,14 +20,14 @@ import {
   orderBy,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.27.0';
-import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.0';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.0';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.0';
-import { parseBtwFile } from './btw-parser.js?v=1.27.0';
-import { parseDocxFile } from './docx-parser.js?v=1.27.0';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.0';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.0';
+} from '../firebase.js?v=1.27.1';
+import { fmtTime, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt } from '../utils.js?v=1.27.1';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.27.1';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.27.1';
+import { parseBtwFile } from './btw-parser.js?v=1.27.1';
+import { parseDocxFile } from './docx-parser.js?v=1.27.1';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.27.1';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.27.1';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -44,7 +44,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.27.0';
+} from './tspl-webusb.js?v=1.27.1';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -5709,35 +5709,46 @@ $('btn-apply-page-setup').onclick = () => {
   }
 };
 
-// 整併後單一工具列與「⚙ 更多 ▾」收納選單綁定
+// 整併分組後工具列下拉選單控制器（檔案 / 版面與套板 / 工具 / 對齊樣式）
+function closeAllToolbarDropdowns() {
+  document.querySelectorAll('[data-tb-dd]').forEach(btn => {
+    btn.classList.remove('active');
+    const menu = $(btn.dataset.tbDd);
+    if (menu) menu.classList.add('hidden');
+  });
+}
 function closeMoreMenu() {
-  $('tb-more-menu')?.classList.add('hidden');
-  $('tb-more-btn')?.classList.remove('active');
+  closeAllToolbarDropdowns();
 }
 
-if ($('tb-more-btn')) {
-  $('tb-more-btn').onclick = e => {
+document.querySelectorAll('[data-tb-dd]').forEach(btn => {
+  const menuId = btn.dataset.tbDd;
+  const menu = $(menuId);
+  if (!menu) return;
+  btn.addEventListener('click', e => {
     e.stopPropagation();
-    const menu = $('tb-more-menu');
-    if (!menu) return;
     const opening = menu.classList.contains('hidden');
-    if (!opening) {
-      closeMoreMenu();
-      return;
-    }
-    const r = $('tb-more-btn').getBoundingClientRect();
-    const menuW = 216;
+    closeAllToolbarDropdowns();
+    if (!opening) return;
+    const r = btn.getBoundingClientRect();
+    const menuW = 224;
     const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, r.left));
     menu.style.top = `${Math.round(r.bottom + 4)}px`;
     menu.style.left = `${Math.round(left)}px`;
     menu.classList.remove('hidden');
-    $('tb-more-btn').classList.add('active');
-  };
-}
+    btn.classList.add('active');
+  });
+  menu.addEventListener('click', e => {
+    const item = e.target.closest?.('.bt-more-item');
+    if (item && item.id !== 'tb-resize-mode-toggle' && item.id !== 'tb-lock-page-toggle') {
+      closeAllToolbarDropdowns();
+    }
+  });
+});
 document.addEventListener('click', e => {
-  const menu = $('tb-more-menu');
-  if (!menu || menu.classList.contains('hidden')) return;
-  if (!menu.contains(e.target) && e.target !== $('tb-more-btn')) closeMoreMenu();
+  if (!e.target.closest?.('.bt-more-popover') && !e.target.closest?.('[data-tb-dd]')) {
+    closeAllToolbarDropdowns();
+  }
 });
 
 if ($('tb-new-blank')) $('tb-new-blank').onclick = openNewBlankFileWizard;
@@ -7223,7 +7234,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.27.0 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.27.1 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -7770,7 +7781,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.27.0 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.27.1 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },

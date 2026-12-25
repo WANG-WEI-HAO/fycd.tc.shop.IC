@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.27.0" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.27.1" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
@@ -33,7 +33,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.27.0</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.27.1</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -48,18 +48,14 @@
         </div>
       </div>
 
-      <!-- 整併後單一快捷工具列（無重複按鈕：檔案 / 版面與 A4·A5 放大 / 列印 / 更多工具 / 縮放與格式） -->
+      <!-- 整併分組後單一快捷工具列（常用操作直出 + 檔案／版面／工具／對齊下拉選單） -->
       <div class="bt-toolbar">
         <button type="button" class="bt-btn bt-btn-primary" id="tb-quick-shelf" style="background:#059669;border-color:#047857;font-weight:800;" title="最簡單流程：直接從系統現有商品勾選，一鍵套印貨架小卡（130.7×27.8）或大卡（130.7×40.75）">🏷 選商品印貨架卡</button>
-        <span class="bt-tool-sep"></span>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-new-blank" title="開新空白標籤或 A4/A5 頁面 (Alt+N)">📄 開新空白</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-clear-canvas" title="清空目前畫布所有元件（保留紙張尺寸，可按 Ctrl+Z 復原）">🧹 清空</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-open-btw" title="直接匯入原版 BarTender .btw、Word 貨架價卡 .docx 或 JSON 檔 (Ctrl+O)">📂 匯入 .btw/.docx</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="menu-cloud-lib" title="開啟雲端範本庫">☁ 範本庫</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-file-btn" data-tb-dd="tb-file-menu" title="開新空白、匯入檔案、雲端範本庫、儲存與清空">📁 檔案 ▾</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-undo" title="復原 (Ctrl+Z)">↩</button>
         <button type="button" class="bt-btn bt-btn-outline" id="tb-redo" title="取消復原 (Ctrl+Y)">↪</button>
         <span class="bt-tool-sep"></span>
+
         <select id="tb-paper-select" class="bt-select-sm" style="width:176px;font-weight:700;color:#0f172a;border-color:#93c5fd;background:#eff6ff;" title="一鍵切換貨架小卡／大卡（A4橫／直皆自動排滿）、貼紙尺寸、A4 / A5 / B5 一般文件">
           <optgroup label="① 貨架價卡（A4 橫／直自動排滿）">
             <option value="shelf_small">🏷 貨架小卡 A4橫 130.7×27.8 (14張)</option>
@@ -89,19 +85,15 @@
           <option value="__custom__">📐 自訂／貨架卡排版…</option>
         </select>
         <button type="button" class="bt-btn bt-btn-primary" id="tb-auto-pack-page" style="background:#0284c7;border-color:#0369a1;font-weight:800;" title="調好表格大小後點此：自動排滿整張 A4（橫印或直印皆不浪費紙張），並讓所有商品自動依序遞補進來">⚡ 自動排滿整頁</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-page-setup" title="開啟完整頁面設定、A4/A5 貨架卡自動排版計算器與印表機設定">📐 設定</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-shelf-templates" style="border-color:#f59e0b;color:#92400e;background:#fffbeb;font-weight:700;" title="一鍵套用內建貨架標籤套板（貨架小卡 / 貨架大卡 / 標價卡 / 特價牌 / A4·A5 海報）">🧩 套板</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-flip-orient" title="一鍵切換 A4 直印 ／ 橫印，並自動重新排滿紙張不浪費空間">🔄 直/橫印</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-scale-fit" title="將目前條碼與文字一鍵等比放大／縮放至鋪滿紙張（適合放大成 A5/A4 參照單）">🔍 等比放大</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-resize-mode-toggle" data-mode="lock-font" style="border-color:#0284c7;color:#0369a1;background:#f0f9ff;font-weight:700;" title="切換拖曳標籤外框／表格角落時的縮放策略">🔒 鎖定字級</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-lock-page-toggle" style="border-color:#059669;color:#047857;background:#ecfdf5;font-weight:700;" title="鎖定頁面／紙張尺寸（如 A4、貨架小卡／大卡），避免誤拖邊緣改變紙張大小；點擊可解鎖">🔒 鎖定紙張</button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-db-setup" title="進階資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-layout-btn" data-tb-dd="tb-layout-menu" style="border-color:#f59e0b;color:#92400e;background:#fffbeb;font-weight:700;" title="貨架標籤套板、頁面設定、直橫印切換、等比放大、鎖定紙張／字級">📐 版面與套板 ▾</button>
+        <span class="bt-tool-sep"></span>
+
         <button type="button" class="bt-btn bt-btn-primary" id="tb-print-dlg">🖨 列印<span class="bt-kbd-hint"> (Ctrl+P)</span></button>
-        <button type="button" class="bt-btn bt-btn-outline" id="tb-more-btn" title="更多工具：歷史重印、連接 USB、店內列印主機、匯出 JSON">⚙ 更多 ▾</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-more-btn" data-tb-dd="tb-more-menu" title="資料庫、歷史重印、連接 USB、店內列印主機">⚙ 工具 ▾</button>
         <span class="bt-tool-sep"></span>
 
         <label style="font-size:11px;color:#475569;">縮放</label>
-        <select id="tb-zoom" class="bt-select-sm" style="width:88px;">
+        <select id="tb-zoom" class="bt-select-sm" style="width:86px;">
           <option value="fit">適應畫面</option>
           <option value="0.25">25%</option>
           <option value="0.5">50%</option>
@@ -113,28 +105,24 @@
           <option value="4">400%</option>
           <option value="5">500%</option>
         </select>
-        <button type="button" class="bt-btn bt-btn-outline hidden" id="tb-clear-guides" title="清除畫布上所有尺規參考線">📏 清除參考線</button>
         <span class="bt-tool-sep"></span>
 
         <!-- 文字快速格式列 -->
-        <select id="tb-font-family" class="bt-select-sm" title="字體" style="width:116px;">
+        <select id="tb-font-family" class="bt-select-sm" title="字體" style="width:112px;">
           <option value="Microsoft JhengHei">微軟正黑體</option>
           <option value="PMingLiU">新細明體</option>
           <option value="DFKai-SB">標楷體</option>
           <option value="Arial">Arial</option>
           <option value="Consolas">Consolas</option>
         </select>
-        <input id="tb-font-pt" type="number" step="0.5" min="3" max="300" value="8" class="bt-input-sm" style="width:58px;" title="字級 (pt，支援放大至 300pt)" />
+        <input id="tb-font-pt" type="number" step="0.5" min="3" max="300" value="8" class="bt-input-sm" style="width:54px;" title="字級 (pt，支援放大至 300pt)" />
         <span style="font-size:11px;color:#64748b;">pt</span>
-        <label style="font-size:11px;color:#475569;margin-left:2px;">字寬%</label>
-        <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:58px;" title="水平字寬縮放比例（如 69.2%）" />
+        <label style="font-size:11px;color:#475569;margin-left:2px;">寬%</label>
+        <input id="tb-width-scale" type="number" step="0.1" min="10" max="200" value="100" class="bt-input-sm" style="width:54px;" title="水平字寬縮放比例（如 69.2%）" />
         <button type="button" class="bt-btn" id="tb-bold" title="粗體"><b>B</b></button>
         <button type="button" class="bt-btn" id="tb-italic" title="斜體"><i>I</i></button>
         <button type="button" class="bt-btn" id="tb-underline" title="底線"><u>U</u></button>
-        <button type="button" class="bt-btn" id="tb-inverse" title="黑底反白">反白</button>
-        <button type="button" class="bt-btn" id="tb-align-left" title="靠左">⬅</button>
-        <button type="button" class="bt-btn" id="tb-align-center" title="置中">↔</button>
-        <button type="button" class="bt-btn" id="tb-align-right" title="靠右">➡</button>
+        <button type="button" class="bt-btn bt-btn-outline" id="tb-fmt-btn" data-tb-dd="tb-fmt-menu" title="反白與對齊方式">↔ 對齊／樣式 ▾</button>
         <label id="tb-ref-wrap" class="hidden" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#0369a1;margin-left:4px;">
           <input type="checkbox" id="tb-show-ref" checked /> 原版底圖
           <input type="range" id="tb-ref-opacity" min="10" max="90" value="42" style="width:56px;" />
@@ -142,12 +130,47 @@
       </div>
     </header>
 
-    <!-- 更多工具收納選單（避免上方出現兩排重複按鈕） -->
+    <!-- 分組下拉選單：檔案 -->
+    <div id="tb-file-menu" class="bt-more-popover hidden">
+      <button type="button" class="bt-more-item" id="tb-new-blank" title="開新空白標籤或 A4/A5 頁面 (Alt+N)">📄 開新空白</button>
+      <button type="button" class="bt-more-item" id="tb-open-btw" title="直接匯入原版 BarTender .btw、Word 貨架價卡 .docx 或 JSON 檔 (Ctrl+O)">📂 匯入 .btw／.docx／.json</button>
+      <div class="bt-more-sep"></div>
+      <button type="button" class="bt-more-item" id="menu-cloud-lib" title="開啟雲端範本庫">☁ 雲端範本庫</button>
+      <button type="button" class="bt-more-item" id="tb-save-cloud" title="儲存至雲端範本庫 (Ctrl+S)">💾 儲存至雲端</button>
+      <button type="button" class="bt-more-item" id="menu-export-json">⬇ 匯出 JSON 範本檔</button>
+      <div class="bt-more-sep"></div>
+      <button type="button" class="bt-more-item" id="tb-clear-canvas" style="color:#dc2626;" title="清空目前畫布所有元件（保留紙張尺寸，可按 Ctrl+Z 復原）">🧹 清空畫布</button>
+    </div>
+
+    <!-- 分組下拉選單：版面與套板 -->
+    <div id="tb-layout-menu" class="bt-more-popover hidden">
+      <button type="button" class="bt-more-item" id="tb-shelf-templates" style="color:#92400e;font-weight:700;">🧩 貨架標籤套板庫</button>
+      <button type="button" class="bt-more-item" id="tb-page-setup">📐 頁面與貨架卡設定</button>
+      <div class="bt-more-sep"></div>
+      <button type="button" class="bt-more-item" id="tb-flip-orient">🔄 切換 A4 直印 ／ 橫印</button>
+      <button type="button" class="bt-more-item" id="tb-scale-fit">🔍 等比放大鋪滿紙張</button>
+      <div class="bt-more-sep"></div>
+      <button type="button" class="bt-more-item" id="tb-resize-mode-toggle" data-mode="lock-font" style="color:#0369a1;font-weight:700;">🔒 鎖定字級</button>
+      <button type="button" class="bt-more-item" id="tb-lock-page-toggle" style="color:#047857;font-weight:700;">🔒 鎖定紙張</button>
+      <button type="button" class="bt-more-item hidden" id="tb-clear-guides">📏 清除參考線</button>
+    </div>
+
+    <!-- 分組下拉選單：工具 -->
     <div id="tb-more-menu" class="bt-more-popover hidden">
+      <button type="button" class="bt-more-item" id="tb-db-setup" title="進階資料庫與 Excel 連線設定 (Ctrl+D)">🗄 資料庫與 Excel 設定</button>
+      <div class="bt-more-sep"></div>
       <button type="button" class="bt-more-item" id="menu-reprint">🕘 歷史與重印紀錄</button>
       <button type="button" class="bt-more-item" id="menu-connect-usb">🔌 連接 USB 標籤機</button>
       <button type="button" class="bt-more-item" id="menu-toggle-relay-host" title="將本機設為店內無線列印主機，手機／其他 POS 可透過 Wi-Fi 遠端傳送至此標籤機自動出紙">📡 店內列印主機：關</button>
-      <button type="button" class="bt-more-item" id="menu-export-json">⬇ 匯出 JSON 範本檔</button>
+    </div>
+
+    <!-- 分組下拉選單：對齊與樣式 -->
+    <div id="tb-fmt-menu" class="bt-more-popover hidden">
+      <button type="button" class="bt-more-item" id="tb-inverse">⬛ 黑底反白</button>
+      <div class="bt-more-sep"></div>
+      <button type="button" class="bt-more-item" id="tb-align-left">⬅ 文字靠左對齊</button>
+      <button type="button" class="bt-more-item" id="tb-align-center">↔ 文字置中對齊</button>
+      <button type="button" class="bt-more-item" id="tb-align-right">➡ 文字靠右對齊</button>
     </div>
 
     <!-- 手機／平板抽屜遮罩 -->
@@ -1480,6 +1503,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.27.0"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.27.1"></script>
 </body>
 </html>
