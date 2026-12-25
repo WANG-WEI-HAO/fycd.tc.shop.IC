@@ -1,0 +1,20 @@
+[
+  {
+    "name": "delete-old-untagged",
+    "action": {
+      "type": "Delete"
+    },
+    "condition": {
+      "olderThan": "604800s"
+    }
+  },
+  {
+    "name": "keep-latest-2-versions",
+    "action": {
+      "type": "Keep"
+    },
+    "mostRecentVersions": {
+      "keepCount": 2
+    }
+  }
+]

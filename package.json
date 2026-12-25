@@ -1,13 +1,15 @@
 {
   "name": "fycd-tc-shop-ic",
   "private": true,
-  "version": "1.33.7",
+  "version": "1.34.0",
   "description": "崇元福利社智慧核 — POS 進銷存管理系統（Firebase PWA）",
   "scripts": {
     "check": "node --experimental-vm-modules scripts/check.mjs",
     "bump": "node scripts/bump.mjs",
     "deploy": "npx -y firebase-tools@latest deploy --only hosting --project fycd-tc-shop-ic --non-interactive",
-    "deploy:all": "npx -y firebase-tools@latest deploy --only auth,firestore:rules,hosting --project fycd-tc-shop-ic --non-interactive"
+    "deploy:functions": "npx -y firebase-tools@latest deploy --only functions --project fycd-tc-shop-ic --non-interactive",
+    "functions:cleanup": "gcloud artifacts repositories set-cleanup-policies gcf-artifacts --project=fycd-tc-shop-ic --location=asia-east1 --policy=functions/cleanup-policy.json --quiet",
+    "deploy:all": "npx -y firebase-tools@latest deploy --only auth,firestore:rules,functions,hosting --project fycd-tc-shop-ic --non-interactive"
   },
   "main": "service-worker.js",
   "directories": {

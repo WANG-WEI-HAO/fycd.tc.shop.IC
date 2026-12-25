@@ -15,16 +15,18 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.33.7';
+} from './config.js?v=1.34.0';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.33.7';
+} from './receipt.js?v=1.34.0';
 import {
   app,
   auth,
   db,
+  functions,
+  httpsCallable,
   getAIInstance,
   onAuthStateChanged,
   GoogleAuthProvider,
@@ -51,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.33.7';
+} from './firebase.js?v=1.34.0';
 import {
   $,
   fmtTime,
@@ -74,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.33.7';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.33.7';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.33.7';
+} from './utils.js?v=1.34.0';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.0';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.0';
 
 let initialRoutePending = parseRoute();
 
@@ -1032,8 +1034,8 @@ async function checkout() {
       btn.disabled = cart.length === 0;
       return;
     }
-    if (!acc.canDiscountOrCredit && cart.length > 4) {
-      showMsg('error', '機動志工單筆原價結帳上限為 4 項商品，請分單結帳');
+    if (!acc.canDiscountOrCredit && cart.length > 20) {
+      showMsg('error', '機動志工單筆原價結帳上限為 20 項商品，請分單結帳');
       btn.disabled = cart.length === 0;
       return;
     }
@@ -1044,7 +1046,36 @@ async function checkout() {
       discountNote: (acc.canDiscountOrCredit && ci.discountNote) ? String(ci.discountNote).slice(0, 60) : ''
     }));
 
-    const result = await runTransaction(db, async tx => {
+    // 優先走 Cloud Function（posCheckout，後端 Admin SDK 驗證：一般 50 項／志工 20 項）
+    // 若後端函式尚未部署（not-found / unimplemented），才自動退回本機交易相容模式
+    let result = null;
+    try {
+      const callCheckout = httpsCallable(functions, 'posCheckout');
+      const resp = await callCheckout({
+        payment,
+        creditCustomer,
+        discountReason,
+        orderDiscount: reqOrderDisc,
+        cashReceived: rawCashInput,
+        terminalId,
+        cashierName,
+        items: cartSnapshot
+      });
+      result = resp?.data || null;
+    } catch (cfErr) {
+      const cfCode = String(cfErr?.code || '');
+      const isNotDeployed = cfCode === 'functions/not-found' || cfCode === 'functions/unimplemented';
+      if (!isNotDeployed) throw cfErr;
+      if (!acc.canDiscountOrCredit && cartSnapshot.length > 4) {
+        throw new Error('後端結帳函式（posCheckout）尚未部署，目前機動志工單筆上限為 4 項，請分單結帳或先部署 Cloud Functions');
+      }
+      if (acc.canDiscountOrCredit && cartSnapshot.length > 10) {
+        throw new Error('後端結帳函式（posCheckout）尚未部署，若現行規則尚未更新至 50 項，請分單結帳或先部署 Cloud Functions');
+      }
+    }
+
+    if (!result) {
+      result = await runTransaction(db, async tx => {
       // 1. 先讀取所有商品與當日序號（Firestore 交易規定：所有讀取必須在寫入前）
       const seqInfo = await allocateSeqTx(tx, 'S', now);
       const prodSnaps = [];
@@ -1147,7 +1178,8 @@ async function checkout() {
       };
       tx.set(saleRef, saleData);
       return { id: saleRef.id, ...saleData, createdAt: now };
-    });
+      });
+    }
 
     cart = [];
     if ($('cash-received')) $('cash-received').value = '';

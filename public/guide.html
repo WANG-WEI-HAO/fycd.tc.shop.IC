@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.33.7</span>
+        <span class="ver-pill">v1.34.0</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -639,7 +639,7 @@
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
           <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
           <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
-          <li>一般結帳（<span class="code">pos</span>／<span class="code">admin</span>）最多 50 項，機動志工（<span class="code">staff</span>）最多 4 項。若交易超出限制，請分單結帳。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
+          <li>一般結帳（<span class="code">pos</span>／<span class="code">admin</span>）最多 <strong>50 項</strong>，機動志工（<span class="code">staff</span>）最多 <strong>20 項</strong>（由後端 Cloud Functions <span class="code">posCheckout</span> 原子驗證價格、成本、折扣權限與庫存；若後端尚未部署則自動退回相容模式）。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
           <li><strong>整單沖銷與單品部分退貨</strong>：保留原單並記錄累計退款及已退數量，可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span>，仍在商品清單內的品項才會回補庫存。舊單若已退款卻沒有退貨數量，請先人工核對。</li>
           <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除銷售資料」</strong>（預設勾選銷售與退貨紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
@@ -794,7 +794,7 @@
           <span class="tag">維護</span>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.33.7</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.0</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -812,6 +812,15 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.34.0</span><span class="changelog-date">2026-12-26</span></div>
+          <p><strong>新增 Cloud Functions 後端結帳（<span class="code">posCheckout</span>，50／20 項）與 Artifact Registry 自動清理設定</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li><strong>後端原子結帳（<span class="code">functions/index.js</span>，Node 22，<span class="code">asia-east1</span>）</strong>：所有商品單價、成本、啟用狀態、折扣權限、找零金額與庫存扣減改於伺服器端 Admin SDK 交易內完成；<strong>一般收銀（<span class="code">admin</span>／<span class="code">pos</span>）單筆上限 50 項</strong>、<strong>機動志工（<span class="code">staff</span>）單筆原價上限 20 項</strong>。</li>
+            <li><strong>平滑相容退回機制</strong>：前端 <span class="code">app.js</span> 優先呼叫 <span class="code">posCheckout</span>；若後端尚未部署（<span class="code">not-found</span>），自動退回既有本機交易相容模式。</li>
+            <li><strong>Artifact Registry 自動清理（<span class="code">functions/cleanup-policy.json</span>）</strong>：保留最新 <strong>2 個版本</strong>，超過 7 天的舊映像檔自動刪除，長期維持於每月 0.5 GB 免費額度內（可執行 <span class="code">npm run functions:cleanup</span> 套用）。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.33.7</span><span class="changelog-date">2026-12-26</span></div>

@@ -33,6 +33,10 @@ import {
   serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 import {
+  getFunctions,
+  httpsCallable
+} from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-functions.js';
+import {
   getAI,
   getGenerativeModel,
   AgentPlatformBackend
@@ -41,7 +45,7 @@ import {
   initializeAppCheck,
   ReCaptchaEnterpriseProvider
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app-check.js';
-import { FIREBASE_CONFIG, RECAPTCHA_SITE_KEY } from './config.js?v=1.33.7';
+import { FIREBASE_CONFIG, RECAPTCHA_SITE_KEY } from './config.js?v=1.34.0';
 
 export const app = initializeApp(FIREBASE_CONFIG);
 
@@ -56,6 +60,7 @@ try {
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const functions = getFunctions(app, 'asia-east1');
 
 let _firebaseAI = null;
 export function getAIInstance() {
@@ -90,6 +95,7 @@ export {
   where,
   limit,
   serverTimestamp,
+  httpsCallable,
   getAI,
   getGenerativeModel,
   AgentPlatformBackend
