@@ -1,9 +1,9 @@
 // 崇元福利社智慧核 — Univer Docs 文件工作區 (/docs)
 // 按需載入 @univerjs/preset-docs-core@0.15.5，與 POS 首頁及 /labels 條碼工作台完全隔離。
-import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.2';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.2';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.2';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.2';
+import { auth, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.3';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.3';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.24.3';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.3';
 
 const DOCS_CACHE_KEY = 'fycd_univer_doc_v1';
 const $ = id => document.getElementById(id);
@@ -202,7 +202,53 @@ try {
     applyKeyboardLock();
     toast(readMode ? '已切換為瀏覽模式（鍵盤已鎖定）' : '已切換為編輯模式（可點擊文件打字）');
   };
-  shield.addEventListener('click', () => toast('目前為瀏覽模式（鎖鍵盤）；點上方按鈕即可開啟編輯'));
+  shield.addEventListener('click', () => toast('滑動即可捲動文件；點兩下或點上方按鈕可開啟編輯'));
+
+  // 手指滑動轉譯為 Univer Docs Canvas 的 wheel 捲動事件
+  let lastX = 0;
+  let lastY = 0;
+  let moved = false;
+  let lastTapAt = 0;
+  shield.addEventListener('touchstart', e => {
+    if (!readMode || e.touches.length !== 1) return;
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+    moved = false;
+  }, { passive: true });
+  shield.addEventListener('touchmove', e => {
+    if (!readMode || e.touches.length !== 1) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    const dx = lastX - t.clientX;
+    const dy = lastY - t.clientY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+    lastX = t.clientX;
+    lastY = t.clientY;
+    const canvas = document.querySelector('#univer-doc-container canvas');
+    if (canvas) {
+      canvas.dispatchEvent(new WheelEvent('wheel', {
+        deltaX: dx * 1.4,
+        deltaY: dy * 1.4,
+        clientX: t.clientX,
+        clientY: t.clientY,
+        bubbles: true,
+        cancelable: true
+      }));
+    }
+  }, { passive: false });
+  shield.addEventListener('touchend', () => {
+    if (!readMode || moved) return;
+    const now = Date.now();
+    if (now - lastTapAt < 320) {
+      readMode = false;
+      applyKeyboardLock();
+      toast('已進入編輯模式（可點擊文件打字）');
+      lastTapAt = 0;
+    } else {
+      lastTapAt = now;
+    }
+  });
+
   applyKeyboardLock();
   setTimeout(applyKeyboardLock, 1200);
 })();

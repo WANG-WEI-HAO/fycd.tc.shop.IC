@@ -1,8 +1,8 @@
 // 崇元福利社智慧核 — Univer Sheets 完整試算表工作區 (/sheets)
 // 按需載入，與 POS 首頁及 /labels 條碼工作台完全隔離；完成後透過 localStorage 一鍵拋轉至 /labels 套印。
-import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.2';
-import { getTaipeiDateISO } from '../utils.js?v=1.24.2';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.2';
+import { auth, db, onAuthStateChanged, collection, getDocs, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.24.3';
+import { getTaipeiDateISO } from '../utils.js?v=1.24.3';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.24.3';
 
 const HANDOFF_KEY = 'fycd_label_handoff_v1';
 const SHEETS_CACHE_KEY = 'fycd_univer_workbook_v1';
@@ -360,7 +360,53 @@ try {
     applyKeyboardLock();
     toast(readMode ? '已切換為瀏覽模式（鍵盤已鎖定）' : '已切換為編輯模式（可點擊儲存格打字）');
   };
-  shield.addEventListener('click', () => toast('目前為瀏覽模式（鎖鍵盤）；點上方按鈕即可開啟編輯'));
+  shield.addEventListener('click', () => toast('滑動即可捲動試算表；點兩下或點上方按鈕可開啟編輯'));
+
+  // 手指滑動轉譯為 Univer Canvas 的 wheel 捲動事件（解決瀏覽模式滑不動、瀏覽器搶捲動問題）
+  let lastX = 0;
+  let lastY = 0;
+  let moved = false;
+  let lastTapAt = 0;
+  shield.addEventListener('touchstart', e => {
+    if (!readMode || e.touches.length !== 1) return;
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+    moved = false;
+  }, { passive: true });
+  shield.addEventListener('touchmove', e => {
+    if (!readMode || e.touches.length !== 1) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    const dx = lastX - t.clientX;
+    const dy = lastY - t.clientY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+    lastX = t.clientX;
+    lastY = t.clientY;
+    const canvas = document.querySelector('#univer-container canvas');
+    if (canvas) {
+      canvas.dispatchEvent(new WheelEvent('wheel', {
+        deltaX: dx * 1.4,
+        deltaY: dy * 1.4,
+        clientX: t.clientX,
+        clientY: t.clientY,
+        bubbles: true,
+        cancelable: true
+      }));
+    }
+  }, { passive: false });
+  shield.addEventListener('touchend', () => {
+    if (!readMode || moved) return;
+    const now = Date.now();
+    if (now - lastTapAt < 320) {
+      readMode = false;
+      applyKeyboardLock();
+      toast('已進入編輯模式（可點擊儲存格打字）');
+      lastTapAt = 0;
+    } else {
+      lastTapAt = now;
+    }
+  });
+
   applyKeyboardLock();
   // Univer 非同步建立內部編輯器後再補套一次
   setTimeout(applyKeyboardLock, 1200);
