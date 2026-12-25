@@ -1027,12 +1027,13 @@ async function checkout() {
       showMsg('error', '實收金額格式錯誤');
       return;
     }
-    if (cart.length > 30) {
-      showMsg('error', '單筆結帳上限為 30 項商品，請分單結帳');
+    if (cart.length > 10) {
+      showMsg('error', '單筆結帳上限為 10 項商品，請分單結帳');
+      btn.disabled = cart.length === 0;
       return;
     }
-    if (!acc.canDiscountOrCredit && cart.length > 5) {
-      showMsg('error', '機動志工單筆原價結帳上限為 5 項商品，請分單結帳');
+    if (!acc.canDiscountOrCredit && cart.length > 4) {
+      showMsg('error', '機動志工單筆原價結帳上限為 4 項商品，請分單結帳');
       btn.disabled = cart.length === 0;
       return;
     }

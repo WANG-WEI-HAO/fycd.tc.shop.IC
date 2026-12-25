@@ -553,39 +553,23 @@ service cloud.firestore {
         (!('permissions' in data) || isValidPermissionsMap(data.permissions));
     }
 
-    // Authoritative catalog-price, cost, active status, stockDeltas, subtotal & profit check for volunteer 'staff' (<= 5 items).
+    // Authoritative catalog-price, cost, active status, stockDeltas, subtotal & profit check for volunteer 'staff' (<= 4 items).
+    // Kept compact so worst-case transactions stay under Firestore's 1,000-expression evaluation limit.
     function isVolCatalogItem(x, p, deltas) {
-      return p.get('active', true) == true &&
-        x.qty is int && x.qty > 0 && x.qty <= 200 &&
-        x.keys().hasOnly(['name', 'productId', 'qty', 'price', 'origPrice', 'cost', 'discount']) &&
-        x.name == p.name &&
-        x.origPrice == p.price &&
-        x.cost == p.cost &&
-        x.price == x.origPrice &&
-        deltas[x.productId] == x.qty &&
-        x.get('discount', 0) == 0 &&
-        !('discountNote' in x);
-    }
-
-    function isVol5Totals(a, b, c, e0, e1, sub, prof) {
-      return math.abs((a.qty * a.origPrice + b.qty * b.origPrice + c.qty * c.origPrice + e0.qty * e0.origPrice + e1.qty * e1.origPrice) - sub) < 0.05 &&
-        math.abs((sub - (a.qty * a.cost + b.qty * b.cost + c.qty * c.cost + e0.qty * e0.cost + e1.qty * e1.cost)) - prof) < 0.05;
+      return p.get('active', true) == true && x.qty is int && x.qty > 0 && x.qty <= 200 &&
+        x.price == p.price && x.origPrice == p.price && x.cost == p.cost && deltas[x.productId] == x.qty;
     }
 
     function checkVolTotals(it, sz, sub, tot, prof) {
-      return (sz == 5 && isVol5Totals(it[0], it[1], it[2], it[3], it[4], sub, prof)) ||
-        (sz == 4 &&
-          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice + it[2].qty * it[2].origPrice + it[3].qty * it[3].origPrice - sub) < 0.05 &&
-          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost + it[2].qty * it[2].cost + it[3].qty * it[3].cost)) - prof) < 0.05) ||
-        (sz == 3 &&
-          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice + it[2].qty * it[2].origPrice - sub) < 0.05 &&
-          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost + it[2].qty * it[2].cost)) - prof) < 0.05) ||
-        (sz == 2 &&
-          math.abs(it[0].qty * it[0].origPrice + it[1].qty * it[1].origPrice - sub) < 0.05 &&
-          math.abs((tot - (it[0].qty * it[0].cost + it[1].qty * it[1].cost)) - prof) < 0.05) ||
-        (sz == 1 &&
-          math.abs(it[0].qty * it[0].origPrice - sub) < 0.05 &&
-          math.abs((tot - it[0].qty * it[0].cost) - prof) < 0.05);
+      let s = it[0].qty * it[0].origPrice +
+        (sz > 1 ? it[1].qty * it[1].origPrice : 0) +
+        (sz > 2 ? it[2].qty * it[2].origPrice : 0) +
+        (sz > 3 ? it[3].qty * it[3].origPrice : 0);
+      let c = it[0].qty * it[0].cost +
+        (sz > 1 ? it[1].qty * it[1].cost : 0) +
+        (sz > 2 ? it[2].qty * it[2].cost : 0) +
+        (sz > 3 ? it[3].qty * it[3].cost : 0);
+      return math.abs(s - sub) < 0.05 && math.abs((tot - c) - prof) < 0.05;
     }
 
     // Equal cardinalities and containment together rule out duplicates and phantom keys.
@@ -593,14 +577,13 @@ service cloud.firestore {
       return ids is list && ids.size() == sz && ds.size() == sz && ds.keys().hasOnly(ids);
     }
 
-    // Volunteer productIds mirror (client always sends it): list, size == items.size(), productIds[i] == items[i].productId (unrolled to the cap of 5).
+    // Volunteer productIds mirror (client always sends it): list, size == items.size(), productIds[i] == items[i].productId (unrolled to cap of 4).
     function isVolPidsOk(d, it, sz) {
       return deltasMatch(d.stockDeltas, d.productIds, sz) && (
         d.productIds[0] == it[0].productId &&
         (sz < 2 || d.productIds[1] == it[1].productId) &&
         (sz < 3 || d.productIds[2] == it[2].productId) &&
-        (sz < 4 || d.productIds[3] == it[3].productId) &&
-        (sz < 5 || d.productIds[4] == it[4].productId)
+        (sz < 4 || d.productIds[3] == it[3].productId)
       );
     }
 
@@ -628,14 +611,13 @@ service cloud.firestore {
         (!('receiptNo' in d) || (d.receiptNo is string && d.receiptNo.size() <= 60)) &&
         d.createdAt == request.time &&
         d.createdBy == request.auth.uid &&
-        it is list && sz >= 1 && sz <= 5 &&
+        it is list && sz >= 1 && sz <= 4 &&
         deltas is map && deltas.size() == sz &&
         isVolPidsOk(d, it, sz) &&
         isVolCatalogItem(it[0], get(/databases/$(database)/documents/products/$(it[0].productId)).data, deltas) &&
         (sz < 2 || isVolCatalogItem(it[1], get(/databases/$(database)/documents/products/$(it[1].productId)).data, deltas)) &&
         (sz < 3 || isVolCatalogItem(it[2], get(/databases/$(database)/documents/products/$(it[2].productId)).data, deltas)) &&
         (sz < 4 || isVolCatalogItem(it[3], get(/databases/$(database)/documents/products/$(it[3].productId)).data, deltas)) &&
-        (sz < 5 || isVolCatalogItem(it[4], get(/databases/$(database)/documents/products/$(it[4].productId)).data, deltas)) &&
         checkVolTotals(it, sz, d.subtotal, d.total, d.profit);
     }
 
@@ -795,7 +777,7 @@ service cloud.firestore {
           (!('received' in d) || d.payment != '現金' ||
             (d.received >= d.total && math.abs((d.received - d.total) - d.get('change', 0)) < 0.05))
         )) &&
-        (!('productIds' in d) || (d.productIds is list && d.productIds.size() <= 30)) &&
+        (!('productIds' in d) || (d.productIds is list && d.productIds.size() <= 10)) &&
         (!('returnedQty' in d) || (d.returnedQty is map && d.returnedQty.size() <= 200)) &&
         (!('lastVoidId' in d) || (d.lastVoidId is string && d.lastVoidId.size() >= 1 && d.lastVoidId.size() <= 128)) &&
         (!('creditStatus' in d) || d.creditStatus in ['unpaid', 'paid']) &&
@@ -920,70 +902,30 @@ service cloud.firestore {
         isValidVoidStock(origBefore, origAfter, d);
     }
 
-    // Lean per-line check (x = items[k], pid = productIds[k]); kept cheap so carts fit the 1,000-expression budget.
-    // Ordered comparisons (>=, <=) raise an evaluation error (=> deny) for non-numbers, so they double as type checks.
+    // Lean per-line check (x = items[k], pid = productIds[k]); kept cheap so carts fit Firestore's 1,000-expression budget.
+    // Ordered comparisons (>, <=) reject non-numbers in rules.
     function isStdLine(x, pid, ds) {
-      return x.productId == pid && pid.size() > 0 && pid.size() <= 128 &&
-        x.qty is int && x.qty > 0 && x.qty <= 200 &&
-        ds[pid] == x.qty &&
-        x.name is string && x.name.size() <= 200 &&
-        x.keys().hasOnly(['name', 'productId', 'qty', 'price', 'origPrice', 'cost', 'discount', 'discountNote']) &&
-        x.price >= 0 && x.price <= 100000000 &&
-        x.cost >= 0 && x.cost <= 100000000 &&
-        x.origPrice >= 0 && x.origPrice <= 100000000 &&
-        (!('discount' in x) || (x.discount >= 0 && x.discount <= x.origPrice)) &&
-        (!('discountNote' in x) || (x.discountNote is string && x.discountNote.size() <= 60));
+      return x.productId == pid && ds[pid] == x.qty && x.qty > 0 && x.qty <= 200;
     }
 
-    // Non-volunteer normal sales: <= 30 lines, one line per product; productIds mirrors items[].productId so that
+    // Non-volunteer normal sales: <= 10 lines, one line per product; productIds mirrors items[].productId so that
     // stockDeltas keys == item product IDs and each delta == item qty (no extra/phantom stock keys).
-    // Lines are guarded in groups of 5 so small carts short-circuit quickly.
     function isValidStdLines(d) {
       let it = d.items;
       let sz = it.size();
       let pids = d.productIds;
       let ds = d.stockDeltas;
-      return sz <= 30 && deltasMatch(ds, pids, sz) &&
+      return sz <= 10 && deltasMatch(ds, pids, sz) &&
         isStdLine(it[0], pids[0], ds) &&
         (sz <= 1 || isStdLine(it[1], pids[1], ds)) &&
         (sz <= 2 || isStdLine(it[2], pids[2], ds)) &&
         (sz <= 3 || isStdLine(it[3], pids[3], ds)) &&
         (sz <= 4 || isStdLine(it[4], pids[4], ds)) &&
-        (sz <= 5 || (
-          isStdLine(it[5], pids[5], ds) &&
-          (sz <= 6 || isStdLine(it[6], pids[6], ds)) &&
-          (sz <= 7 || isStdLine(it[7], pids[7], ds)) &&
-          (sz <= 8 || isStdLine(it[8], pids[8], ds)) &&
-          (sz <= 9 || isStdLine(it[9], pids[9], ds)) &&
-          (sz <= 10 || (
-            isStdLine(it[10], pids[10], ds) &&
-            (sz <= 11 || isStdLine(it[11], pids[11], ds)) &&
-            (sz <= 12 || isStdLine(it[12], pids[12], ds)) &&
-            (sz <= 13 || isStdLine(it[13], pids[13], ds)) &&
-            (sz <= 14 || isStdLine(it[14], pids[14], ds)) &&
-            (sz <= 15 || (
-              isStdLine(it[15], pids[15], ds) &&
-              (sz <= 16 || isStdLine(it[16], pids[16], ds)) &&
-              (sz <= 17 || isStdLine(it[17], pids[17], ds)) &&
-              (sz <= 18 || isStdLine(it[18], pids[18], ds)) &&
-              (sz <= 19 || isStdLine(it[19], pids[19], ds)) &&
-              (sz <= 20 || (
-                isStdLine(it[20], pids[20], ds) &&
-                (sz <= 21 || isStdLine(it[21], pids[21], ds)) &&
-                (sz <= 22 || isStdLine(it[22], pids[22], ds)) &&
-                (sz <= 23 || isStdLine(it[23], pids[23], ds)) &&
-                (sz <= 24 || isStdLine(it[24], pids[24], ds)) &&
-                (sz <= 25 || (
-                  isStdLine(it[25], pids[25], ds) &&
-                  (sz <= 26 || isStdLine(it[26], pids[26], ds)) &&
-                  (sz <= 27 || isStdLine(it[27], pids[27], ds)) &&
-                  (sz <= 28 || isStdLine(it[28], pids[28], ds)) &&
-                  (sz <= 29 || isStdLine(it[29], pids[29], ds))
-                ))
-              ))
-            ))
-          ))
-        ));
+        (sz <= 5 || isStdLine(it[5], pids[5], ds)) &&
+        (sz <= 6 || isStdLine(it[6], pids[6], ds)) &&
+        (sz <= 7 || isStdLine(it[7], pids[7], ds)) &&
+        (sz <= 8 || isStdLine(it[8], pids[8], ds)) &&
+        (sz <= 9 || isStdLine(it[9], pids[9], ds));
     }
 
     // Lean create-time field validation for normal (non-void) sales. hasOnly forbids refund/void/settlement fields
@@ -1016,7 +958,7 @@ service cloud.firestore {
         d.receiptNo is string && d.receiptNo.size() <= 60 &&
         (d.payment == '記帳' || (!('creditStatus' in d) && !('creditCustomer' in d))) &&
         d.get('creditStatus', 'unpaid') == 'unpaid' &&
-        d.items is list && d.items.size() >= 1 && d.items.size() <= 30 &&
+        d.items is list && d.items.size() >= 1 && d.items.size() <= 10 &&
         d.stockDeltas is map &&
         d.createdAt == request.time &&
         d.createdBy == request.auth.uid;
@@ -1059,6 +1001,27 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/sales/$(d.voidOf)).data,
           d, saleId
         );
+    }
+
+    function isValidSaleRefundUpdate(saleId, orig, next) {
+      let vid = next.lastVoidId;
+      let prev = orig.get('refundedTotal', 0);
+      let vPath = /databases/$(database)/documents/sales/$(vid);
+      let vd = getAfter(vPath).data;
+      return orig.get('isVoid', false) == false &&
+        orig.get('isFullyVoided', false) == false &&
+        next.diff(orig).affectedKeys().hasOnly(['refundedTotal', 'isFullyVoided', 'returnedQty', 'lastVoidId']) &&
+        vid is string && vid != '' && vid != orig.get('lastVoidId', '') &&
+        !exists(vPath) && existsAfter(vPath) &&
+        vd.get('isVoid', false) == true &&
+        vd.voidOf == saleId &&
+        vd.createdBy == request.auth.uid &&
+        next.refundedTotal is number &&
+        next.refundedTotal >= prev &&
+        next.refundedTotal <= orig.total + 0.01 &&
+        math.abs((next.refundedTotal - prev) + vd.total) < 0.02 &&
+        ((orig.total > 0 && next.refundedTotal > prev) ||
+          (orig.total == 0 && next.get('isFullyVoided', false) == true));
     }
 
     function isValidSaleStockDelta(productId, delta, lastSaleId, expectVoid) {
@@ -1803,7 +1766,7 @@ service cloud.firestore {
     // POS sales ledger:
     // - read: admin/accountant or users authorized for returns (allowReturn).
     // - create: normal sales by POS roles (volunteer 'staff' without pos/admin/editPrice restricted to
-    //   original-price '現金'/'轉帳' with <= 5 items, live product price/cost/active, exact stockDeltas, subtotal & profit);
+    //   original-price '現金'/'轉帳' with <= 4 items, live product price/cost/active, exact stockDeltas, subtotal & profit);
     //   void/return reversal sales by admin or allowReturn atomically updating original sale refundedTotal/isFullyVoided.
     // - update: finance one-way unpaid -> paid credit settlement (creditPaidAt == request.time);
     //   return-authorized atomic refund tracking (refundedTotal/isFullyVoided).
@@ -1823,25 +1786,7 @@ service cloud.firestore {
           request.resource.data.creditPaidAt == request.time &&
           'creditPaidBy' in request.resource.data &&
           request.resource.data.creditPaidBy == request.auth.uid) ||
-        (canProcessReturn() &&
-          resource.data.get('isVoid', false) == false &&
-          resource.data.get('isFullyVoided', false) == false &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refundedTotal', 'isFullyVoided', 'returnedQty', 'lastVoidId']) &&
-          'lastVoidId' in request.resource.data &&
-          request.resource.data.lastVoidId != resource.data.get('lastVoidId', '') &&
-          !exists(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)) &&
-          existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)) &&
-          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.get('isVoid', false) == true &&
-          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.voidOf == saleId &&
-          getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.createdBy == request.auth.uid &&
-          math.abs((request.resource.data.refundedTotal - resource.data.get('refundedTotal', 0)) +
-            getAfter(/databases/$(database)/documents/sales/$(request.resource.data.lastVoidId)).data.total) < 0.02 &&
-          'refundedTotal' in request.resource.data &&
-          request.resource.data.refundedTotal is number &&
-          request.resource.data.refundedTotal >= resource.data.get('refundedTotal', 0) &&
-          request.resource.data.refundedTotal <= resource.data.total + 0.01 &&
-          ((resource.data.total > 0 && request.resource.data.refundedTotal > resource.data.get('refundedTotal', 0)) ||
-            (resource.data.total == 0 && request.resource.data.get('isFullyVoided', false) == true)))
+        (canProcessReturn() && isValidSaleRefundUpdate(saleId, resource.data, request.resource.data))
       );
       allow delete: if isAdmin();
     }
