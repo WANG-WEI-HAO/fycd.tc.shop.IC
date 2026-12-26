@@ -1,10 +1,12 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.34.5-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.34.6-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.34.5`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.34.6`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+
+站內下拉欄位共用自訂選單，超過 10 個選項可搜尋，方向鍵移動、Enter 選取、Esc 關閉。供應商與印表機名稱可從建議選擇或直接輸入。
 
 在「進銷存管理 → 庫存」直接點商品列的「印標籤」，選擇「條碼標籤」、「貨架小卡」或「貨架大卡」即可帶入該商品並開啟列印設定。批次列印仍使用勾選後的工具列。
 

@@ -1,15 +1,15 @@
 // 崇元福利社智慧核 — Univer Docs v1.7.0 完整開源文件工作區 (/docs)
 // 內建圖片圖文混排、超連結、尋找取代、自動目錄大綱 (TOC)、段落批註留言、Word 表格編輯與浮水印，與 POS 首頁及 /labels 完全隔離。
-import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.34.5';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.34.5';
-import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.34.5';
-import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.34.5';
-import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.34.5';
-import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.34.5';
-import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.5';
-import { attachUniverTouchController } from '../office-touch.js?v=1.34.5';
-import { createCollabController } from '../collab-engine.js?v=1.34.5';
-import { initPWA } from '../pwa.js?v=1.34.5';
+import { createFullDocsUniver } from '../../vendor/univer/univer-docs-full.js?v=1.34.6';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.34.6';
+import { BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.34.6';
+import { getTaipeiDateISO, uiConfirm, uiPrompt, safeLocalSave, safeLocalLoad } from '../utils.js?v=1.34.6';
+import { buildDocumentDocxBlob, triggerBlobDownload } from '../labels/docx-export.js?v=1.34.6';
+import { extractDocxParagraphs } from '../labels/docx-parser.js?v=1.34.6';
+import { uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.6';
+import { attachUniverTouchController } from '../office-touch.js?v=1.34.6';
+import { createCollabController } from '../collab-engine.js?v=1.34.6';
+import { initPWA } from '../pwa.js?v=1.34.6';
 
 initPWA();
 

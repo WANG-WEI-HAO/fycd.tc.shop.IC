@@ -1,3 +1,4 @@
+import { openChoiceMenu } from './choices.js?v=1.34.6';
 // 崇元福利社智慧核 — 主應用程式入口（POS 收銀 / 掃碼 / 權限 / 進銷存管理 / AI）
 import {
   APP_VERSION,
@@ -15,12 +16,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.5';
+} from './config.js?v=1.34.6';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.5';
+} from './receipt.js?v=1.34.6';
 import {
   app,
   auth,
@@ -53,7 +54,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.5';
+} from './firebase.js?v=1.34.6';
 import {
   $,
   fmtTime,
@@ -76,9 +77,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.5';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.5';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.5';
+} from './utils.js?v=1.34.6';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.6';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.6';
 
 let initialRoutePending = parseRoute();
 
@@ -1742,14 +1743,7 @@ function renderAdmin() {
         <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${escHtml(p.stock)}</td>
         <td class="text-right text-nowrap">
           ${(adminAcc.canManageStock && needBc) ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
-          <select data-printlabel="${escHtml(p.id)}" class="btn btn-outline-dark btn-sm py-0 px-1 mr-1 cms-label-choice" aria-label="${escHtml(p.name)} 印標籤">
-            <option value="" disabled selected>印標籤</option>
-            <option value="barcode">條碼標籤</option>
-            <optgroup label="貨架標籤">
-              <option value="shelf_small">貨架小卡</option>
-              <option value="shelf_large">貨架大卡</option>
-            </optgroup>
-          </select>
+          <button type="button" data-printlabel="${escHtml(p.id)}" class="cms-label-choice mr-1" aria-label="${escHtml(p.name)} 印標籤" aria-expanded="false" aria-haspopup="menu">印標籤</button>
           ${adminAcc.canManageStock ? `<button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
           ${adminAcc.isAdmin ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
@@ -1793,11 +1787,15 @@ function renderAdmin() {
     $('scanner-modal').classList.remove('hidden');
     startCameraScanner();
   });
-  $('cms-tbody').querySelectorAll('[data-printlabel]').forEach(menu => menu.onchange = () => {
-    const product = productById.get(menu.dataset.printlabel);
-    const choice = menu.value;
-    menu.value = '';
-    if (product && choice) launchProductsToLabels([product], choice === 'barcode' ? '' : choice);
+  $('cms-tbody').querySelectorAll('[data-printlabel]').forEach(button => {
+    button.onclick = () => openChoiceMenu(button, [
+      { label: '條碼標籤', value: 'barcode', icon: 'barcode', detail: '商品貼紙' },
+      { label: '貨架小卡', value: 'shelf_small', icon: 'small', detail: '130.7 × 27.8 mm' },
+      { label: '貨架大卡', value: 'shelf_large', icon: 'large', detail: '130.7 × 40.75 mm' }
+    ], choice => {
+      const product = productById.get(button.dataset.printlabel);
+      if (product) launchProductsToLabels([product], choice === 'barcode' ? '' : choice);
+    });
   });
   $('cms-tbody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProductModal(b.dataset.edit));
   $('cms-tbody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {

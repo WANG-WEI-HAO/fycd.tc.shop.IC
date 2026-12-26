@@ -45,7 +45,7 @@ def route(r):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
-    ctx = browser.new_context(service_workers="block")
+    ctx = browser.new_context(service_workers="block", has_touch=True)
     ctx.route("**/*", route)
     page = ctx.new_page()
     page.set_default_timeout(6000)
@@ -57,14 +57,49 @@ with sync_playwright() as pw:
             page.goto("http://localhost/index.html")
             page.click('#nav-admin a:visible, .mobile-nav-btn[data-page="admin"]:visible')
             page.click('.admin-tab[data-tab="products"]')
+            if choice == "shelf_small":
+                category = page.locator("#cms-cat-filter")
+                category.tap() if width == 390 else category.click()
+                page.locator(".fy-option", has_text="飲品類").click()
+                assert category.input_value() == "飲品類"
+                category.press("Enter")
+                page.keyboard.press("Home")
+                page.keyboard.press("Enter")
+                assert category.input_value() == ""
+                page.click('.admin-tab[data-tab="purchases"]')
+                page.evaluate("""() => {
+                  const field = document.querySelector('#batch-product');
+                  for (let i=1;i<=20;i++) field.add(new Option('茶葉'+i, 'p'+i));
+                }""")
+                page.click("#batch-product")
+                page.fill(".fy-search", "茶葉17")
+                page.keyboard.press("Enter")
+                assert page.input_value("#batch-product") == "p17"
+                page.evaluate("document.querySelector('#supplier-datalist').append(new Option('茶莊','茶莊'))")
+                page.fill("#batch-supplier", "茶")
+                page.locator(".fy-option", has_text="茶莊").click()
+                assert page.input_value("#batch-supplier") == "茶莊"
+                page.click('.admin-tab[data-tab="products"]')
             page.evaluate("loadProduct()")
             control = page.locator('[data-printlabel="tea"]')
-            assert control.evaluate("el=>el.tagName") == "SELECT", control.evaluate("el=>el.outerHTML")
+            assert control.evaluate("el=>el.tagName") == "BUTTON", control.evaluate("el=>el.outerHTML")
             control.scroll_into_view_if_needed()
             assert control.is_visible()
-            control.select_option(choice)
+            if choice == "shelf_small":
+                control.click()
+                page.keyboard.press("Escape")
+                assert not page.locator(".fy-choice-panel").count()
+            control.tap() if width == 390 else control.click()
+            rect = page.locator(".fy-choice-panel").bounding_box()
+            assert rect["x"] >= 0 and rect["x"] + rect["width"] <= width
+            page.get_by_role("menuitem", name=re.compile(title)).click()
             page.wait_for_url("**/labels")
             page.locator("#modal-print").wait_for(state="visible")
+            if choice == "barcode":
+                page.click("#pr-dpi")
+                page.locator(".fy-option", has_text="600 dpi").click()
+                assert page.input_value("#pr-dpi") == "600"
+                assert page.locator("#modal-print").is_visible()
             state = page.evaluate("labelState()")
             assert len(state["rows"]) == 1
             row = state["rows"][0]

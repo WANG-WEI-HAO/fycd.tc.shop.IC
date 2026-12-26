@@ -1316,15 +1316,3 @@ body.pos-mode:has(.quick-suggest-list:not(.hidden)) #page-pos {
     animation: none !important;
   }
 }
-
-/* Native picker stays outside the scrollable inventory table on small screens. */
-#cms-tbody .cms-label-choice {
-  appearance: auto;
-  width: auto;
-  min-height: 28px;
-  cursor: pointer;
-}
-#cms-tbody .cms-label-choice :is(option, optgroup) {
-  color: #212529;
-  background: white;
-}

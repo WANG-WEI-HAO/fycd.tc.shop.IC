@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#162847" />
   <title>條碼標籤工作台｜崇元福利社智慧核</title>
   <link rel="icon" href="/icons/icon-192.png?v=3" />
-  <link rel="stylesheet" href="/css/labels.css?v=1.34.5" />
+  <link rel="stylesheet" href="/css/labels.css?v=1.34.6" />
   <!-- SheetJS (解析原版 .xlsx / .xls / .csv 多工作表資料庫) & bwip-js (2D QR/DataMatrix 輔助) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.5.1/dist/bwip-js-min.js" defer></script>
   <style id="bt-dynamic-page-style"></style>
+  <link rel="stylesheet" href="/css/choices.css?v=1.34.6" />
+  <script type="module" src="/js/choices.js?v=1.34.6"></script>
 </head>
 <body>
   <div id="bt-toast-box" class="bt-toast-box"></div>
@@ -33,7 +35,7 @@
           <img src="/icons/icon-192.png?v=3" alt="Logo" />
           <span class="bt-brand-full">崇元福利社智慧核 · 條碼標籤設計與列印工作台</span>
           <span class="bt-brand-short">條碼工作台</span>
-          <span class="bt-ver-badge" data-app-version-label>v1.34.5</span>
+          <span class="bt-ver-badge" data-app-version-label>v1.34.6</span>
           <span id="bt-doc-title-badge" class="bt-doc-badge">未命名範本</span>
           <span id="bt-usb-badge" class="bt-doc-badge hidden" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">USB</span>
           <span id="bt-relay-host-badge" class="bt-doc-badge hidden" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45);">📡 列印主機</span>
@@ -912,7 +914,7 @@
         <div class="bt-prop-2col" style="margin-bottom:8px;">
           <div>
             <label style="font-size:12px;font-weight:700;">印表機型號名稱（可自訂）</label>
-            <input id="ps-printer" list="printer-presets-datalist" type="text" class="bt-input-sm" style="width:100%;" value="TSC TTP-345" />
+            <input id="ps-printer" autocomplete="off" data-suggestions="printer-presets-datalist" type="text" class="bt-input-sm" style="width:100%;" value="TSC TTP-345" />
           </div>
           <div>
             <label style="font-size:12px;font-weight:700;">解析度 (DPI)</label>
@@ -1107,7 +1109,7 @@
             </div>
             <div class="bt-prop-row">
               <label>印表機型號</label>
-              <input id="pr-printer" list="printer-presets-datalist" type="text" class="bt-input-sm" value="TSC TTP-345" />
+              <input id="pr-printer" autocomplete="off" data-suggestions="printer-presets-datalist" type="text" class="bt-input-sm" value="TSC TTP-345" />
             </div>
             <div class="bt-prop-2col" style="margin-bottom:6px;">
               <div>
@@ -1661,6 +1663,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/labels/labels-app.js?v=1.34.5"></script>
+  <script type="module" src="/js/labels/labels-app.js?v=1.34.6"></script>
 </body>
 </html>
