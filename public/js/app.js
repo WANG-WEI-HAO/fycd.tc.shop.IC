@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.2';
+} from './config.js?v=1.34.3';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.2';
+} from './receipt.js?v=1.34.3';
 import {
   app,
   auth,
@@ -53,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.2';
+} from './firebase.js?v=1.34.3';
 import {
   $,
   fmtTime,
@@ -76,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.2';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.2';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.2';
+} from './utils.js?v=1.34.3';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.3';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.3';
 
 let initialRoutePending = parseRoute();
 
@@ -1064,7 +1064,13 @@ async function checkout() {
       result = resp?.data || null;
     } catch (cfErr) {
       const cfCode = String(cfErr?.code || '');
-      const isNotDeployed = cfCode === 'functions/not-found' || cfCode === 'functions/unimplemented';
+      const cfMsg = String(cfErr?.message || '');
+      const isNotDeployed =
+        cfCode === 'functions/not-found' ||
+        cfCode === 'functions/unimplemented' ||
+        cfCode === 'functions/internal' ||
+        cfCode === 'functions/unavailable' ||
+        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
       if (!isNotDeployed) throw cfErr;
       if (!acc.canDiscountOrCredit && cartSnapshot.length > 4) {
         throw new Error('後端結帳函式（posCheckout）尚未部署，目前機動志工單筆上限為 4 項，請分單結帳或先部署 Cloud Functions');
@@ -1224,7 +1230,14 @@ async function voidSale(saleId) {
       res = resp?.data?.receiptNo || null;
     } catch (cfErr) {
       const cfCode = String(cfErr?.code || '');
-      if (cfCode !== 'functions/not-found' && cfCode !== 'functions/unimplemented') throw cfErr;
+      const cfMsg = String(cfErr?.message || '');
+      const isNotDeployed =
+        cfCode === 'functions/not-found' ||
+        cfCode === 'functions/unimplemented' ||
+        cfCode === 'functions/internal' ||
+        cfCode === 'functions/unavailable' ||
+        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
+      if (!isNotDeployed) throw cfErr;
     }
     if (!res) {
       res = await runTransaction(db, async tx => {
@@ -1348,10 +1361,17 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
         operatorName,
         terminalId: activeTerminalCode || orig.terminalId || 'ADMIN'
       });
-      resNo = resp?.data?.receiptNo || null;
+      resNo = resp?.data || null;
     } catch (cfErr) {
       const cfCode = String(cfErr?.code || '');
-      if (cfCode !== 'functions/not-found' && cfCode !== 'functions/unimplemented') throw cfErr;
+      const cfMsg = String(cfErr?.message || '');
+      const isNotDeployed =
+        cfCode === 'functions/not-found' ||
+        cfCode === 'functions/unimplemented' ||
+        cfCode === 'functions/internal' ||
+        cfCode === 'functions/unavailable' ||
+        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
+      if (!isNotDeployed) throw cfErr;
     }
     if (!resNo) {
       resNo = await runTransaction(db, async tx => {

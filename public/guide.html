@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.34.2</span>
+        <span class="ver-pill">v1.34.3</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -875,7 +875,7 @@
           </svg>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.2</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.3</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -899,6 +899,14 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.34.3</span><span class="changelog-date">2026-12-26</span></div>
+          <p><strong>緊急修復結帳／退貨失敗（後端函式尚未部署時的 CORS 退回機制）</strong>：</p>
+          <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
+            <li>瀏覽器呼叫尚未部署的 <span class="code">posCheckout</span>／<span class="code">posVoidSale</span>／<span class="code">posPartialReturn</span> 時會回傳 <span class="code">functions/internal</span>（CORS／網路錯誤），而非 <span class="code">not-found</span>，導致先前無法自動退回前端 <span class="code">runTransaction</span>。現已擴充錯誤比對並立即恢復結帳。</li>
+            <li>一併修正 <span class="code">partialReturnSale</span> 接收後端回傳物件 <span class="code">resp.data</span> 的欄位對應（確保 <span class="code">receiptNo</span> 與 <span class="code">restocked</span> 正確顯示）。</li>
+          </ul>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.34.2</span><span class="changelog-date">2026-12-26</span></div>

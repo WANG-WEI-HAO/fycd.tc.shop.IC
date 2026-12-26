@@ -1,10 +1,10 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.34.2-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.34.3-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.34.2`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.34.3`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
 本版修正後端部分退貨與庫存回補，退貨件數須為整數。已刪除商品仍可辦理退款，不會重新建立庫存。
 
