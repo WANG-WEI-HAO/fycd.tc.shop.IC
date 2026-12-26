@@ -29,7 +29,7 @@ const handlers =
     )
     .replaceAll('export ', '') +
   app.slice(
-    app.indexOf('async function checkout()'),
+    app.indexOf('const activeSales ='),
     app.indexOf('function renderMonthlyAndARAP()'),
   );
 
@@ -72,6 +72,8 @@ function client(uid, count = 1) {
   const report = (...args) => messages.push(args);
   const ctx = {
     functions: {},
+    crypto: globalThis.crypto,
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     httpsCallable: () => async () => {
       throw Object.assign(new Error('Offline fallback'), { code: 'functions/not-found' });
     },

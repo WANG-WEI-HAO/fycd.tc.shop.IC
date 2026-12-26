@@ -82,3 +82,34 @@ for (const deleted of [false, true]) {
     assert.deepEqual(structuredClone(c.docs), before);
   });
 }
+
+test('checkout, partial return and reversal replay once per request', async () => {
+  for (const operation of ['posPartialReturn', 'posVoidSale']) {
+    const c = setup();
+    const data = { requestId: crypto.randomUUID(), items: [{ id: 'p0', qty: 2 }], payment: '現金' };
+    const sale = await c.call('posCheckout', data);
+    assert.equal((await c.call('posCheckout', data)).id, sale.id);
+    assert.equal(c.docs['products/p0'].stock, 4);
+    await assert.rejects(c.call('posCheckout', { ...data, payment: '轉帳' }), { code: 'already-exists' });
+    const refund = { requestId: crypto.randomUUID(), saleId: sale.id, itemIdx: 0, qty: 1 };
+    const result = await c.call(operation, refund);
+    assert.equal((await c.call(operation, refund)).id, result.id);
+    assert.equal(c.docs['products/p0'].stock, operation === 'posVoidSale' ? 6 : 5);
+  }
+});
+
+for (const orderDiscount of [20, 26, 30]) {
+  test('return all units in three steps, discount ' + orderDiscount, async () => {
+    const c = setup();
+    const sale = await c.call('posCheckout', { items: [{ id: 'p0', qty: 3 }], payment: '記帳', orderDiscount });
+    let profit = sale.profit;
+    for (let i = 1; i <= 3; i++) {
+      const r = await c.call('posPartialReturn', { saleId: sale.id, itemIdx: 0, qty: 1 });
+      profit += c.docs['sales/' + r.id].profit;
+      assert.equal(!!c.docs['sales/' + sale.id].isFullyVoided, i === 3);
+    }
+    assert.equal(c.docs['sales/' + sale.id].refundedTotal, sale.total);
+    assert.ok(Math.abs(profit) < 0.001);
+    assert.equal(c.docs['products/p0'].stock, 6);
+  });
+}

@@ -37,6 +37,30 @@ function roundMoney(v) {
   return Math.round(Number(v || 0) * 100) / 100;
 }
 
+// Store the response atomically with the stock and ledger entries. Older clients
+// without request IDs can still finish a sale during the hosting rollout.
+function runSaleOnce(operation, uid, data, work) {
+  if (data.requestId === undefined) return db.runTransaction(work);
+  if (typeof data.requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(data.requestId)) {
+    throw new HttpsError('invalid-argument', '交易識別碼格式錯誤');
+  }
+  const ref = db.collection('pos_requests').doc(data.requestId);
+  const payload = JSON.stringify(data);
+  return db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) {
+      const saved = previous.data();
+      if (saved.uid !== uid || saved.operation !== operation || saved.payload !== payload) {
+        throw new HttpsError('already-exists', '此交易識別碼已使用，請核對單據');
+      }
+      return saved.result;
+    }
+    const result = await work(tx);
+    tx.set(ref, { uid, operation, payload, result, createdAt: FieldValue.serverTimestamp() });
+    return result;
+  });
+}
+
 exports.posCheckout = onCall(
   {
     region: 'asia-east1',
@@ -160,7 +184,7 @@ exports.posCheckout = onCall(
     const nowIso = nowDate.toISOString();
     const dateKey = getTaipeiDateISO(nowDate).replace(/-/g, '');
 
-    const result = await db.runTransaction(async tx => {
+    const result = await runSaleOnce('posCheckout', uid, data, async tx => {
       // 1. 先讀取序號計數器與所有商品主檔
       const cRef = db.collection('counters').doc(`S_${dateKey}`);
       const prodRefs = normalizedItems.map(ci => db.collection('products').doc(ci.id));
@@ -339,14 +363,14 @@ exports.posVoidSale = onCall(
     const nowDate = new Date();
     const dateKey = getTaipeiDateISO(nowDate).replace(/-/g, '');
 
-    return await db.runTransaction(async tx => {
+    return await runSaleOnce('posVoidSale', uid, data, async tx => {
       const origRef = db.collection('sales').doc(saleId);
       const origSnap = await tx.get(origRef);
       if (!origSnap.exists) {
         throw new HttpsError('not-found', '找不到原始銷售單');
       }
       const origDoc = origSnap.data() || {};
-      if (origDoc.isVoid || origDoc.isFullyVoided || Number(origDoc.refundedTotal || 0) > 0) {
+      if (origDoc.isVoid || origDoc.isFullyVoided || Number(origDoc.refundedTotal || 0) > 0 || Object.values(origDoc.returnedQty || {}).some(q => Number(q) > 0)) {
         throw new HttpsError('failed-precondition', '此單據已沖銷或已有部分退貨，請改用單品「退此項」');
       }
 
@@ -468,7 +492,7 @@ exports.posPartialReturn = onCall(
     const nowDate = new Date();
     const dateKey = getTaipeiDateISO(nowDate).replace(/-/g, '');
 
-    return await db.runTransaction(async tx => {
+    return await runSaleOnce('posPartialReturn', uid, data, async tx => {
       const origRef = db.collection('sales').doc(saleId);
       const origSnap = await tx.get(origRef);
       if (!origSnap.exists) {
@@ -495,18 +519,16 @@ exports.posPartialReturn = onCall(
       const origTotal = Math.max(0, Number(origDoc.total || 0));
       const prevRefunded = Math.max(0, Number(origDoc.refundedTotal || 0));
       const remaining = Math.max(0, roundMoney(origTotal - prevRefunded));
-      if (origTotal > 0 && remaining <= 0) {
-        throw new HttpsError('failed-precondition', '此單據可退金額已退滿');
-      }
+      const nextReturnedQty = { ...(origDoc.returnedQty || {}), [pid]: returned + rQty };
+      const fullyReturned = origDoc.items.every(it => Number(nextReturnedQty[it.productId] || 0) >= Number(it.qty));
       const origSub = Number(origDoc.subtotal ?? origTotal) || 0;
       const ratio = (origSub > 0 && origTotal < origSub) ? (origTotal / origSub) : 1;
-      const retTotal = origTotal > 0 ? Math.min(remaining, roundMoney(Number(line.price || 0) * rQty * ratio)) : 0;
-      if (origTotal > 0 && retTotal < 0.01) {
-        throw new HttpsError('failed-precondition', '此品項可退金額為 0，無法單項退貨，請改用整單沖銷');
-      }
-      const retProfit = Math.max(0, roundMoney(retTotal - Number(line.cost || 0) * rQty));
+      // Round cumulative allocations, then settle any cross-line remainder on the final unit.
+      const unit = Number(line.price || 0) * ratio;
+      const allocated = roundMoney(roundMoney(unit * (returned + rQty)) - roundMoney(unit * returned));
+      const retTotal = fullyReturned ? remaining : Math.min(remaining, allocated);
+      const retProfit = roundMoney(retTotal - Number(line.cost || 0) * rQty);
       const nextRefunded = roundMoney(prevRefunded + retTotal);
-      const fullyReturned = origTotal > 0 ? (nextRefunded >= origTotal - 0.005) : true;
 
       const cRef = db.collection('counters').doc(`R_${dateKey}`);
       const pRef = db.collection('products').doc(pid);
@@ -516,7 +538,6 @@ exports.posPartialReturn = onCall(
       const receiptNo = `R${dateKey}-${String(nextSeq).padStart(3, '0')}`;
       const revRef = db.collection('sales').doc();
       const stockDeltas = { [pid]: rQty };
-      const nextReturnedQty = { ...(origDoc.returnedQty || {}), [pid]: returned + rQty };
       const noLabel = origDoc.receiptNo || saleId.slice(0, 8);
 
       tx.set(cRef, { seq: nextSeq, updatedAt: FieldValue.serverTimestamp() });

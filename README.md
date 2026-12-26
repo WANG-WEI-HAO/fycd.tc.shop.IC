@@ -1,16 +1,24 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.34.3-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.34.4-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.34.3`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.34.4`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
-本版修正後端部分退貨與庫存回補，退貨件數須為整數。已刪除商品仍可辦理退款，不會重新建立庫存。
+本版修正部分退貨後的應收餘額、分價進貨與試算表同步。結帳、沖銷、部分退貨使用交易碼查重。
+
+**升級順序** 先部署並驗證三個 Cloud Functions，再發布 Hosting。後端將請求與結果寫入僅伺服器可用的 `pos_requests` 集合，需納入資料保留與備份計畫。舊客戶端沒有交易碼，更新後請重新載入所有收銀分頁。若遇到「結果待核對」，先查單，切勿換機重送。相同分頁以相同內容重試會沿用原交易碼，關閉分頁後不保留。
+
+進貨草稿保留各單價，入帳依商品合計數量與加權成本，分價明細附於備註。試算表只更新變動欄位，庫存變更需確認並記錄異動。每批最多六項，部分批次成功後若發生衝突，請先核對已寫入項目。
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
 ---
+
+## 歷史交易核對
+
+在專案根目錄執行 `node scripts/audit-sales.mjs <匯出檔路徑>`。工具只讀取本機 JSON 的銷售清單，列出退款金額、件數、全退毛利與 30 秒內同機相似交易等待查項目。請核對原始憑證，切勿直接按清單調帳。匯出僅含當時已載入的資料，請先確認資料範圍與筆數，並妥善保管檔案。
 
 ## 核心功能模組
 
@@ -122,7 +130,7 @@ fycd.tc.shop.IC/
 - `/sheets`、`/docs` 與 `collab_docs` 僅限**管理員／倉管**完整檢視、編輯、存檔與匯出下載；**會計**為唯讀（不可編輯、存檔、上傳或下載）；**收銀／志工／未登入／待審核**全面顯示毛玻璃遮罩並於前後端阻擋存取。
 - 雲端儲存時會比對版本並先檢查內容摘要（digest），避免空點誤觸發同步；若顯示版本衝突，請先匯出本機內容再重新載入雲端版本手動整合。
 - 協作工具列固定單列高度並顯示精簡圓形彩色頭像；鼠標節流採 `400ms`、心跳 `40s`，單人在線零鼠標寫入、背景分頁暫停心跳以節省 Firestore 寫入額度（並由排程函式 `cleanupStalePresence` 每日凌晨 03:30 清理超過 24 小時的殘留紀錄）。
-- 結帳／退貨上限（**v1.34.x Cloud Functions 後端驗證**）：**一般結帳（`pos`／`admin`）單筆最多 50 項**，**機動志工（`staff`）單筆原價最多 20 項**（`posCheckout`）；**全單沖銷與單品部分退貨**亦走後端 `posVoidSale`／`posPartialReturn`，若後端尚未部署則自動退回本機交易相容模式。已刪除商品只記錄退貨，不回補庫存。
+- 結帳／退貨上限（**v1.34.x Cloud Functions 後端驗證**）：**一般結帳（`pos`／`admin`）單筆最多 50 項**，**機動志工（`staff`）單筆原價最多 20 項**（`posCheckout`）；**全單沖銷與單品部分退貨**亦走後端 `posVoidSale`／`posPartialReturn`，首次呼叫明確回傳 not-found 或 unimplemented 才進入相容模式。網路錯誤或服務異常時暫停交易，請先核對。已刪除商品只記錄退貨，不回補庫存。
 - **Cloud Functions 與 Artifact Registry 自動清理**（需開通 Blaze 方案）：
   - 部署函式：`cd functions && npm install && cd .. && npm run deploy:functions`
   - 套用映像檔自動清理（保留最新 2 版、超過 7 天自動刪除）：`npm run functions:cleanup`（設定檔位於 `functions/cleanup-policy.json`）
@@ -139,7 +147,7 @@ npm run check
 在專案根目錄測試前端備援交易、後端交易與本機雙分頁協作。瀏覽器測試需要 Python Playwright 和 Chromium，會在測試中替換 Firebase 登入與資料服務。
 
 ```bash
-node --test tests/transactions.mjs tests/backend.mjs
+node --test tests/transactions.mjs tests/backend.mjs tests/audit-sales.mjs
 python tests/collab.py
 ```
 

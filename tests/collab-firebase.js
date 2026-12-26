@@ -20,7 +20,7 @@ export function onSnapshot(key, cb) {
     } else if (key.startsWith('qa/collab_docs/')) cb(snapshot(key));
   };
   const notify = e => {
-    if (e.key === key || e.key?.startsWith(key + '/')) emit();
+    if (e.key === key || (key.endsWith('/presence') && e.key?.startsWith(key + '/'))) emit();
   };
   addEventListener('storage', notify);
   emit();

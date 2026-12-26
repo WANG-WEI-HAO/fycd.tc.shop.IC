@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.34.3</span>
+        <span class="ver-pill">v1.34.4</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -602,6 +602,7 @@
         </div>
         <ul>
           <li>支援 <strong>單筆入庫</strong> 與 <strong>整批進貨單</strong>（點 <strong>「+ 清單」</strong> 加入多項商品，再按 <strong>「整批確認入庫」</strong>，原子交易共用一張進貨單號 <span class="code">P-xxx</span>），亦支援相機／條碼槍掃碼與 <strong>AI 拍照辨識</strong>（Vertex AI <span class="code">AgentPlatformBackend</span>）。</li>
+          <li>同一商品有不同單價時請分別加入清單。送出後按總金額與總件數計算加權單價，原始分價明細保留於進貨備註。</li>
           <li><strong>掃到未知新條碼自動建檔</strong>：進貨頁除可直接點 <strong>「+ 新增商品」</strong> 外，無論用條碼槍或點「📷 掃碼進貨」掃到系統尚未建檔的新條碼，都會<strong>自動彈出新增商品視窗並預填該條碼與供應商</strong>，存檔後無縫帶回進貨單。</li>
           <li>進貨時若舊庫存 ≤ 0，則直接採用新進價；同時更新商品主檔的預設供應商。</li>
           <li><strong>廠商應付帳款與一鍵套印</strong>：每筆進貨可標記 <span class="code">未付款（應付）</span> 或 <span class="code">已付款</span>，日後可一鍵核銷；入庫完成可立即點 <strong>「🖨 套印剛入庫標籤」</strong>。</li>
@@ -638,8 +639,10 @@
         <ul>
           <li>可用 <strong>機台</strong>、<strong>付款方式</strong> 與 <strong>記帳（未收款）</strong> 篩選，點任意一列展開商品明細。</li>
           <li><strong>補印銷售明細</strong>：展開任一筆銷售單或退貨單後，點擊 <strong>「🖨 列印明細（補印）」</strong> 即可開啟與收銀台相同格式之 80mm 明細預覽（自動標註 <strong><span class="code">【補印】</span></strong> 與補印時間，亦可一鍵複製文字傳 LINE）。</li>
-          <li><strong>應收帳款核銷</strong>：未收的記帳單展開後，管理員／財務可按 <strong>「標記已收款」</strong>。</li>
-          <li>一般結帳（<span class="code">pos</span>／<span class="code">admin</span>）最多 <strong>50 項</strong>，機動志工（<span class="code">staff</span>）最多 <strong>20 項</strong>（由後端 Cloud Functions <span class="code">posCheckout</span> 原子驗證價格、成本、折扣權限與庫存；若後端尚未部署則自動退回相容模式）。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
+          <li><strong>歷史對帳</strong>　由管理員確認銷售資料已載入，再匯出 JSON 供維護人員以 <code>scripts/audit-sales.mjs</code> 離線檢查。相似交易須比對憑證，工具不會改帳。</li>
+          <li><strong>交易結果待核對</strong>　網路異常時先請管理員核對單據與庫存。若需要重試，請保留原分頁與相同內容，沿用同一交易碼。不要關閉分頁、換機或在其他分頁重送。</li>
+          <li><strong>應收帳款核銷</strong>：部分退貨後只收剩餘款項，仍可繼續退回未退件數。展開未收記帳單，管理員／財務核對淨額後可按 <strong>「標記已收款」</strong>。</li>
+          <li>一般結帳（<span class="code">pos</span>／<span class="code">admin</span>）最多 <strong>50 項</strong>，機動志工（<span class="code">staff</span>）最多 <strong>20 項</strong>（由後端 Cloud Functions <span class="code">posCheckout</span> 原子驗證價格、成本、折扣權限與庫存；首次呼叫明確回報找不到函式或未實作時才啟用相容模式）。舊單整單沖銷限 30 項以內且商品不重複，每項最多 200 件。</li>
           <li><strong>整單沖銷與單品部分退貨</strong>：保留原單並記錄累計退款及已退數量，可整單按 <strong>「作廢／退貨沖銷」</strong>，或針對單一商品按 <strong>「退此項」</strong> 輸入退貨數量，皆另開紅字單 <span class="code">R-xxx</span>，仍在商品清單內的品項才會回補庫存。舊單若已退款卻沒有退貨數量，請先人工核對。</li>
           <li><strong>管理員清空快捷鈕</strong>：僅 <span class="code">admin</span> 可見 <strong>「🗑 清除銷售資料」</strong>（預設勾選銷售與退貨紀錄），須經兩次自訂視窗確認，清空後<strong>保留欄位表頭</strong>；預設不會改動現有商品庫存數（如需歸零可於視窗中自行勾選「庫存數量歸零」）。</li>
         </ul>
@@ -800,6 +803,7 @@
           <li><strong>進階試算表（<span class="code">/sheets</span>）與進銷存商品庫雙向即時同步、進階文件（<span class="code">/docs</span>）與 Google 雲端匯出</strong>：
             <ul>
               <li><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向連動</strong>：<span class="code">/sheets</span> 內建 <strong>「🏷 條碼標籤」、「💲 貨價標籤」、「📦 商品主檔」</strong> 三大連動頁簽並自動訂閱進銷存雲端商品主檔（<span class="code">products</span>）；不論在「進銷存管理 → 庫存」（含重量／單位／素別／效期／備註連動欄位）修改商品，或在試算表任一連動頁簽直接編輯儲存格，兩邊皆會<strong>即時自動保持一致</strong>（亦提供 <strong>「🔄 同步至進銷存」</strong> 手動同步鈕與狀態燈號），套印條碼貼紙與貨架價卡時所有中文欄位自動唯一對應（不再重複出現兩個「品名」）。</li>
+              <li>修改既有商品庫存須確認數量，儲存後可查盤點異動。若同欄位已被他人修改，請先匯出並核對已寫入的批次，再載入商品主檔。一次最多提交六項，前面已成功的批次會保留。</li>
               <li><strong>自託管 Univer v1.7.0「🧰 進階工具 ▾」開源擴充選單（Apache-2.0、零 CDN、專屬離線快取）</strong>：<span class="code">/sheets</span> 整合尋找與取代、十字對帳光標、表頭自動篩選、排序、素別／單位／啟用狀態下拉驗證、低庫存（≤ 5）自動紅底粗體警示、結構化表格、浮動圖片、超連結、備註留言與背景浮水印（開／關）；<span class="code">/docs</span> 整合圖文混排圖片、超連結、尋找與取代、自動目錄大綱（TOC）、段落批註留言與文件浮水印（開／關）。</li>
               <li><strong>協作範圍與衝突處理</strong>：需登入且具備管理員／倉管（完整編輯）或會計（唯讀檢視）權限才可進入工作區；雲端儲存前會比對版本，無法自動合併，若顯示版本衝突請先匯出本機內容再重新載入雲端版本手動整合。</li>
               <li><strong>多人即時共同編輯、固定工具列與彩色即時鼠標（<span class="code">/sheets</span>・<span class="code">/docs</span>）</strong>：兩台以上電腦或多分頁同時開啟同一份試算表或文件時，右上角固定單列顯示<strong>精簡圓形彩色頭像</strong>（超過 4 人自動摺疊為 <span class="code">+N</span>，點擊頭像可一鍵跳轉至對方位置，滑鼠提示顯示姓名與儲存格）與短狀態標籤（<strong>已同步／已就緒／同步中…</strong>），編輯時不會跳動；畫面上可同步看到對方的<strong>彩色移動鼠標、所在頁簽／儲存格（<span class="code">A1</span> 外框與即時輸入預覽）</strong>，且單人在線零鼠標寫入、背景分頁暫停心跳（雲端節流 <span class="code">400ms</span>／心跳 <span class="code">40s</span>）。<strong>權限控管</strong>：未登入／待審核及收銀／志工顯示毛玻璃遮罩阻擋存取；<strong>會計</strong>為唯讀（不可編輯、存檔、上傳或下載）；僅<strong>管理員與倉管</strong>可完整編輯、匯出，並可從「匯入／匯出」選單直接開啟或存至智慧核。</li>
@@ -875,7 +879,7 @@
           </svg>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.3</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.4</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -899,6 +903,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.34.4</span><span class="changelog-date">2026-12-26</span></div>
+          <p>新增歷史銷售離線核對、交易重送查重、試算表欄位衝突檢查與庫存調整確認。修正背景分頁無法讀取捲動位置時中斷同步的問題。修正部分退貨後的可退件數、應收餘額、雲端退款尾差及多單價進貨成本。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.34.3</span><span class="changelog-date">2026-12-26</span></div>
@@ -1061,6 +1069,7 @@
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.29.0</span><span class="changelog-date">2026-12-25</span></div>
           <p><strong>進銷存 ↔ 試算表 ↔ 條碼／貨價標籤雙向即時同步、唯一化欄位對應、修復綠色貨架卡按鈕與滿頁排版防溢出、重整左側「元件與欄位」工作區</strong>：</p>
+              <li>修改既有商品庫存須確認數量，儲存後可查盤點異動。若同欄位已被他人修改，請先匯出並核對已寫入的批次，再載入商品主檔。一次最多提交六項，前面已成功的批次會保留。</li>
           <ul style="margin:4px 0 0 18px;font-size:13px;line-height:1.55;">
             <li><strong>唯一化欄位名稱 ＋ 進銷存／試算表雙向即時連動</strong>：消除重複「品名／備註／印張數」別名欄位（統一保留單一標準欄位並向下相容 <span class="code">.btw</span> 舊鍵名）；進銷存「產品管理」編輯視窗新增連動規格欄位（重量／單位／素別／效期／備註），且 <span class="code">/sheets</span> 三大頁簽（<span class="code">🏷 條碼標籤 / 💲 貨價標籤 / 📦 商品主檔</span>）支援與進銷存雲端商品主檔<strong>雙向自動同步</strong>（在進銷存改或在試算表改皆即時一致，並可直接套印條碼與貨價標籤）。</li>
             <li><strong>修復「⚡ 自動排滿整頁」超出紙張介面問題</strong>：消除表格儲存格大字級 CSS 行高撐爆列高的問題並加上嚴格邊界裁切（<span class="code">.bt-tbl-clip</span>）、無條件捨去安全格寬格高（<span class="code">f2</span> 5mm 安全邊距）、依資料集最長條碼實測縮放防超框，並動態扣除頂部提示橫幅高度計算 <span class="code">fit</span> 縮放，確保點選「⚡ 自動排滿整頁」後所有格位與整張紙皆 100% 落在紙張與畫面範圍內。</li>

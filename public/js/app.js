@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.3';
+} from './config.js?v=1.34.4';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.3';
+} from './receipt.js?v=1.34.4';
 import {
   app,
   auth,
@@ -53,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.3';
+} from './firebase.js?v=1.34.4';
 import {
   $,
   fmtTime,
@@ -76,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.3';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.3';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.3';
+} from './utils.js?v=1.34.4';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.4';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.4';
 
 let initialRoutePending = parseRoute();
 
@@ -1007,6 +1007,47 @@ function showReceiptModal(rcpt, options = {}) {
   renderSharedReceiptModal(rcpt, lastReceiptOptions);
 }
 
+// Keep unresolved requests across reloads in the same tab. Only a confirmed
+// missing endpoint on the first call can start a separate Firestore transaction.
+const activeSales = new Set();
+async function submitSale(operation, payload) {
+  const key = ['fycd.pending', currentUser.uid, operation, payload.saleId || 'cart'].join(':');
+  if (activeSales.has(key)) throw new Error('交易處理中，請勿重複送出');
+  activeSales.add(key);
+  try {
+    const previous = JSON.parse(sessionStorage.getItem(key) || 'null');
+    const body = JSON.stringify(payload);
+    if (previous && previous.body !== body) {
+      const confirmed = await uiConfirm('上一筆交易結果不明。請先核對銷售及庫存紀錄。已核對並確定這是另一筆新交易嗎？');
+      if (!confirmed) throw new Error('請先核對上一筆交易');
+    }
+    const retry = previous?.body === body;
+    const requestId = retry ? previous.requestId : crypto.randomUUID();
+    sessionStorage.setItem(key, JSON.stringify({ body, requestId }));
+    let response;
+    try {
+      response = await httpsCallable(functions, operation)({ ...payload, requestId });
+    } catch (err) {
+      if (!retry && ['functions/not-found', 'functions/unimplemented'].includes(err.code)) {
+        sessionStorage.removeItem(key);
+        return null;
+      }
+      if (!retry && ['functions/permission-denied', 'functions/invalid-argument',
+          'functions/failed-precondition', 'functions/unauthenticated'].includes(err.code)) {
+        sessionStorage.removeItem(key);
+        throw err;
+      }
+    }
+    if (!response?.data?.receiptNo) {
+      throw new Error('結果待核對，請先查銷售紀錄。請勿換機重送，同分頁以相同內容重試可沿用交易碼 ' + requestId);
+    }
+    sessionStorage.removeItem(key);
+    return response.data;
+  } finally {
+    activeSales.delete(key);
+  }
+}
+
 async function checkout() {
   if (!cart.length || !currentUser) return;
   const acc = getEffectiveAccess();
@@ -1048,10 +1089,7 @@ async function checkout() {
 
     // 優先走 Cloud Function（posCheckout，後端 Admin SDK 驗證：一般 50 項／志工 20 項）
     // 若後端函式尚未部署（not-found / unimplemented），才自動退回本機交易相容模式
-    let result = null;
-    try {
-      const callCheckout = httpsCallable(functions, 'posCheckout');
-      const resp = await callCheckout({
+    let result = await submitSale('posCheckout', {
         payment,
         creditCustomer,
         discountReason,
@@ -1061,26 +1099,13 @@ async function checkout() {
         cashierName,
         items: cartSnapshot
       });
-      result = resp?.data || null;
-    } catch (cfErr) {
-      const cfCode = String(cfErr?.code || '');
-      const cfMsg = String(cfErr?.message || '');
-      const isNotDeployed =
-        cfCode === 'functions/not-found' ||
-        cfCode === 'functions/unimplemented' ||
-        cfCode === 'functions/internal' ||
-        cfCode === 'functions/unavailable' ||
-        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
-      if (!isNotDeployed) throw cfErr;
+    if (!result) {
       if (!acc.canDiscountOrCredit && cartSnapshot.length > 4) {
         throw new Error('後端結帳函式（posCheckout）尚未部署，目前機動志工單筆上限為 4 項，請分單結帳或先部署 Cloud Functions');
       }
       if (acc.canDiscountOrCredit && cartSnapshot.length > 10) {
         throw new Error('後端結帳函式（posCheckout）尚未部署，若現行規則尚未更新至 50 項，請分單結帳或先部署 Cloud Functions');
       }
-    }
-
-    if (!result) {
       result = await runTransaction(db, async tx => {
       // 1. 先讀取所有商品與當日序號（Firestore 交易規定：所有讀取必須在寫入前）
       const seqInfo = await allocateSeqTx(tx, 'S', now);
@@ -1218,34 +1243,19 @@ async function voidSale(saleId) {
   const now = new Date().toISOString();
   const operatorName = getOperatorName();
   try {
-    let res = null;
-    try {
-      const callVoid = httpsCallable(functions, 'posVoidSale');
-      const resp = await callVoid({
+    let res = (await submitSale('posVoidSale', {
         saleId,
         reason: reason || '退貨沖銷',
         operatorName,
         terminalId: activeTerminalCode || orig.terminalId || 'ADMIN'
-      });
-      res = resp?.data?.receiptNo || null;
-    } catch (cfErr) {
-      const cfCode = String(cfErr?.code || '');
-      const cfMsg = String(cfErr?.message || '');
-      const isNotDeployed =
-        cfCode === 'functions/not-found' ||
-        cfCode === 'functions/unimplemented' ||
-        cfCode === 'functions/internal' ||
-        cfCode === 'functions/unavailable' ||
-        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
-      if (!isNotDeployed) throw cfErr;
-    }
+      }))?.receiptNo;
     if (!res) {
       res = await runTransaction(db, async tx => {
       const origRef = doc(db, 'sales', saleId);
       const origSnap = await tx.get(origRef);
       if (!origSnap.exists()) throw new Error('找不到原始銷售單');
       const origDoc = origSnap.data();
-      if (origDoc.isVoid || origDoc.isFullyVoided || Number(origDoc.refundedTotal || 0) > 0) {
+      if (origDoc.isVoid || origDoc.isFullyVoided || Number(origDoc.refundedTotal || 0) > 0 || Object.values(origDoc.returnedQty || {}).some(q => Number(q) > 0)) {
         throw new Error('此單據已沖銷或已有部分退貨，請改用單品「退此項」');
       }
       const seqInfo = await allocateSeqTx(tx, 'R', now);
@@ -1351,28 +1361,13 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   const operatorName = getOperatorName();
   const noLabel = orig.receiptNo || orig.id.slice(0, 8);
   try {
-    let resNo = null;
-    try {
-      const callPartial = httpsCallable(functions, 'posPartialReturn');
-      const resp = await callPartial({
+    let resNo = await submitSale('posPartialReturn', {
         saleId,
         itemIdx,
         qty: rQty,
         operatorName,
         terminalId: activeTerminalCode || orig.terminalId || 'ADMIN'
       });
-      resNo = resp?.data || null;
-    } catch (cfErr) {
-      const cfCode = String(cfErr?.code || '');
-      const cfMsg = String(cfErr?.message || '');
-      const isNotDeployed =
-        cfCode === 'functions/not-found' ||
-        cfCode === 'functions/unimplemented' ||
-        cfCode === 'functions/internal' ||
-        cfCode === 'functions/unavailable' ||
-        /failed to fetch|cors|networkerror|load failed/i.test(cfMsg);
-      if (!isNotDeployed) throw cfErr;
-    }
     if (!resNo) {
       resNo = await runTransaction(db, async tx => {
       const origRef = doc(db, 'sales', saleId);
@@ -1402,10 +1397,14 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
       if (origTotal > 0 && retTotal < 0.01) {
         throw new Error('此品項可退金額為 0（免費品或折扣後金額為 0），無法單項退貨；請改用整單沖銷');
       }
-      // 規則要求退貨單 profit <= 0（不可藉退貨灌高利潤）
-      const retProfit = Math.max(0, Math.round((retTotal - Number(item.cost || 0) * rQty) * 100) / 100);
+      const retProfit = Math.round((retTotal - Number(item.cost || 0) * rQty) * 100) / 100;
       const nextRefunded = Math.round((prevRefunded + retTotal) * 100) / 100;
-      const fullyReturned = origTotal > 0 ? (nextRefunded >= origTotal - 0.005) : true;
+      const fullyReturned = origDoc.items.every(it =>
+        Number(it.productId === item.productId ? returned + rQty : origDoc.returnedQty?.[it.productId] || 0) >= Number(it.qty));
+      // Existing client rules cannot represent negative margin or a rounding adjustment.
+      if (retProfit < 0 || fullyReturned !== (nextRefunded >= origTotal - 0.005)) {
+        throw new Error('此筆退貨涉及成本或尾差，需待雲端退貨服務恢復後辦理');
+      }
 
       const seqInfo = await allocateSeqTx(tx, 'R', now);
       const pRef = doc(db, 'products', item.productId);
@@ -1468,6 +1467,15 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   }
 }
 
+function outstandingCredit(o) {
+  if (o.isVoid || o.isFullyVoided || o.payment !== '記帳' || o.creditStatus === 'paid') return 0;
+  return Math.max(0, Math.round((Number(o.total) - Number(o.refundedTotal || 0)) * 100) / 100);
+}
+
+function remainingUnits(o, item) {
+  return Math.max(0, Number(item.qty) - Number(o.returnedQty?.[item.productId] || 0));
+}
+
 function renderMonthlyAndARAP() {
   const mEl = $('monthly-date');
   const topEl = $('monthly-top-list');
@@ -1507,11 +1515,11 @@ function renderMonthlyAndARAP() {
   const arBody = $('ar-summary-tbody');
   if (arBody) {
     const arMap = new Map();
-    sales.filter(o => !o.isVoid && o.payment === '記帳' && o.creditStatus !== 'paid').forEach(o => {
+    sales.filter(o => outstandingCredit(o) > 0).forEach(o => {
       const k = (o.creditCustomer || '未填寫對象').trim();
       const cur = arMap.get(k) || { name: k, count: 0, sum: 0 };
       cur.count += 1;
-      cur.sum += Number(o.total || 0);
+      cur.sum += outstandingCredit(o);
       arMap.set(k, cur);
     });
     const arRows = Array.from(arMap.values()).sort((a, b) => b.sum - a.sum);
@@ -1905,34 +1913,35 @@ function renderAdmin() {
   });
 
   // 4. Sales
-  const voidedSet = new Set(sales.filter(s => s.isVoid && s.voidOf).map(s => s.voidOf));
+  // Only a full reversal lacks a line index. Partial returns also carry voidOf.
+  const voidedSet = new Set(sales.filter(s => s.isVoid && s.voidOf &&
+    !s.items?.some(i => Number.isInteger(i.lineIdx))).map(s => s.voidOf));
   const termF = $('sales-terminal-filter').value;
   const payF = $('sales-pay-filter').value;
   const slist = sales.filter(o => {
     if (termF && (o.terminalId || 'POS-1') !== termF) return false;
-    if (payF === '記帳-未收') return !o.isVoid && o.payment === '記帳' && o.creditStatus !== 'paid';
+    if (payF === '記帳-未收') return outstandingCredit(o) > 0;
     return !payF || o.payment === payF;
   });
   $('sales-tbody').innerHTML = slist.length ? slist.map(o => {
     const open = expandedSale === o.id;
     const isVoid = Boolean(o.isVoid);
-    const alreadyVoided = !isVoid && (o.isFullyVoided === true || voidedSet.has(o.id));
-    const fullyRefunded = !isVoid && Number(o.total || 0) > 0 && Number(o.refundedTotal || 0) >= Number(o.total || 0) - 0.005;
+    const reversed = !isVoid && voidedSet.has(o.id);
+    const closed = reversed || Boolean(o.isFullyVoided);
+    const partial = !isVoid && !closed && (Number(o.refundedTotal) > 0 || Object.keys(o.returnedQty || {}).length > 0);
     const noLabel = o.receiptNo || o.id.slice(0, 8);
-    const badgeHtml = isVoid
-      ? ' <span class="badge badge-danger ml-1">沖銷紅字</span>'
-      : (alreadyVoided || fullyRefunded)
-        ? ' <span class="badge badge-secondary ml-1">已沖銷</span>'
-        : '';
-    const canSettleCredit = !isVoid && !alreadyVoided && !fullyRefunded && adminAcc.canAuditFinance && o.payment === '記帳' && o.creditStatus !== 'paid';
-    const canReturnSale = !isVoid && !alreadyVoided && !fullyRefunded && adminAcc.canProcessReturn;
+    const status = isVoid ? '沖銷紅字' : reversed ? '已沖銷' : closed ? '已全退' : partial ? '部分退貨' : '';
+    const badgeHtml = status ? ` <span class="badge badge-${isVoid ? 'danger' : partial ? 'warning' : 'secondary'} ml-1">${status}</span>` : '';
+    const due = closed ? 0 : outstandingCredit(o);
+    const canSettleCredit = adminAcc.canAuditFinance && due > 0;
+    const canReturnSale = !isVoid && !closed && adminAcc.canProcessReturn;
     return `
       <tr data-sale="${o.id}" style="cursor:pointer;${isVoid ? 'background:#fff1f2;' : ''}">
         <td class="small font-weight-bold tabular-nums">${escHtml(noLabel)}${badgeHtml}</td>
         <td class="small text-muted tabular-nums">${escHtml(fmtTime(o.createdAt))}</td>
         <td><span class="badge badge-info">${escHtml(o.terminalId || 'POS-1')}</span></td>
         <td class="small">${escHtml(o.cashierName || '—')}</td>
-        <td class="small">${escHtml(o.payment)}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${escHtml(o.creditCustomer)}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : ' <span class="badge badge-warning">未收</span>') : ''}</td>
+        <td class="small">${escHtml(o.payment)}${o.payment === '記帳' && !o.isVoid ? (o.creditCustomer ? `（${escHtml(o.creditCustomer)}）` : '') + (o.creditStatus === 'paid' ? ' <span class="badge badge-success">已收</span>' : due > 0 ? ` <span class="badge badge-warning">未收 ${fmtMoney(due)}</span>` : ' 無餘額') : ''}</td>
         <td class="text-right font-weight-bold tabular-nums ${isVoid ? 'text-danger' : ''}">${fmtMoney(o.total)}</td>
         <td class="text-right tabular-nums ${isVoid ? 'text-danger' : 'text-success'}">${adminAcc.canAuditFinance ? fmtMoney(o.profit) : '—'}</td>
         <td class="text-right small text-primary">${open ? '收合 ▲' : '查看 ▼'}</td>
@@ -1942,15 +1951,15 @@ function renderAdmin() {
           <span>${escHtml(i.name)} × ${escHtml(i.qty)}（單價 NT${escHtml(i.price)}）</span>
           <span class="d-flex align-items-center" style="gap:8px;">
             <span class="tabular-nums">NT${Number(i.price) * i.qty}</span>
-            ${(canReturnSale && i.productId)
-              ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${i.qty}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項</button>` : ''}
+            ${(canReturnSale && i.productId && remainingUnits(o, i) > 0)
+              ? `<button type="button" data-part-ret="${o.id}" data-part-idx="${idx}" data-part-qty="${remainingUnits(o, i)}" class="btn btn-outline-warning btn-sm py-0 px-2" style="font-size:0.72rem;">退此項（可退 ${remainingUnits(o, i)}）</button>` : ''}
           </span>
         </div>`).join('')}
         ${o.voidReason ? `<div class="text-danger mt-1">沖銷原因：${escHtml(o.voidReason)}</div>` : ''}
         <div class="text-right mt-2 pt-2 border-top d-flex flex-wrap justify-content-end" style="gap:8px;">
           <button type="button" data-reprint-sale="${o.id}" class="btn btn-outline-dark btn-sm font-weight-bold">🖨 列印明細（補印）</button>
-          ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款</button>` : ''}
-          ${canReturnSale ? `<button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>` : ''}
+          ${canSettleCredit ? `<button type="button" data-settle-credit="${o.id}" class="btn btn-success btn-sm">標記已收款 ${fmtMoney(due)}</button>` : ''}
+          ${canReturnSale && !partial ? `<button type="button" data-void-sale="${o.id}" class="btn btn-outline-danger btn-sm">作廢／退貨沖銷（回補庫存）</button>` : ''}
         </div>
       </td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">沒有符合條件的銷售紀錄</td></tr>`;
@@ -1972,8 +1981,14 @@ function renderAdmin() {
     btn.onclick = async e => {
       e.stopPropagation();
       try {
-        await updateDoc(doc(db, 'sales', btn.dataset.settleCredit), {
-          creditStatus: 'paid', creditPaidAt: serverTimestamp(), creditPaidBy: currentUser.uid
+        const id = btn.dataset.settleCredit;
+        const due = outstandingCredit(sales.find(o => o.id === id) || {});
+        if (!due || !await uiConfirm(`確認已收取剩餘記帳款 ${fmtMoney(due)}？`)) return;
+        await runTransaction(db, async tx => {
+          const ref = doc(db, 'sales', id);
+          const snap = await tx.get(ref);
+          if (!snap.exists() || outstandingCredit(snap.data()) !== due) throw new Error('剩餘款項已變動，請重新核對');
+          tx.update(ref, { creditStatus: 'paid', creditPaidAt: serverTimestamp(), creditPaidBy: currentUser.uid });
         });
         showToast('success', '記帳已核銷為已收款');
       } catch (err) { showToast('error', '核銷失敗：' + (err?.message || err)); }
@@ -4099,6 +4114,23 @@ if ($('receipt-print-btn')) $('receipt-print-btn').onclick = () => {
   triggerReceiptPrint(lastReceiptData, lastReceiptOptions);
 };
 
+// The batch rules require one quantity equal to the net stock change per product.
+function aggregatePurchases(lines, note) {
+  const products = new Map();
+  for (const line of lines) {
+    const group = products.get(line.productId) || { productId: line.productId, name: line.name, qty: 0, amount: 0, prices: [] };
+    group.qty += line.qty;
+    group.amount += line.qty * line.cost;
+    group.prices.push(`${line.qty} × ${line.cost}`);
+    products.set(line.productId, group);
+  }
+  return Array.from(products.values(), group => {
+    const detail = group.prices.length > 1 ? [note, '分價明細 ' + group.prices.join('、')].filter(Boolean).join('｜') : note;
+    if (detail.length > 1000) throw new Error('分價明細與備註過長，請縮短備註或分單');
+    return { ...group, cost: group.amount / group.qty, note: detail };
+  });
+}
+
 function renderPurchaseDraft() {
   const box = $('purchase-draft-box');
   const ul = $('purchase-draft-list');
@@ -4125,8 +4157,8 @@ if ($('batch-add-draft-btn')) $('batch-add-draft-btn').onclick = () => {
   const cost = Number($('batch-cost').value);
   if (!Number.isFinite(qty) || qty <= 0) return showToast('error', '數量必須大於 0');
   if (!Number.isFinite(cost) || cost < 0) return showToast('error', '成本不可為負數');
-  const exist = purchaseDraft.find(x => x.productId === pid);
-  if (exist) { exist.qty += qty; exist.cost = cost; }
+  const exist = purchaseDraft.find(x => x.productId === pid && x.cost === cost);
+  if (exist) exist.qty += qty;
   else purchaseDraft.push({ productId: pid, name: p.name, qty, cost });
   if ($('batch-product-search')) $('batch-product-search').value = '';
   renderPurchaseDraft();
@@ -4143,8 +4175,9 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
   const payStatus = (getEffectiveAccess().canAuditFinance && $('batch-pay-status')?.value === 'paid') ? 'paid' : 'unpaid';
   const now = new Date().toISOString();
   const opName = getOperatorName();
-  const draftCopy = purchaseDraft.map(x => ({ ...x }));
+
   try {
+    const draftCopy = aggregatePurchases(purchaseDraft, note);
     const resInfo = await runTransaction(db, async tx => {
       const seqInfo = await allocateSeqTx(tx, 'P', now);
       const snaps = [];
@@ -4177,7 +4210,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
         tx.set(bRef, {
           receiptNo: seqInfo.receiptNo,
           productId: entry.ref.id, productName: pd.name, supplier,
-          qty: entry.it.qty, cost: entry.it.cost, note, payStatus,
+          qty: entry.it.qty, cost: entry.it.cost, note: entry.it.note, payStatus,
           ...(payStatus === 'paid' ? { paidAt: serverTimestamp(), paidBy: currentUser.uid } : {}),
           terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid
         });
@@ -4187,7 +4220,7 @@ if ($('commit-batch-draft-btn')) $('commit-batch-draft-btn').onclick = async () 
         tx.set(doc(collection(db, 'inventory_adjustments')), {
           productId: entry.ref.id, productName: pd.name, type: '進貨入庫',
           beforeStock, delta: entry.it.qty, afterStock,
-          reason: (note || `整批進貨：${supplier}`) + (oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : ''),
+          reason: (note.slice(0, 400) || `整批進貨：${supplier}`) + (oldCost !== avgCost ? `（移動均價 ${oldCost} → ${avgCost}）` : ''),
           refNo: seqInfo.receiptNo,
           operatorName: opName,
           terminalId: activeTerminalCode, createdAt: serverTimestamp(), createdBy: currentUser.uid

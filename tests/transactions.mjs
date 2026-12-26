@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const app = readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
 const handlers = app.slice(
-  app.indexOf('async function checkout()'),
+  app.indexOf('const activeSales ='),
   app.indexOf('function renderMonthlyAndARAP()'),
 );
 const product = { name: '茶', price: 20, cost: 5, stock: 8, active: true };
@@ -19,7 +19,7 @@ const original = {
   payment: '現金',
 };
 
-function setup({ sale = original, live = sale, deleted = false, count = 1, input = '1' } = {}) {
+function setup({ sale = original, live = sale, deleted = false, count = 1, input = '1', callable } = {}) {
   const writes = new Map();
   const messages = [];
   const report = (...args) => messages.push(args);
@@ -31,12 +31,15 @@ function setup({ sale = original, live = sale, deleted = false, count = 1, input
     set: (ref, data) => writes.set(ref.path + '/' + ref.id, structuredClone(data)),
     update: (ref, data) => tx.set(ref, data),
   };
+  const pending = new Map();
   const context = {
     db: {},
     functions: {},
-    httpsCallable: () => async () => {
+    crypto: globalThis.crypto,
+    sessionStorage: { getItem: k => pending.get(k), setItem: (k,v) => pending.set(k,v), removeItem: k => pending.delete(k) },
+    httpsCallable: () => callable || (async () => {
       throw Object.assign(new Error("Offline fallback"), { code: "functions/not-found" });
-    },
+    }),
     currentUser: { uid: 'staff' },
     sales: [sale],
     payment: '現金',
@@ -125,4 +128,72 @@ test('fallback rejects five volunteer lines without writing', async () => {
   await c.checkout();
   assert.match(c.messages[0][1], /4 項/);
   assert.equal(c.writes.size, 0);
+});
+
+test('lost response retains request ID, never writes a fallback sale', async () => {
+  const ids = [];
+  const c = setup({ callable: async payload => {
+    ids.push(payload.requestId);
+    if (ids.length === 1) throw Object.assign(new Error('network'), { code: 'functions/unavailable' });
+    return { data: { receiptNo: 'S1' } };
+  } });
+  await c.checkout();
+  assert.match(c.messages[0][1], /待核對/);
+  await c.checkout();
+  assert.equal(c.messages.at(-1)[0], 'success');
+  assert.ok(ids[0] && ids[0] === ids[1]);
+  assert.equal(c.writes.size, 0);
+});
+
+test('partial credit return leaves the net receivable and remaining units', () => {
+  const c = setup();
+  const o = { ...original, payment: '記帳', refundedTotal: 15, returnedQty: { p: 1 } };
+  assert.equal(c.outstandingCredit(o), 15);
+  assert.equal(c.remainingUnits(o, o.items[0]), 1);
+  assert.equal(c.outstandingCredit({ ...o, creditStatus: 'paid' }), 0);
+  assert.equal(c.outstandingCredit({ ...o, isFullyVoided: true }), 0);
+});
+
+test('purchase draft preserves total and price breakdown per product', () => {
+  const source = app.slice(app.indexOf('function aggregatePurchases'), app.indexOf('function renderPurchaseDraft'));
+  const aggregate = runInNewContext(source + 'aggregatePurchases');
+  const [row] = aggregate([10, 20].map(cost => ({ productId: 'p', qty: 1, cost })), '茶');
+  assert.equal(row.qty, 2);
+  assert.equal(row.cost, 15);
+  assert.match(row.note, /1 × 10、1 × 20/);
+});
+
+test('sheet patches preserve concurrent POS sales and reject same-field conflicts', () => {
+  const src = readFileSync(new URL('../public/js/sheets/sheets-app.js', import.meta.url), 'utf8');
+  const patch = runInNewContext(src.slice(src.indexOf('function productPatch'), src.indexOf('async function commitProducts')) + 'productPatch');
+  const base = { stock: 10, price: 5, name: '茶' };
+  const live = { ...base, stock: 9, lastSaleId: 'S1' };
+  const changes = patch(base, live, { ...base, name: '紅茶' });
+  assert.deepEqual({ ...changes }, { name: '紅茶' });
+  assert.throws(() => patch(base, live, { ...base, stock: 8 }), /同一欄位/);
+  assert.throws(() => patch(base, null, base), /商品已變更/);
+});
+
+test('sheet commits only the price patch, then records a stock change atomically', async () => {
+  const src = readFileSync(new URL('../public/js/sheets/sheets-app.js', import.meta.url), 'utf8');
+  const base = { name: '茶', price: 10, stock: 8 };
+  const live = { ...base, stock: 7, lastSaleId: 'S1' };
+  const writes = [];
+  const tx = {
+    get: async () => ({ exists: () => true, data: () => live }),
+    update: (ref, row) => writes.push([ref, row]),
+    set: (ref, row) => writes.push([ref, row]),
+  };
+  const commit = runInNewContext(src.slice(src.indexOf('function productPatch'), src.indexOf('async function syncActiveWorkbookToErp')) + 'commitProducts', {
+    db: {}, runTransaction: (_, fn) => fn(tx), doc: (ref, name) => name || ref,
+    collection: (_, name) => name, serverTimestamp: () => 123,
+  });
+  const [saved] = await commit([{ id: 'p', base, payload: { ...base, price: 12 } }], 'u');
+  assert.deepEqual({ ...writes[0][1] }, { price: 12, updatedBy: 'u', updatedAt: 123 });
+  assert.equal(saved.stock, 7);
+  assert.equal(saved.lastSaleId, 'S1');
+  await commit([{ id: 'p', base: live, payload: { stock: 5 } }], 'u');
+  assert.equal(writes[2][0], 'inventory_adjustments');
+  assert.equal(writes[2][1].delta, -2);
+  assert.equal(writes[2][1].afterStock, 5);
 });

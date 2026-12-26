@@ -51,14 +51,27 @@ with sync_playwright() as p:
         print(name, "both editors ready, peer visible", flush=True)
         a.wait_for_timeout(3000)
         if name == "sheets":
+            # Opening the editors must not publish their starter data.
+            assert a.evaluate("!localStorage.getItem('qa/collab_docs/sheets_erp_main')")
+            # Model an unmounted viewport in the background tab.
+            c.evaluate("""() => {
+              const sheet = probe.api.getActiveWorkbook().getActiveSheet();
+              Object.getPrototypeOf(sheet).getScrollState = () => {
+                window.scrollUnavailable = true;
+                throw new Error('viewport not ready');
+              };
+            }""")
             a.bring_to_front()
             a.evaluate(
                 "probe.api.getActiveWorkbook().getActiveSheet().getRange(1,1).setValue('test123');void 0"
             )
             c.wait_for_function(
                 "probe.api.getActiveWorkbook().getActiveSheet().getRange(1,1).getValue()==='test123'",
-                timeout=30000,
+                timeout=30000, polling=200,
             )
+            assert c.evaluate("window.scrollUnavailable")
+            c.wait_for_timeout(1800)
+            assert c.evaluate("probe.api.getActiveWorkbook().getActiveSheet().getRange(1,1).getValue()") == "test123"
         else:
             a.bring_to_front()
             canvas = a.locator("#univer-doc-container canvas").first
@@ -70,7 +83,7 @@ with sync_playwright() as p:
             )
             c.wait_for_function(
                 "probe.api.getActiveDocument().save().body.dataStream.includes('test123')",
-                timeout=30000,
+                timeout=30000, polling=200,
             )
         # Simulate a concurrent commit between the initial attempt and retry.
         assert a.evaluate("""async () => {

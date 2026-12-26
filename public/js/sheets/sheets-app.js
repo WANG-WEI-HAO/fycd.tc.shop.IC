@@ -1,13 +1,13 @@
 // 崇元福利社智慧核 — Univer Sheets v1.7.0 完整開源試算表工作區 (/sheets)
 // 內建篩選、排序、尋找取代、下拉資料驗證、條件式格式、結構化表格、圖片、超連結、備註留言、十字對帳高亮與浮水印，並與進銷存・條碼／貨價標籤雙向即時連動。
-import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.34.3';
-import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.34.3';
-import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.34.3';
-import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.34.3';
-import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.3';
-import { attachUniverTouchController } from '../office-touch.js?v=1.34.3';
-import { createCollabController } from '../collab-engine.js?v=1.34.3';
-import { initPWA, startNavProgress } from '../pwa.js?v=1.34.3';
+import { createFullSheetsUniver } from '../../vendor/univer/univer-sheets-full.js?v=1.34.4';
+import { auth, db, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, query, where, limit, serverTimestamp, GoogleAuthProvider, signInWithPopup } from '../firebase.js?v=1.34.4';
+import { PRODUCTS_CACHE_KEY, BOOTSTRAP_ADMIN_EMAILS, computeEffectiveAccess } from '../config.js?v=1.34.4';
+import { getTaipeiDateISO, safeLocalSave, safeLocalLoad, uiConfirm } from '../utils.js?v=1.34.4';
+import { buildXlsxBlob, downloadMatrixAsXlsx, parseSpreadsheetFileToMatrix, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.4';
+import { attachUniverTouchController } from '../office-touch.js?v=1.34.4';
+import { createCollabController } from '../collab-engine.js?v=1.34.4';
+import { initPWA, startNavProgress } from '../pwa.js?v=1.34.4';
 
 initPWA();
 
@@ -34,6 +34,8 @@ let isApplyingRemoteSync = false;
 let pendingRemoteSync = false;
 let localEditSyncTimer = 0;
 let lastAppliedErpDigest = '';
+let displayedProducts = new Map();
+let savingProducts = false;
 
 function toast(msg) {
   const el = $('sh-toast');
@@ -324,7 +326,9 @@ function applyRemoteWorkbookSnapshot(remoteSnap, meta = {}) {
   try {
     const wb = univerAPI.getActiveWorkbook?.();
     const activeSheetId = wb?.getActiveSheet?.()?.getSheetId?.() || remoteSnap.sheetOrder?.[0];
-    const scrollState = wb?.getActiveSheet?.()?.getScrollState?.() || null;
+    // Background tabs may not have a mounted viewport. Scroll restoration is optional.
+    let scrollState = null;
+    try { scrollState = wb?.getActiveSheet?.()?.getScrollState?.(); } catch {}
     const patched = tryPatchWorkbookSnapshotInPlace(wb, remoteSnap);
     if (!patched) {
       initUniver(remoteSnap, { activeSheetId, silentToast: true });
@@ -338,7 +342,10 @@ function applyRemoteWorkbookSnapshot(remoteSnap, meta = {}) {
       }
     }
     const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
-    if (latestSnap) meta.applied?.();
+    if (latestSnap) {
+      lastSheetSnapshotDigest = computeWorkbookDigest(latestSnap);
+      meta.applied?.();
+    }
     if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
     const timeTxt = new Date().toTimeString().slice(0, 8);
     setSyncBadge(`✓ 已同步「${meta.updatedByName || '協作者'}」的編輯（${timeTxt}）`, 'ok');
@@ -927,6 +934,7 @@ function initUniver(initialData, opts = {}) {
       } catch {}
     }, 80);
 
+    lastSheetSnapshotDigest = computeWorkbookDigest(univerAPI.getActiveWorkbook?.()?.save?.());
     bindUniverEditSyncListener();
     bindUniverCollabPresenceListeners();
     try {
@@ -1155,7 +1163,7 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
   const digest = computeProductsDigest(products);
   if (!forceReload && digest === lastAppliedErpDigest) return;
 
-  if (!forceReload && isUserActivelyTypingInCell()) {
+  if (!forceReload && (savingProducts || isUserActivelyTypingInCell())) {
     pendingRemoteSync = true;
     return;
   }
@@ -1189,6 +1197,8 @@ function applyErpProductsToWorkbook(products, { forceReload = false, silent = tr
     }
     const latestSnap = univerAPI?.getActiveWorkbook?.()?.save?.();
     if (latestSnap) safeLocalSave(SHEETS_CACHE_KEY, JSON.stringify(latestSnap)).catch(() => {});
+    if (latestSnap) lastSheetSnapshotDigest = computeWorkbookDigest(latestSnap);
+    displayedProducts = new Map(products.map(p => [p.id, p]));
     if (products.length === 0) {
       setSyncBadge('🟢 與進銷存雙向同步中（目前 0 項商品，已保留欄位表頭）', 'ok');
       if (!silent) {
@@ -1256,6 +1266,48 @@ function scheduleLocalSheetToErpSync() {
       console.warn('[sheets-app] auto-sync warning:', err);
     });
   }, 750);
+}
+
+function productPatch(base, live, proposed) {
+  if (!base || !live) throw new Error('商品已變更，請重新載入商品主檔');
+  const patch = {};
+  const value = (row, key) => row[key] ?? (key === 'active' ? true : key === 'category' ? '未分類' :
+    key === 'lowStock' ? 5 : typeof proposed[key] === 'number' ? 0 : '');
+  for (const [key, next] of Object.entries(proposed)) {
+    const before = value(base, key);
+    const current = value(live, key);
+    if (next === before || next === current) continue;
+    if (current !== before) throw new Error(`「${live.name}」同一欄位已被修改，請先匯出再重新載入`);
+    patch[key] = next;
+  }
+  return patch;
+}
+
+async function commitProducts(items, uid) {
+  return runTransaction(db, async tx => {
+    const refs = items.map(item => doc(db, 'products', item.id));
+    const snaps = await Promise.all(refs.map(ref => tx.get(ref)));
+    return items.map(({ id, base, payload }, index) => {
+      const live = snaps[index].exists() ? snaps[index].data() : null;
+      const ref = refs[index];
+      if (!base && live) throw new Error('商品代碼已存在，請重新載入');
+      const patch = base ? productPatch(base, live, payload) : payload;
+      if (Object.keys(patch).length) {
+        const data = { ...patch, updatedAt: serverTimestamp(), updatedBy: uid };
+        if (live) tx.update(ref, data);
+        else tx.set(ref, data);
+        const beforeStock = Number(live?.stock || 0);
+        if (patch.stock !== undefined && patch.stock !== beforeStock) {
+          tx.set(doc(collection(db, 'inventory_adjustments')), {
+            productId: id, productName: patch.name || live.name, type: live ? '盤點調整' : '期初入帳',
+            beforeStock, delta: patch.stock - beforeStock, afterStock: patch.stock,
+            reason: '試算表同步', createdAt: serverTimestamp(), createdBy: uid
+          });
+        }
+      }
+      return { ...live, ...patch, id };
+    });
+  });
 }
 
 async function syncActiveWorkbookToErp({ manual = false } = {}) {
@@ -1398,6 +1450,7 @@ async function syncActiveWorkbookToErp({ manual = false } = {}) {
     if (changedInFirestore && docId && currentUser && canSyncErpProducts) {
       firestoreWrites.push({
         id: docId,
+        base: displayedProducts.get(docId) || existing,
         payload: {
           barcode: finalBarcode,
           name: finalName,
@@ -1407,9 +1460,7 @@ async function syncActiveWorkbookToErp({ manual = false } = {}) {
           price: finalPrice,
           stock: finalStock,
           lowStock: finalLowStock,
-          active: finalActive,
-          updatedAt: nowIso,
-          updatedBy: currentUser.uid
+          active: finalActive
         }
       });
     }
@@ -1436,27 +1487,39 @@ async function syncActiveWorkbookToErp({ manual = false } = {}) {
   if (firestoreWrites.length > 0 && currentUser && canSyncErpProducts && (!currentSmartFile || manual)) {
     setSyncBadge(`⏳ 正在寫入進銷存商品主檔（${firestoreWrites.length} 項變更）…`, 'busy');
     try {
-      for (let i = 0; i < firestoreWrites.length; i += 350) {
-        const b = writeBatch(db);
-        firestoreWrites.slice(i, i + 350).forEach(item => {
-          b.set(doc(db, 'products', item.id), { ...item.payload, updatedAt: serverTimestamp() });
-        });
-        await b.commit();
+      if (savingProducts) throw new Error('上次同步尚未完成，請稍後再同步');
+      if (new Set(firestoreWrites.map(item => item.id)).size !== firestoreWrites.length) {
+        throw new Error('商品重複，請先合併重複列');
       }
-      // 同步更新本機快取與摘要簽章，避免雲端快照回彈重繪
-      firestoreWrites.forEach(item => {
-        erpProductsById.set(item.id, { id: item.id, ...item.payload });
-      });
+      const uid = currentUser.uid;
+      savingProducts = true;
+      try {
+        const stockChanges = firestoreWrites.filter(it => it.base && it.payload.stock !== Number(it.base.stock || 0));
+        if (stockChanges.length) {
+          const preview = stockChanges.slice(0, 5).map(it => `${it.payload.name}：${it.base.stock || 0} → ${it.payload.stock}`).join('、');
+          if (!await uiConfirm(`確認調整 ${stockChanges.length} 項庫存？${preview}`)) throw new Error('已取消庫存調整');
+        }
+        // Each adjustment reads the product before and after in Firestore rules.
+        for (let i = 0; i < firestoreWrites.length; i += 6) {
+          const chunk = firestoreWrites.slice(i, i + 6);
+          const saved = await commitProducts(chunk, uid);
+          saved.forEach(product => erpProductsById.set(product.id, product));
+          for (const item of chunk) displayedProducts.set(item.id, { ...item.base, ...item.payload });
+        }
+      } finally {
+        savingProducts = false;
+      }
       erpProductsList = Array.from(erpProductsById.values());
       try { localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(erpProductsList)); } catch {}
-      lastAppliedErpDigest = computeProductsDigest(erpProductsList);
       broadcastProductsSync();
+      if (pendingRemoteSync) resumePendingSync();
       const timeTxt = new Date().toTimeString().slice(0, 8);
       setSyncBadge(`✓ 已同步至進銷存（${firestoreWrites.length} 項更新 · ${timeTxt}）`, 'ok');
       if (manual) toast(`已成功同步 ${firestoreWrites.length} 項商品變更至進銷存商品主檔！`);
     } catch (err) {
       setSyncBadge(`⚠️ 同步進銷存失敗：${err?.message || err}`, 'warn');
-      if (manual) toast('寫入進銷存失敗：' + (err?.message || err));
+      toast('同步中止，請核對已寫入項目：' + (err?.message || err));
+      return false;
     }
   } else {
     broadcastProductsSync();
@@ -1504,8 +1567,8 @@ $('sh-send-labels').onclick = async () => {
   if (matrix.length < 2) return toast('工作表至少需要標題列與 1 筆資料');
   // 拋轉前先同步寫回進銷存與標籤擴充欄位，確保兩邊 100% 一致
   try {
-    await syncActiveWorkbookToErp({ manual: false });
-  } catch {}
+    if (await syncActiveWorkbookToErp({ manual: false }) === false) return;
+  } catch (err) { return toast(err.message); }
   const freshMatrix = getActiveSheetMatrix();
   const headers = freshMatrix[0].map(h => COL_ALIAS[h.trim().toLowerCase()] || COL_ALIAS[h.trim()] || h.trim());
   const items = [];
@@ -1807,6 +1870,7 @@ try {
         erpProductsById = new Map(warmProds.map(p => [p.id, p]));
         const { rows, nextPids } = convertErpProductsToRows(warmProds);
         saveRowPids(nextPids);
+        displayedProducts = new Map(erpProductsById);
         lastAppliedErpDigest = computeProductsDigest(warmProds);
         initUniver(buildInitialWorkbookData(rows));
         setSyncBadge(
