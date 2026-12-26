@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.1';
+} from './config.js?v=1.34.2';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.1';
+} from './receipt.js?v=1.34.2';
 import {
   app,
   auth,
@@ -53,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.1';
+} from './firebase.js?v=1.34.2';
 import {
   $,
   fmtTime,
@@ -76,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.1';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.1';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.1';
+} from './utils.js?v=1.34.2';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.2';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.2';
 
 let initialRoutePending = parseRoute();
 
@@ -1330,8 +1330,8 @@ async function partialReturnSale(saleId, itemIdx, maxQty) {
   }
   const raw = await uiPrompt(`部分退貨「${item.name}」（原購 ${item.qty} 件，已退 ${alreadyRet} 件，最多可退 ${retLeft} 件）\n請輸入退貨數量（1～${retLeft}）：`, '1');
   if (raw === null) return;
-  const rQty = Math.floor(Number(raw));
-  if (!Number.isFinite(rQty) || rQty < 1 || rQty > retLeft) {
+  const rQty = Number(raw);
+  if (!Number.isInteger(rQty) || rQty < 1 || rQty > retLeft) {
     return showToast('error', `請輸入 1 到 ${retLeft} 之間的整數（此品項最多還可退 ${retLeft} 件）`);
   }
   const now = new Date().toISOString();

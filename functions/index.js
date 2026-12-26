@@ -452,7 +452,7 @@ exports.posPartialReturn = onCall(
     const data = request.data || {};
     const saleId = String(data.saleId || '').trim();
     const itemIdx = Number(data.itemIdx);
-    const rQty = Math.floor(Number(data.qty));
+    const rQty = Number(data.qty);
     if (!saleId || saleId.length > 128 || saleId.includes('/')) {
       throw new HttpsError('invalid-argument', '銷售單代碼格式錯誤');
     }
@@ -572,7 +572,7 @@ exports.posPartialReturn = onCall(
         createdBy: uid
       });
 
-      return { id: revRef.id, receiptNo, restocked: pSnap.exists() };
+      return { id: revRef.id, receiptNo, restocked: pSnap.exists };
     });
   }
 );

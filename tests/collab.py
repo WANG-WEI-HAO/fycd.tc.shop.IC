@@ -1,4 +1,4 @@
-"""Guest-mode test using local Univer bundles and an offline Firebase stub."""
+"""Authenticated editor test using local Univer bundles and an offline Firebase stub."""
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 from urllib.parse import urlparse
@@ -7,15 +7,10 @@ import re
 root = Path("public").resolve()
 sdk = (root / "js/firebase.js").read_text()
 exports = re.search(r"export \{([^}]+)", sdk)[1].strip().split(",")
-mock = (
-    "export const db={},auth={},"
-    + ",".join(
-        k.strip() + "=()=>{}" for k in exports if k.strip() != "onAuthStateChanged"
-    )
-    .replace("runTransaction=()=>{}", "runTransaction=(_,fn)=>window.transaction(fn)")
-    + ",onAuthStateChanged=(_,cb)=>queueMicrotask(()=>cb(null));"
-)
-
+mock = Path("tests/collab-firebase.js").read_text()
+for symbol in map(str.strip, exports):
+    if symbol and not re.search(rf"export (?:function|const) {symbol}\b", mock):
+        mock += f"\nexport const {symbol}=()=>{{}};"
 
 def route(r):
     u = urlparse(r.request.url)
@@ -31,7 +26,7 @@ def route(r):
         return r.fulfill(body=mock, content_type="text/javascript")
     if path.endswith("-app.js"):
         return r.fulfill(
-            body=f.read_text() + "\nwindow.probe={collab,get api(){return univerAPI}};",
+            body=f.read_text() + "\nwindow.probe={collab,createCollabController,get api(){return univerAPI}};",
             content_type="text/javascript",
         )
     r.fulfill(path=f)
@@ -79,7 +74,7 @@ with sync_playwright() as p:
             )
         # Simulate a concurrent commit between the initial attempt and retry.
         assert a.evaluate("""async () => {
-          const {collab} = probe;
+          const collab = probe.createCollabController({kind:"doc",initialRoomId:"doc_retry"});
           collab.setAuthContext({user:{uid:'tester'},isApproved:true,canEditDoc:true});
           let rev = 0;
           const writes = [];

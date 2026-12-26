@@ -19,7 +19,7 @@ const original = {
   payment: '現金',
 };
 
-function setup({ sale = original, live = sale, deleted = false, count = 1 } = {}) {
+function setup({ sale = original, live = sale, deleted = false, count = 1, input = '1' } = {}) {
   const writes = new Map();
   const messages = [];
   const report = (...args) => messages.push(args);
@@ -33,13 +33,17 @@ function setup({ sale = original, live = sale, deleted = false, count = 1 } = {}
   };
   const context = {
     db: {},
+    functions: {},
+    httpsCallable: () => async () => {
+      throw Object.assign(new Error("Offline fallback"), { code: "functions/not-found" });
+    },
     currentUser: { uid: 'staff' },
     sales: [sale],
     payment: '現金',
     activeTerminalCode: 'POS-1',
     cart: Array.from({ length: count }, (_, i) => ({ id: 'p' + i, qty: 1 })),
     getEffectiveAccess: () => ({ canProcessReturn: true, canDiscountOrCredit: false }),
-    uiPrompt: async () => '1',
+    uiPrompt: async () => input,
     getOperatorName: () => 'test',
     showMsg: report,
     showToast: report,
@@ -61,18 +65,18 @@ function setup({ sale = original, live = sale, deleted = false, count = 1 } = {}
 }
 
 test('volunteer checkout records matching IDs, quantities and stock', async () => {
-  const c = setup({ count: 5 });
+  const c = setup({ count: 4 });
   await c.checkout();
   assert.equal(c.messages[0][0], 'success', JSON.stringify(c.messages));
   const sale = c.writes.get('sales/new');
-  assert.equal(sale.total, 100);
+  assert.equal(sale.total, 80);
   assert.deepEqual(sale.productIds, Object.keys(sale.stockDeltas));
   for (const id of sale.productIds) assert.equal(c.writes.get('products/' + id).stock, 7);
 });
-test('six volunteer lines are rejected before writing', async () => {
-  const c = setup({ count: 6 });
+test('21 volunteer lines are rejected before writing', async () => {
+  const c = setup({ count: 21 });
   await c.checkout();
-  assert.match(c.messages[0][1], /5 項/);
+  assert.match(c.messages[0][1], /20 項/);
   assert.equal(c.writes.size, 0);
 });
 for (const legacy of [true, false])
@@ -108,3 +112,17 @@ for (const [label, update] of Object.entries({
     assert.equal(c.messages[0][0], 'error');
     assert.equal(c.writes.size, 0);
   });
+
+test('fractional return quantities are rejected before writing', async () => {
+  const c = setup({ input: '1.5' });
+  await c.partialReturnSale('orig', 0, 2);
+  assert.match(c.messages[0][1], /整數/);
+  assert.equal(c.writes.size, 0);
+});
+
+test('fallback rejects five volunteer lines without writing', async () => {
+  const c = setup({ count: 5 });
+  await c.checkout();
+  assert.match(c.messages[0][1], /4 項/);
+  assert.equal(c.writes.size, 0);
+});

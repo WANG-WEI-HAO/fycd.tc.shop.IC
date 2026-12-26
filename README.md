@@ -1,10 +1,12 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.34.1-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.34.2-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.34.1`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.34.2`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+
+本版修正後端部分退貨與庫存回補，退貨件數須為整數。已刪除商品仍可辦理退款，不會重新建立庫存。
 
 **崇元福利社智慧核** 是一套專為門市與福利社打造的雲端高併發 **POS 收銀、進銷存管理與相容 BarTender `.btw` 條碼標籤設計套印平台**，結合 Firebase Cloud Firestore 原子交易、Vertex AI（Gemini）智慧拍照辨識、多廠牌條碼列印（預設 `TSC TTP-345`）與 Progressive Web App（PWA）跨裝置體驗。
 
@@ -134,10 +136,10 @@ fycd.tc.shop.IC/
 npm run check
 ```
 
-在專案根目錄測試前端交易與本機雙分頁協作。瀏覽器測試需要 Python Playwright 和 Chromium，會在測試中替換 Firebase 登入與資料服務。
+在專案根目錄測試前端備援交易、後端交易與本機雙分頁協作。瀏覽器測試需要 Python Playwright 和 Chromium，會在測試中替換 Firebase 登入與資料服務。
 
 ```bash
-node --test tests/transactions.mjs
+node --test tests/transactions.mjs tests/backend.mjs
 python tests/collab.py
 ```
 

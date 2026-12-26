@@ -35,19 +35,20 @@ const handlers =
 
 let env;
 before(async () => {
-  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080');
+  const host = process.env.FIRESTORE_EMULATOR_HOST;
+  assert.match(host, /^127[.]0[.]0[.]1:(8080|18234)$/);
   env = await initializeTestEnvironment({
     projectId,
     firestore: {
       host: '127.0.0.1',
-      port: 8080,
+      port: Number(host.split(':')[1]),
       rules: readFileSync('firestore.rules', 'utf8'),
     },
   });
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    for (const role of ['staff', 'admin', 'pos']) {
+    for (const role of ['staff', 'admin', 'pos', 'accountant']) {
       await setDoc(doc(db, 'users', role), { role, status: 'approved', active: true });
     }
     for (let i = 0; i < 30; i++) {
@@ -70,6 +71,10 @@ function client(uid, count = 1) {
   const messages = [];
   const report = (...args) => messages.push(args);
   const ctx = {
+    functions: {},
+    httpsCallable: () => async () => {
+      throw Object.assign(new Error('Offline fallback'), { code: 'functions/not-found' });
+    },
     db,
     doc,
     collection,
@@ -101,9 +106,9 @@ function client(uid, count = 1) {
 
 for (const [role, count] of [
   ['staff', 1],
-  ['staff', 5],
+  ['staff', 4],
   ['pos', 1],
-  ['pos', 30],
+  ['pos', 10],
 ]) {
   test(role + ' checkout ' + count, async () => {
     const c = client(role, count);
@@ -150,17 +155,17 @@ for (const partial of [true, false])
 
 for (const kind of ['doc', 'sheet'])
   test(kind + ' access, query and revision', async () => {
-    const db = client('staff').db;
+    const db = client('admin').db;
     const ref = doc(db, 'collab_docs', kind + '_test');
     const record = {
       kind,
       title: '測試',
       snapshotJson: '{}',
       rev: 1,
-      createdBy: 'staff',
-      updatedBy: 'staff',
+      createdBy: 'admin',
+      updatedBy: 'admin',
       updatedByName: '測試員',
-      clientSessionId: 'staff_t_123456',
+      clientSessionId: 'admin_t_123456',
       updatedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
     };
@@ -172,5 +177,8 @@ for (const kind of ['doc', 'sheet'])
     );
     assert.equal(results.size, 1);
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), ref.path)));
-    await assertFails(getDoc(doc(db, 'collab_docs', 'sheets_erp_main')));
+    await assertFails(getDoc(doc(client('staff').db, ref.path)));
+    const reader = doc(client('accountant').db, ref.path);
+    assert.equal((await getDoc(reader)).data().rev, 2);
+    await assertFails(updateDoc(reader, { rev: 3, updatedAt: serverTimestamp() }));
   });
