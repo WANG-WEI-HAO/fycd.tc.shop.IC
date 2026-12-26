@@ -1,12 +1,14 @@
 # 崇元福利社智慧核
 
-[![Version](https://img.shields.io/badge/version-v1.34.4-0284c7)](./public/version.json)
+[![Version](https://img.shields.io/badge/version-v1.34.5-0284c7)](./public/version.json)
 [![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting%20%2B%20Firestore-ffca28)](https://fycd-tc-shop-ic.web.app)
 [![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-10b981)](./public/manifest.json)
 
-> **目前版本：`v1.34.4`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
+> **目前版本：`v1.34.5`** ｜ 線上入口：<https://fycd-tc-shop-ic.web.app> ｜ 線上圖文說明書：<https://fycd-tc-shop-ic.web.app/guide.html>
 
-本版修正部分退貨後的應收餘額、分價進貨與試算表同步。結帳、沖銷、部分退貨使用交易碼查重。
+在「進銷存管理 → 庫存」直接點商品列的「印標籤」，選擇「條碼標籤」、「貨架小卡」或「貨架大卡」即可帶入該商品並開啟列印設定。批次列印仍使用勾選後的工具列。
+
+v1.34.4 修正部分退貨後的應收餘額、分價進貨與試算表同步。結帳、沖銷、部分退貨使用交易碼查重。
 
 **升級順序** 先部署並驗證三個 Cloud Functions，再發布 Hosting。後端將請求與結果寫入僅伺服器可用的 `pos_requests` 集合，需納入資料保留與備份計畫。舊客戶端沒有交易碼，更新後請重新載入所有收銀分頁。若遇到「結果待核對」，先查單，切勿換機重送。相同分頁以相同內容重試會沿用原交易碼，關閉分頁後不保留。
 
@@ -149,6 +151,7 @@ npm run check
 ```bash
 node --test tests/transactions.mjs tests/backend.mjs tests/audit-sales.mjs
 python tests/collab.py
+python tests/inventory_labels.py
 ```
 
 使用 Java 21 與測試專用 Firebase CLI 在隔離的示範專案驗證規則。測試會清空該示範專案的本機模擬資料。

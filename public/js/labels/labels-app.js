@@ -3,7 +3,7 @@ import {
   PRODUCTS_CACHE_KEY,
   computeEffectiveAccess,
   formatProfileRolesText
-} from '../config.js?v=1.34.4';
+} from '../config.js?v=1.34.5';
 import {
   auth,
   db,
@@ -22,14 +22,14 @@ import {
   serverTimestamp,
   GoogleAuthProvider,
   signInWithPopup
-} from '../firebase.js?v=1.34.4';
-import { fmtTime, toIsoString, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt, escHtml } from '../utils.js?v=1.34.4';
-import { initPWA, triggerViewEnter } from '../pwa.js?v=1.34.4';
-import { renderBarcodeSVG } from './barcode-engine.js?v=1.34.4';
-import { parseBtwFile } from './btw-parser.js?v=1.34.4';
-import { parseDocxFile } from './docx-parser.js?v=1.34.4';
-import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.34.4';
-import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.4';
+} from '../firebase.js?v=1.34.5';
+import { fmtTime, toIsoString, getTaipeiDateISO, uiAlert, uiConfirm, uiPrompt, escHtml } from '../utils.js?v=1.34.5';
+import { initPWA, triggerViewEnter } from '../pwa.js?v=1.34.5';
+import { renderBarcodeSVG } from './barcode-engine.js?v=1.34.5';
+import { parseBtwFile } from './btw-parser.js?v=1.34.5';
+import { parseDocxFile } from './docx-parser.js?v=1.34.5';
+import { buildLabelTableDocxBlob, triggerBlobDownload } from './docx-export.js?v=1.34.5';
+import { buildXlsxBlob, downloadMatrixAsXlsx, uploadToGoogleDriveAndOpen } from '../office-export.js?v=1.34.5';
 import {
   DEFAULT_PRINTER_NAME,
   DEFAULT_PRINTER_DPI,
@@ -48,7 +48,7 @@ import {
   buildESCPOSRowPayload,
   buildPrinterRowPayload,
   generateReadableTSPL2
-} from './tspl-webusb.js?v=1.34.4';
+} from './tspl-webusb.js?v=1.34.5';
 
 const $ = id => document.getElementById(id);
 const BASE_PX_PER_MM = 3.7795275591; // 96 CSS px / 25.4 mm
@@ -3592,7 +3592,8 @@ async function executeBrowserPrint() {
       // 若為跨分類混批且同紙張規格，依商品分類動態切換雲端對應子範本
       const recCat = String(cell.record?.category || '').trim();
       const matchedCatTpl = (recCat && cloudTemplates.length)
-        ? cloudTemplates.find(t => t.categoryMap === recCat
+        ? cloudTemplates.find(t => inventoryLabelKind !== 'shelf' && t.categoryMap === recCat
+            && (inventoryLabelKind !== 'barcode' || isBarcodeLayout(t))
             && Math.abs((Number(t.page?.pageWidth) || 0) - pageW) < 1.5
             && Math.abs((Number(t.page?.pageHeight) || 0) - pageH) < 1.5)
         : null;
@@ -4242,6 +4243,12 @@ async function handleBtwFileImport(file) {
 }
 
 // ---------------- F8-01: 接收來自進銷存「商品總表 / 進貨入庫單 / 試算表」之一鍵拋轉套印 ----------------
+const INVENTORY_BARCODE_DRAFT = 'fycd_inventory_barcode_draft';
+let inventoryLabelKind = '';
+function isBarcodeLayout(layout) {
+  return layout?.objects?.some(obj => obj.type === 'barcode' && !obj.doNotPrint) && !/^貨架[大小]卡/.test(layout.name);
+}
+
 function consumeInboundHandoffIfPresent() {
   try {
     const raw = localStorage.getItem(HANDOFF_KEY);
@@ -4250,6 +4257,18 @@ function consumeInboundHandoffIfPresent() {
     const payload = JSON.parse(raw);
     if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
 
+    inventoryLabelKind = payload.labelKind || '';
+    if (inventoryLabelKind === 'shelf' && isBarcodeLayout(template)) {
+      try { sessionStorage.setItem(INVENTORY_BARCODE_DRAFT, JSON.stringify(template)); } catch {}
+    }
+    // A cached shelf card can itself contain a barcode. It is not a sticker layout.
+    if (inventoryLabelKind === 'barcode' && !isBarcodeLayout(template)) {
+      let previous;
+      try { previous = JSON.parse(sessionStorage.getItem(INVENTORY_BARCODE_DRAFT)); } catch {}
+      template = isBarcodeLayout(previous) ? previous : createStarterTemplate();
+      clearAllSelection();
+      zoomMode = 'fit';
+    }
     activeHandoffBatchIds = Array.isArray(payload.batchIds) ? payload.batchIds : [];
     activeHandoffReceiptNo = payload.receiptNo || '';
 
@@ -7902,7 +7921,7 @@ if ($('btn-seed-std-templates')) {
   };
 }
 
-// ================= v1.34.4 類 Word 4 層自由拖曳改尺寸互動 =================
+// ================= v1.34.5 類 Word 4 層自由拖曳改尺寸互動 =================
 let dragResizeMode = 'lock-font'; // 'lock-font' | 'scale-font'
 
 if ($('tb-resize-mode-toggle')) {
@@ -8449,7 +8468,7 @@ setTimeout(() => {
   syncMultiSelectUI();
 }, 300);
 
-// ================= v1.34.4 Plan A：輕量可編輯資料表 (#view-grid) =================
+// ================= v1.34.5 Plan A：輕量可編輯資料表 (#view-grid) =================
 const GRID_LISTS_KEY = 'fycd_label_grid_lists_v1';
 const GRID_COLS = [
   { key: 'company', label: '公司/廠商' },
@@ -9721,7 +9740,7 @@ onAuthStateChanged(auth, async user => {
     cloudTemplates = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
       .sort((a, b) => toIsoString(b.updatedAt).localeCompare(toIsoString(a.updatedAt)));
     cloudTemplatesLoaded = true;
-    if (!template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
+    if (!inventoryLabelKind && !template.id && !localStorage.getItem(LAST_TPL_CACHE_KEY) && cloudTemplates.length) {
       template = clone(cloudTemplates[0]);
       renderCanvas();
     }

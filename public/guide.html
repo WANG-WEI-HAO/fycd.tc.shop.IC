@@ -366,7 +366,7 @@
       <a class="brand" href="./">
         <img src="icons/icon-192.png?v=3" alt="崇元福利社智慧核 Logo" />
         <span class="brand-title">崇元福利社智慧核 · 說明書</span>
-        <span class="ver-pill">v1.34.4</span>
+        <span class="ver-pill">v1.34.5</span>
       </a>
       <div class="top-actions">
         <button type="button" class="btn btn-ghost" onclick="window.print()">列印<span class="btn-print-label"> / PDF</span></button>
@@ -581,6 +581,7 @@
           <li><strong>彈性批次匯入（<span class="code">.csv / .xlsx / .xls / .json</span>）</strong>：點右上角 <strong>「批次匯入」</strong> 可下載標準範例檔、自動辨識中英文欄位、預覽匯入明細並選擇重複條碼要「覆蓋更新」或「略過」（自動補建供應商），支援關鍵字與分類篩選及每頁 <strong>50 筆分頁載入更多</strong>。</li>
           <li><strong>快速篩選膠囊</strong>：一鍵切換 <span class="code">全部</span>、<span class="code">缺真實條碼</span>（空白或 <span class="code">CY-</span> / <span class="code">AI-</span> 暫代碼）、<span class="code">低庫存</span>、<span class="code">零 / 負庫存</span>，並可開啟 <strong>「低庫存叫貨單」</strong> 一鍵複製傳 LINE 或匯出 CSV。</li>
           <li><strong>掃碼補綁</strong>：缺真實條碼的商品右側會出現 <strong>「掃碼」</strong> 按鈕，開啟相機掃到真實包裝條碼即可直接綁定（重複條碼會跳出提醒）；新增／編輯商品視窗條碼欄亦提供 <strong>「📷 掃碼」</strong> 按鈕與條碼槍 Enter 防誤送出保護。</li>
+          <li><strong>單品印標籤</strong>　不用先勾選。點商品列的「印標籤」，選「條碼標籤」或貨架標籤中的「貨架小卡」、「貨架大卡」。工作台會開啟列印設定，先核對商品、版型和份數，再送印。</li>
           <li><strong>勾選商品一鍵印貨架小卡／大卡／條碼貼紙</strong>：勾選多項商品後，上方工具列可直接點擊 <strong>「🏷 印貨架小卡 (130.7×27.8)」</strong>、<strong>「🏷 印貨架大卡 (130.7×40.75)」</strong> 或 <strong>「║█║ 印條碼貼紙」</strong>（自動拆解括號內重量規格並開啟列印視窗，免開試算表）。</li>
           <li><strong>權限差異與管理員「兩次自訂視窗確認」清空防呆</strong>：所有可檢視庫存的人員皆可勾選商品套印標籤／貨架卡；倉管可新增／編輯商品；<strong>「🗑 批次刪除所選」</strong> 與 <strong>「🗑 清除資料」</strong>（預設勾選商品，亦可勾選供應商、銷售、進貨、盤點、日結計數器、保留訂單，或單獨勾選 <strong>「將所有現有商品庫存數量歸零」</strong>）由前端與 <span class="code">firestore.rules</span> 雙重鎖定僅限最高權限管理員（<span class="code">admin</span>）。執行時須先輸入 <strong>「確認清空」</strong>，再通過<strong>紅框自訂第二次確認視窗</strong>（支援 <span class="code">×</span>、<span class="code">Esc</span> 與點背景取消）；清空後<strong>欄位表頭一律保留</strong>，且 <span class="code">/sheets</span> 與 <span class="code">/labels</span> 會同步清空舊資料列並保留欄位表頭。</li>
         </ul>
@@ -879,7 +880,7 @@
           </svg>
         </div>
         <ul>
-          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.4</span>），對照線上 <span class="code">version.json</span>。</li>
+          <li><strong>SemVer 版本管理</strong>：登入頁底部、進銷存管理標題旁與本手冊右上角都會顯示目前版本（如 <span class="code">v1.34.5</span>），對照線上 <span class="code">version.json</span>。</li>
           <li><strong>智慧自動更新</strong>：
             <ul>
               <li>偵測到新版本時，畫面下方會浮出 <strong>「發現新版本 vX.Y.Z，點擊立即更新」</strong>，點擊後清除舊快取並重新載入（不自動強制重整，避免啟動畫面卡住或打斷結帳）。</li>
@@ -903,6 +904,10 @@
           <span class="step-badge">12</span>
           <h2>版本更新紀錄（Changelog）</h2>
           <span class="tag">持續維護</span>
+        </div>
+        <div class="changelog-item">
+          <div><span class="changelog-ver">v1.34.5</span><span class="changelog-date">2026-12-26</span></div>
+          <p>庫存每列新增「印標籤」下拉選單，可選條碼標籤、貨架小卡或貨架大卡。從貨架卡切回條碼標籤時，優先恢復同一分頁先前使用的條碼版型。</p>
         </div>
         <div class="changelog-item">
           <div><span class="changelog-ver">v1.34.4</span><span class="changelog-date">2026-12-26</span></div>

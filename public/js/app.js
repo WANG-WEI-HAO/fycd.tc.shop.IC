@@ -15,12 +15,12 @@ import {
   computeEffectiveAccess,
   DEMO_PRODUCTS,
   DEMO_TERMINALS
-} from './config.js?v=1.34.4';
+} from './config.js?v=1.34.5';
 import {
   showReceiptModal as renderSharedReceiptModal,
   buildReceiptText,
   triggerReceiptPrint
-} from './receipt.js?v=1.34.4';
+} from './receipt.js?v=1.34.5';
 import {
   app,
   auth,
@@ -53,7 +53,7 @@ import {
   orderBy,
   serverTimestamp,
   getGenerativeModel
-} from './firebase.js?v=1.34.4';
+} from './firebase.js?v=1.34.5';
 import {
   $,
   fmtTime,
@@ -76,9 +76,9 @@ import {
   uiPrompt,
   safeLocalRemove,
   escHtml
-} from './utils.js?v=1.34.4';
-import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.4';
-import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.4';
+} from './utils.js?v=1.34.5';
+import { initPWA, startNavProgress, triggerViewEnter } from './pwa.js?v=1.34.5';
+import { parseRoute, syncRouteUrl, onRouteChange } from './router.js?v=1.34.5';
 
 let initialRoutePending = parseRoute();
 
@@ -1742,7 +1742,14 @@ function renderAdmin() {
         <td class="text-right tabular-nums ${p.stock <= 0 ? 'stock-negative' : p.stock <= low ? 'stock-low' : 'stock-ok'}">${escHtml(p.stock)}</td>
         <td class="text-right text-nowrap">
           ${(adminAcc.canManageStock && needBc) ? `<button data-bindbc="${p.id}" type="button" class="btn btn-outline-primary btn-sm py-0 px-2 mr-1">掃碼</button>` : ''}
-          <button data-printlabel="${p.id}" type="button" class="btn btn-outline-dark btn-sm py-0 px-2 mr-1" title="開啟條碼／貨架卡工作台套印此商品">印標籤</button>
+          <select data-printlabel="${escHtml(p.id)}" class="btn btn-outline-dark btn-sm py-0 px-1 mr-1 cms-label-choice" aria-label="${escHtml(p.name)} 印標籤">
+            <option value="" disabled selected>印標籤</option>
+            <option value="barcode">條碼標籤</option>
+            <optgroup label="貨架標籤">
+              <option value="shelf_small">貨架小卡</option>
+              <option value="shelf_large">貨架大卡</option>
+            </optgroup>
+          </select>
           ${adminAcc.canManageStock ? `<button data-edit="${p.id}" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-1">編輯</button>` : ''}
           ${adminAcc.isAdmin ? `<button data-del="${p.id}" type="button" class="btn btn-outline-danger btn-sm py-0 px-2">刪除</button>` : ''}
         </td>
@@ -1786,13 +1793,11 @@ function renderAdmin() {
     $('scanner-modal').classList.remove('hidden');
     startCameraScanner();
   });
-  $('cms-tbody').querySelectorAll('[data-printlabel]').forEach(b => b.onclick = () => {
-    const p = productById.get(b.dataset.printlabel);
-    if (!p) return;
-    openLabelStudioWithPayload({
-      title: `單品套印：${p.name}`,
-      items: [buildLabelPayloadItemFromProduct(p, { isShelfCard: false, defaultCopies: 3 })]
-    });
+  $('cms-tbody').querySelectorAll('[data-printlabel]').forEach(menu => menu.onchange = () => {
+    const product = productById.get(menu.dataset.printlabel);
+    const choice = menu.value;
+    menu.value = '';
+    if (product && choice) launchProductsToLabels([product], choice === 'barcode' ? '' : choice);
   });
   $('cms-tbody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProductModal(b.dataset.edit));
   $('cms-tbody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
@@ -3503,6 +3508,10 @@ function buildLabelPayloadItemFromProduct(p, { isShelfCard = false, defaultCopie
 function launchSelectedProductsToLabels(presetKey = '') {
   const selected = Array.from(selectedProductIds).map(id => productById.get(id)).filter(Boolean);
   if (!selected.length) return showToast('warning', '請先勾選至少 1 項商品');
+  launchProductsToLabels(selected, presetKey);
+}
+
+function launchProductsToLabels(selected, presetKey) {
   const isShelfCard = Boolean(presetKey);
   const defaultCopies = isShelfCard ? 1 : 3;
   const labelTitle = presetKey === 'shelf_small'
@@ -3511,7 +3520,8 @@ function launchSelectedProductsToLabels(presetKey = '') {
       ? `貨架大卡套印 (${selected.length} 項)`
       : `商品批次套印 (${selected.length} 項)`;
   openLabelStudioWithPayload({
-    title: labelTitle,
+    title: selected.length === 1 ? `單品套印：${selected[0].name}` : labelTitle,
+    labelKind: isShelfCard ? 'shelf' : 'barcode',
     presetKey,
     items: selected.map(p => buildLabelPayloadItemFromProduct(p, { isShelfCard, defaultCopies }))
   });
